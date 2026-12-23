@@ -1,0 +1,27 @@
+services:
+  shelfphonic:
+    build: .
+    image: shelfphonic
+    restart: unless-stopped
+    ports:
+      # Reachable from this computer only. Remove "127.0.0.1:" for your whole network.
+      - "127.0.0.1:${SHELFPHONIC_PORT:-8484}:8484"
+    volumes:
+      - data:/data
+      # Change the left side to your books. Read-only is enough.
+      - ./books:/books:ro
+    environment:
+      SHELFPHONIC_MEDIA_ROOTS: /books
+      # Asked for once, when the first account is made. Set it in a file named .env
+      # before the server is reachable by others.
+      SHELFPHONIC_SETUP_TOKEN: ${SHELFPHONIC_SETUP_TOKEN:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data:

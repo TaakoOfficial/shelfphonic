@@ -1,0 +1,46 @@
+# Dependencies and licences
+
+Reviewed December 2026. This is an engineering check, not legal advice.
+
+Shelfphonic's code is **AGPL-3.0-only**. CI runs `cargo deny`, which rejects any Rust
+package whose licence is not on the list in `deny.toml`, has a known vulnerability, was yanked, or
+comes from somewhere other than crates.io. `pnpm audit` checks the web packages.
+
+## In the server
+
+About 300 Rust packages, all under MIT, Apache-2.0, BSD-3-Clause, Zlib or Unicode-3.0, or
+offering one of those as a choice. All can be part of an AGPL-3.0 program. The direct ones:
+
+| Purpose | Packages | Licence |
+| --- | --- | --- |
+| Web server | axum, tower-http, tokio, tokio-util, futures, bytes, mime_guess | MIT or MIT/Apache-2.0 |
+| Database | sqlx, which includes SQLite (public domain) | MIT/Apache-2.0 |
+| Security | argon2, jsonwebtoken, getrandom, subtle, blake3, ipnet | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0 |
+| Media | quick-xml, zip, image, unicode-normalization | MIT or MIT/Apache-2.0, Unicode-3.0 |
+| API description | utoipa, utoipa-axum | MIT/Apache-2.0 |
+| Everything else | clap, serde, serde_json, tracing, tracing-subscriber, thiserror, anyhow, uuid, async-trait, rust-embed, dunce | MIT or MIT/Apache-2.0 |
+
+## In the web client
+
+| Purpose | Packages | Licence |
+| --- | --- | --- |
+| Framework | Svelte, SvelteKit | MIT |
+| Styling | Tailwind CSS | MIT |
+| API client | openapi-fetch | MIT |
+| Icons | Lucide | ISC |
+| Fonts | Literata, Instrument Sans | OFL-1.1, may be bundled |
+
+Vite, TypeScript, ESLint, Prettier, Vitest, Playwright and axe-core (MPL-2.0) are used only
+while developing and are not distributed.
+
+## Beside the server
+
+**FFmpeg** runs as a separate program and is not linked in. The container image installs
+Debian's package, which is under the GPL. Whoever publishes images must keep Debian's licence
+files in them, as the Dockerfile does, and be able to point to the matching source.
+
+The base image is Debian. Its packages keep their own licences.
+
+## To do before the first public release
+
+- Ship the notices that MIT, BSD, ISC and OFL ask for, collected from the locked versions.

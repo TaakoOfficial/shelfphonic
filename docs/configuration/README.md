@@ -1,0 +1,37 @@
+# Configuration
+
+Every option is an environment variable. Each also exists as a command-line option:
+`SHELFPHONIC_DATA_DIR` is `--data-dir`. Everything else, such as libraries and people, is set in
+the browser.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SHELFPHONIC_DATA_DIR` | `data` (`/data` in the container) | Holds the database, covers and signing key |
+| `SHELFPHONIC_LISTEN` | `127.0.0.1:8484` (`0.0.0.0:8484` in the container) | Address and port |
+| `SHELFPHONIC_TRUSTED_PROXIES` | none | Addresses or networks, separated by commas, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. See [Installation](../installation/README.md#tell-shelfphonic-about-the-proxy). |
+| `SHELFPHONIC_MEDIA_ROOTS` | none | Folders, separated by commas. When set, libraries must be inside one of them. |
+| `SHELFPHONIC_SETUP_TOKEN` | none | When set, creating the first account requires this value |
+| `SHELFPHONIC_SCAN_WORKERS` | `2` | Books read at once during a scan, 1 to 32. Raise it for fast disks. |
+| `SHELFPHONIC_FFPROBE`, `SHELFPHONIC_FFMPEG` | `ffprobe`, `ffmpeg` | Where to find FFmpeg |
+| `SHELFPHONIC_LOG` | `info` | Level, or a filter such as `info,shelfphonic_server=debug` |
+| `SHELFPHONIC_LOG_FORMAT` | `text` | `text` or `json` |
+
+`docker-compose.yml` also reads `SHELFPHONIC_PORT`, the port on your computer. The default is 8484.
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `shelfphonic` | Run the server |
+| `shelfphonic backup FILE` | Copy the database. Safe while the server runs. |
+| `shelfphonic restore FILE` | Replace the database. Stop the server first. |
+| `shelfphonic check [FILE]` | Look for damage |
+| `shelfphonic reset-password USERNAME` | Set a new password, typed or piped in |
+| `shelfphonic openapi` | Print the API description |
+| `shelfphonic healthcheck` | Fail unless the server is ready |
+
+## Health and logs
+
+`/health/live` answers while the program runs. `/health/ready` answers 200 only when the
+database does too. Logs go to standard error. They never contain passwords, tokens or query
+strings.

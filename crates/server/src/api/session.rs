@@ -1,0 +1,268 @@
+use axum::extract::State;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use utoipa::ToSchema;
+
+use super::{Body, Path, Private, Shared};
+use crate::auth::extract::{ACCESS_COOKIE, ClientInfo, REFRESH_COOKIE, cookie};
+use crate::auth::{ACCESS_TOKEN_SECS, IssuedTokens, Role, SESSION_SECS, Viewer, secrets_match};
+use crate::error::{AppError, ErrorBody, Result};
+
+#[derive(Serialize, ToSchema)]
+pub struct SetupStatus {
+    /// True until the first administrator exists.
+    needs_setup: bool,
+    needs_setup_token: bool,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TokenDelivery {
+    /// HttpOnly cookies, for browsers.
+    #[default]
+    Cookie,
+    /// In the response, for other clients.
+    Body,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetupRequest {
+    username: String,
+    #[schema(min_length = 10)]
+    password: String,
+    setup_token: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LoginRequest {
+    username: String,
+    password: String,
+    #[serde(default)]
+    token_delivery: TokenDelivery,
+}
+
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct RefreshRequest {
+    /// Leave out to use the cookie.
+    refresh_token: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SessionResponse {
+    access_token: String,
+    /// Seconds until the access token expires.
+    expires_in: i64,
+    /// Present only with `"token_delivery": "body"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<String>,
+    user: Me,
+}
+
+#[derive(Serialize, FromRow, ToSchema)]
+pub struct Me {
+    id: String,
+    username: String,
+    role: Role,
+    can_download: bool,
+    can_edit: bool,
+}
+
+fn set_cookie(
+    headers: &mut HeaderMap,
+    name: &str,
+    value: &str,
+    path: &str,
+    age: i64,
+    secure: bool,
+) -> Result<()> {
+    let secure = if secure { "; Secure" } else { "" };
+    let text = format!("{name}={value}; Path={path}; Max-Age={age}; HttpOnly; SameSite=Strict{secure}");
+    headers.append(header::SET_COOKIE, HeaderValue::from_str(&text).map_err(AppError::internal)?);
+    Ok(())
+}
+
+async fn respond(
+    app: &Shared,
+    tokens: IssuedTokens,
+    delivery: TokenDelivery,
+    https: bool,
+) -> Result<Response> {
+    let user: Me = sqlx::query_as(
+        "SELECT id, username, role, can_download OR role = 'admin' AS can_download,
+                can_edit OR role = 'admin' AS can_edit FROM users WHERE id = ?",
+    )
+    .bind(&tokens.user_id)
+    .fetch_one(&app.db.write)
+    .await?;
+    let mut headers = HeaderMap::new();
+    if delivery == TokenDelivery::Cookie {
+        set_cookie(&mut headers, REFRESH_COOKIE, &tokens.refresh, "/api/v1/auth", SESSION_SECS, https)?;
+        set_cookie(&mut headers, ACCESS_COOKIE, &tokens.access, "/api/v1", ACCESS_TOKEN_SECS, https)?;
+    }
+    let body = SessionResponse {
+        access_token: tokens.access,
+        expires_in: ACCESS_TOKEN_SECS,
+        refresh_token: (delivery == TokenDelivery::Body).then_some(tokens.refresh),
+        user,
+    };
+    Ok((headers, Private(body)).into_response())
+}
+
+/// Whether the server still needs its first administrator
+#[utoipa::path(get, path = "/setup", tag = "session", security(()),
+    responses((status = 200, body = SetupStatus)))]
+pub async fn setup_status(State(app): State<Shared>) -> Result<Private<SetupStatus>> {
+    let needs_setup = app.auth.needs_setup().await?;
+    Ok(Private(SetupStatus {
+        needs_setup,
+        needs_setup_token: needs_setup && app.config.setup_token.is_some(),
+    }))
+}
+
+/// Create the first administrator and sign in
+#[utoipa::path(post, path = "/setup", tag = "session", security(()), request_body = SetupRequest,
+    responses((status = 200, body = SessionResponse), (status = 409, body = ErrorBody)))]
+pub async fn setup(
+    State(app): State<Shared>,
+    client: ClientInfo,
+    Body(body): Body<SetupRequest>,
+) -> Result<Response> {
+    if let Some(expected) = &app.config.setup_token
+        && !secrets_match(expected, body.setup_token.as_deref().unwrap_or(""))
+    {
+        return Err(AppError::invalid(
+            "wrong_setup_token",
+            "That setup token isn't right. It is the value of SHELFPHONIC_SETUP_TOKEN.",
+        ));
+    }
+    let tokens = app.auth.setup(&body.username, &body.password, &client).await?;
+    respond(&app, tokens, TokenDelivery::Cookie, client.https).await
+}
+
+/// Sign in
+#[utoipa::path(post, path = "/auth/login", tag = "session", security(()), request_body = LoginRequest,
+    responses((status = 200, body = SessionResponse), (status = 401, body = ErrorBody), (status = 429, body = ErrorBody)))]
+pub async fn login(
+    State(app): State<Shared>,
+    client: ClientInfo,
+    Body(body): Body<LoginRequest>,
+) -> Result<Response> {
+    let tokens = app.auth.login(&body.username, &body.password, &client).await?;
+    respond(&app, tokens, body.token_delivery, client.https).await
+}
+
+/// Exchange a refresh token for new tokens
+#[utoipa::path(post, path = "/auth/refresh", tag = "session", security(()), request_body = RefreshRequest,
+    responses((status = 200, body = SessionResponse), (status = 401, body = ErrorBody)))]
+pub async fn refresh(
+    State(app): State<Shared>,
+    client: ClientInfo,
+    headers: HeaderMap,
+    Body(body): Body<RefreshRequest>,
+) -> Result<Response> {
+    let (token, delivery) = match &body.refresh_token {
+        Some(token) => (token.as_str(), TokenDelivery::Body),
+        None => (cookie(&headers, REFRESH_COOKIE).ok_or_else(AppError::unauthorized)?, TokenDelivery::Cookie),
+    };
+    let tokens = app.auth.refresh(token, &client).await?;
+    respond(&app, tokens, delivery, client.https).await
+}
+
+/// Sign out
+#[utoipa::path(post, path = "/auth/logout", tag = "session", security(()), request_body = RefreshRequest,
+    responses((status = 204)))]
+pub async fn logout(
+    State(app): State<Shared>,
+    client: ClientInfo,
+    headers: HeaderMap,
+    Body(body): Body<RefreshRequest>,
+) -> Result<Response> {
+    if let Some(token) = body.refresh_token.as_deref().or_else(|| cookie(&headers, REFRESH_COOKIE)) {
+        app.auth.logout(token).await?;
+    }
+    let mut out = HeaderMap::new();
+    set_cookie(&mut out, REFRESH_COOKIE, "", "/api/v1/auth", 0, client.https)?;
+    set_cookie(&mut out, ACCESS_COOKIE, "", "/api/v1", 0, client.https)?;
+    Ok((StatusCode::NO_CONTENT, out).into_response())
+}
+
+/// The signed-in account
+#[utoipa::path(get, path = "/auth/me", tag = "session", responses((status = 200, body = Me)))]
+pub async fn me(viewer: Viewer) -> Private<Me> {
+    Private(Me {
+        role: viewer.role,
+        can_download: viewer.can_download(),
+        can_edit: viewer.can_edit(),
+        id: viewer.user_id,
+        username: viewer.username,
+    })
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PasswordRequest {
+    current_password: String,
+    #[schema(min_length = 10)]
+    new_password: String,
+}
+
+/// Change your password and sign out your other devices
+#[utoipa::path(post, path = "/auth/password", tag = "session", request_body = PasswordRequest,
+    responses((status = 204), (status = 422, body = ErrorBody)))]
+pub async fn change_password(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    client: ClientInfo,
+    Body(body): Body<PasswordRequest>,
+) -> Result<StatusCode> {
+    app.auth.change_password(&viewer, &body.current_password, &body.new_password, &client).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize, FromRow, ToSchema)]
+pub struct Session {
+    id: String,
+    /// The client's user agent.
+    client_name: String,
+    ip: String,
+    created_at: i64,
+    last_used_at: i64,
+    /// True for the session making this request.
+    current: bool,
+}
+
+/// Devices signed in to your account
+#[utoipa::path(get, path = "/auth/sessions", tag = "session", responses((status = 200, body = [Session])))]
+pub async fn list_sessions(State(app): State<Shared>, viewer: Viewer) -> Result<Private<Vec<Session>>> {
+    let sessions = sqlx::query_as(
+        "SELECT id, client_name, ip, created_at, last_used_at, id = ?1 AS current FROM sessions
+         WHERE user_id = ?2 AND revoked_at IS NULL AND expires_at > ?3
+         ORDER BY current DESC, last_used_at DESC",
+    )
+    .bind(&viewer.session_id)
+    .bind(&viewer.user_id)
+    .bind(crate::db::now_ms())
+    .fetch_all(&app.db.read)
+    .await?;
+    Ok(Private(sessions))
+}
+
+/// Sign out one of your devices
+#[utoipa::path(delete, path = "/auth/sessions/{id}", tag = "session", params(("id" = String, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn revoke_session(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    if app.auth.revoke_session(&viewer.user_id, &id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(AppError::not_found("session_not_found", "That device is already signed out."))
+    }
+}

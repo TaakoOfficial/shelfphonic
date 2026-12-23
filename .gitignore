@@ -1,0 +1,12 @@
+/target
+/data
+node_modules
+/web/.svelte-kit
+/web/build
+/web/test-results
+/web/playwright-report
+.env
+*.log
+web/tests/.media-path
+__pycache__
+.impeccable

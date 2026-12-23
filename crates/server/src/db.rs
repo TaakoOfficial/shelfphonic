@@ -1,0 +1,168 @@
+//! Connections, migrations, backup and restore.
+
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, bail, ensure};
+use sqlx::migrate::Migrator;
+use sqlx::sqlite::{
+    SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
+};
+
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+#[derive(Clone)]
+pub struct Db {
+    /// Read-only connections.
+    pub read: SqlitePool,
+    /// Exactly one connection, so writers queue here instead of failing with "busy".
+    pub write: SqlitePool,
+}
+
+fn options(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(10))
+}
+
+impl Db {
+    /// Opens the database, creating and migrating it as needed. An existing database is
+    /// copied aside before any migration changes it.
+    pub async fn open(path: &Path) -> anyhow::Result<Self> {
+        let existed = path.exists();
+        let write = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options(path).create_if_missing(true).pragma("cache_size", "-16000"))
+            .await
+            .with_context(|| format!("cannot open the database at {}", path.display()))?;
+        if existed {
+            let applied = applied_migrations(&write).await?;
+            let latest = MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0);
+            ensure!(
+                applied <= latest,
+                "this database was written by a newer version of Shelfphonic; \
+                 upgrade the server or restore an older backup"
+            );
+            if applied > 0 && applied < latest {
+                let copy = path.with_extension(format!("before-migration-{latest}.db"));
+                if !copy.exists() {
+                    backup_from(&write, &copy).await?;
+                    tracing::info!(copy = %copy.display(), "saved the database before migrating");
+                }
+            }
+        }
+        MIGRATOR.run(&write).await.context("database migration failed")?;
+        // Every reader has its own cache, so these stay small. The system caches the file too.
+        let read = SqlitePoolOptions::new()
+            .max_connections(8)
+            .connect_with(options(path).read_only(true).pragma("cache_size", "-4000"))
+            .await?;
+        Ok(Self { read, write })
+    }
+
+    pub async fn backup(&self, target: &Path) -> anyhow::Result<()> {
+        backup_from(&self.read, target).await
+    }
+
+    /// Refreshes planner statistics; cheap when little has changed.
+    pub async fn optimize(&self) -> sqlx::Result<()> {
+        sqlx::query("PRAGMA optimize").execute(&self.write).await.map(drop)
+    }
+
+    pub async fn close(&self) {
+        self.read.close().await;
+        self.write.close().await;
+    }
+}
+
+async fn applied_migrations(pool: &SqlitePool) -> sqlx::Result<i64> {
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = '_sqlx_migrations')")
+            .fetch_one(pool)
+            .await?;
+    if !exists {
+        return Ok(0);
+    }
+    sqlx::query_scalar("SELECT COALESCE(MAX(version), 0) FROM _sqlx_migrations").fetch_one(pool).await
+}
+
+async fn backup_from(pool: &SqlitePool, target: &Path) -> anyhow::Result<()> {
+    ensure!(!target.exists(), "{} already exists", target.display());
+    let name = target.to_str().context("the backup path is not valid UTF-8")?;
+    // VACUUM INTO takes a consistent snapshot while the server keeps running.
+    sqlx::query("VACUUM INTO ?").bind(name).execute(pool).await?;
+    Ok(())
+}
+
+/// Fails unless the file is an intact Shelfphonic database this version can open.
+pub async fn check(path: &Path) -> anyhow::Result<()> {
+    ensure!(path.is_file(), "{} does not exist", path.display());
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(path).read_only(true))
+        .await
+        .context("not a readable database")?;
+    let result = check_pool(&pool).await;
+    pool.close().await;
+    result
+}
+
+async fn check_pool(pool: &SqlitePool) -> anyhow::Result<()> {
+    let problems: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check").fetch_all(pool).await?;
+    if problems != ["ok"] {
+        bail!("integrity check failed: {}", problems.join("; "));
+    }
+    let broken = sqlx::query("PRAGMA foreign_key_check").fetch_all(pool).await?;
+    ensure!(broken.is_empty(), "{} rows point at records that do not exist", broken.len());
+    let applied = applied_migrations(pool).await?;
+    ensure!(applied > 0, "this is not a Shelfphonic database");
+    let latest = MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0);
+    ensure!(applied <= latest, "this database was written by a newer version of Shelfphonic");
+    Ok(())
+}
+
+/// Replaces the database with a verified backup, keeping the old one beside it. The
+/// server must be stopped.
+pub async fn restore(backup: &Path, database: &Path) -> anyhow::Result<()> {
+    check(backup).await.context("the backup was not restored")?;
+    if let Some(parent) = database.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let incoming = database.with_extension("restoring");
+    std::fs::copy(backup, &incoming)?;
+    if database.exists() {
+        // Taking an exclusive lock proves no server is using it, and folds in the WAL.
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options(database).busy_timeout(Duration::from_secs(1)))
+            .await?;
+        let mode: sqlx::Result<String> =
+            sqlx::query_scalar("PRAGMA journal_mode = DELETE").fetch_one(&pool).await;
+        pool.close().await;
+        if !mode.is_ok_and(|m| m.eq_ignore_ascii_case("delete")) {
+            std::fs::remove_file(&incoming)?;
+            bail!("the database is in use; stop the server first");
+        }
+        let aside = database.with_extension(format!("replaced-{}.db", now_ms()));
+        std::fs::rename(database, &aside)?;
+        tracing::info!(path = %aside.display(), "kept the previous database");
+    }
+    std::fs::rename(&incoming, database)?;
+    Ok(())
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+/// Time-ordered, so new rows land at the end of an index.
+pub fn new_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}

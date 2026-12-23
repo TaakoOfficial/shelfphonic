@@ -1,0 +1,13 @@
+<script lang="ts">
+	import { page } from '$app/state';
+</script>
+
+<svelte:head><title>Problem – Shelfphonic</title></svelte:head>
+<main class="mx-auto max-w-lg px-5 py-24">
+	<h1 class="title-page">{page.status === 404 ? 'Nothing here' : "This page didn't load"}</h1>
+	<p class="mt-3 text-soft">{page.error?.message}</p>
+	<div class="mt-6 flex gap-3">
+		<button class="button button-main" onclick={() => location.reload()}>Try again</button>
+		<a class="button" href="/">Go home</a>
+	</div>
+</main>

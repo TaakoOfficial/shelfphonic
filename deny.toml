@@ -1,0 +1,16 @@
+[advisories]
+yanked = "deny"
+
+[licenses]
+# All of these may be combined into an AGPL-3.0 program.
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "Zlib", "Unicode-3.0"]
+private = { ignore = true }
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

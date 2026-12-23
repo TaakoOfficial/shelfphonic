@@ -1,0 +1,78 @@
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use anyhow::{Context, ensure};
+use clap::{Args, ValueEnum};
+use ipnet::IpNet;
+
+/// Every option is also an environment variable. See docs/configuration.
+#[derive(Debug, Clone, Args)]
+pub struct Config {
+    /// Holds the database, covers and signing key.
+    #[arg(long, env = "SHELFPHONIC_DATA_DIR", default_value = "data", global = true)]
+    pub data_dir: PathBuf,
+
+    /// Address and port to listen on.
+    #[arg(long, env = "SHELFPHONIC_LISTEN", default_value = "127.0.0.1:8484", global = true)]
+    pub listen: SocketAddr,
+
+    /// Proxies whose X-Forwarded-For and X-Forwarded-Proto headers are believed.
+    #[arg(long, env = "SHELFPHONIC_TRUSTED_PROXIES", value_delimiter = ',', global = true)]
+    pub trusted_proxies: Vec<IpNet>,
+
+    /// When set, libraries may only use folders inside these.
+    #[arg(long, env = "SHELFPHONIC_MEDIA_ROOTS", value_delimiter = ',', global = true)]
+    pub media_roots: Vec<PathBuf>,
+
+    /// When set, first-run setup asks for this value.
+    #[arg(long, env = "SHELFPHONIC_SETUP_TOKEN", hide_env_values = true, global = true)]
+    pub setup_token: Option<String>,
+
+    /// How many books are read at once during a scan.
+    #[arg(long, env = "SHELFPHONIC_SCAN_WORKERS", default_value_t = 2, global = true)]
+    pub scan_workers: usize,
+
+    #[arg(long, env = "SHELFPHONIC_FFPROBE", default_value = "ffprobe", global = true)]
+    pub ffprobe: String,
+
+    #[arg(long, env = "SHELFPHONIC_FFMPEG", default_value = "ffmpeg", global = true)]
+    pub ffmpeg: String,
+
+    /// For example `info`, or `shelfphonic_server=debug`.
+    #[arg(long, env = "SHELFPHONIC_LOG", default_value = "info", global = true)]
+    pub log: String,
+
+    #[arg(long, env = "SHELFPHONIC_LOG_FORMAT", value_enum, default_value_t = LogFormat::Text, global = true)]
+    pub log_format: LogFormat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum LogFormat {
+    Text,
+    Json,
+}
+
+impl Config {
+    pub fn validate(&mut self) -> anyhow::Result<()> {
+        ensure!((1..=32).contains(&self.scan_workers), "SHELFPHONIC_SCAN_WORKERS must be between 1 and 32");
+        self.setup_token = self.setup_token.take().filter(|t| !t.is_empty());
+        self.media_roots.retain(|r| !r.as_os_str().is_empty());
+        for root in &mut self.media_roots {
+            *root = dunce::canonicalize(&root)
+                .with_context(|| format!("SHELFPHONIC_MEDIA_ROOTS: cannot open {}", root.display()))?;
+        }
+        Ok(())
+    }
+
+    pub fn database_path(&self) -> PathBuf {
+        self.data_dir.join("shelfphonic.db")
+    }
+
+    pub fn covers_dir(&self) -> PathBuf {
+        self.data_dir.join("covers")
+    }
+
+    pub fn key_path(&self) -> PathBuf {
+        self.data_dir.join("signing.key")
+    }
+}

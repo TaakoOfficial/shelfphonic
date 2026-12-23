@@ -1,0 +1,248 @@
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, SqliteConnection};
+use utoipa::ToSchema;
+
+use super::{Body, Path, Private, Shared};
+use crate::audit;
+use crate::auth::extract::{Admin, ClientInfo};
+use crate::auth::{Role, check_username};
+use crate::db::{new_id, now_ms};
+use crate::error::{AppError, ErrorBody, Result};
+
+#[derive(Serialize, ToSchema)]
+pub struct User {
+    #[serde(flatten)]
+    account: Account,
+    /// Libraries this account may see when `all_libraries` is false.
+    library_ids: Vec<String>,
+}
+
+#[derive(Serialize, FromRow, ToSchema)]
+struct Account {
+    id: String,
+    username: String,
+    role: Role,
+    is_active: bool,
+    can_download: bool,
+    can_edit: bool,
+    all_libraries: bool,
+    created_at: i64,
+    last_seen_at: Option<i64>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewUser {
+    username: String,
+    #[schema(min_length = 10)]
+    password: String,
+    role: Role,
+    can_download: bool,
+    can_edit: bool,
+    all_libraries: bool,
+    #[serde(default)]
+    library_ids: Vec<String>,
+}
+
+/// Fields left out stay as they are.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UserPatch {
+    username: Option<String>,
+    /// Signs the account out everywhere.
+    password: Option<String>,
+    role: Option<Role>,
+    is_active: Option<bool>,
+    can_download: Option<bool>,
+    can_edit: Option<bool>,
+    all_libraries: Option<bool>,
+    library_ids: Option<Vec<String>>,
+}
+
+fn not_found() -> AppError {
+    AppError::not_found("user_not_found", "That account does not exist.")
+}
+
+fn name_taken(error: sqlx::Error) -> AppError {
+    match &error {
+        sqlx::Error::Database(e) if e.is_unique_violation() => {
+            AppError::conflict("username_taken", "Another account already uses that username.")
+        }
+        _ => error.into(),
+    }
+}
+
+async fn load(app: &Shared, id: Option<&str>) -> Result<Vec<User>> {
+    let accounts: Vec<Account> = sqlx::query_as(
+        "SELECT u.id, u.username, u.role, u.is_active, u.can_download, u.can_edit, u.all_libraries,
+                u.created_at, (SELECT MAX(last_used_at) FROM sessions WHERE user_id = u.id) AS last_seen_at
+         FROM users u WHERE ?1 IS NULL OR u.id = ?1 ORDER BY u.username",
+    )
+    .bind(id)
+    .fetch_all(&app.db.write)
+    .await?;
+    let access: Vec<(String, String)> =
+        sqlx::query_as("SELECT user_id, library_id FROM user_libraries").fetch_all(&app.db.write).await?;
+    Ok(accounts
+        .into_iter()
+        .map(|account| User {
+            library_ids: access.iter().filter(|a| a.0 == account.id).map(|a| a.1.clone()).collect(),
+            account,
+        })
+        .collect())
+}
+
+async fn set_libraries(conn: &mut SqliteConnection, user_id: &str, ids: &[String]) -> Result<()> {
+    sqlx::query("DELETE FROM user_libraries WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
+    for id in ids.iter().collect::<std::collections::BTreeSet<_>>() {
+        let added = sqlx::query(
+            "INSERT INTO user_libraries (user_id, library_id) SELECT ?, id FROM libraries WHERE id = ?",
+        )
+        .bind(user_id)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+        if added.rows_affected() == 0 {
+            return Err(AppError::invalid("library_not_found", "One of those libraries does not exist."));
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a change that would leave nobody able to manage the server.
+async fn require_an_admin(conn: &mut SqliteConnection) -> Result<()> {
+    let remains: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE role = 'admin' AND is_active = 1)")
+            .fetch_one(conn)
+            .await?;
+    if remains {
+        Ok(())
+    } else {
+        Err(AppError::conflict("last_admin", "The server needs at least one active administrator."))
+    }
+}
+
+/// All accounts
+#[utoipa::path(get, path = "/users", tag = "users", responses((status = 200, body = [User])))]
+pub async fn list(State(app): State<Shared>, _: Admin) -> Result<Private<Vec<User>>> {
+    load(&app, None).await.map(Private)
+}
+
+/// Create an account
+#[utoipa::path(post, path = "/users", tag = "users", request_body = NewUser,
+    responses((status = 200, body = User), (status = 409, body = ErrorBody)))]
+pub async fn create(
+    State(app): State<Shared>,
+    Admin(admin): Admin,
+    client: ClientInfo,
+    Body(body): Body<NewUser>,
+) -> Result<Private<User>> {
+    let username = check_username(&body.username)?;
+    let hash = app.auth.hash_password(&body.password).await?;
+    let (id, now) = (new_id(), now_ms());
+    let mut tx = app.db.write.begin().await?;
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role, can_download, can_edit, all_libraries,
+                            created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+    )
+    .bind(&id)
+    .bind(username)
+    .bind(hash)
+    .bind(body.role)
+    .bind(body.can_download)
+    .bind(body.can_edit)
+    .bind(body.all_libraries)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(name_taken)?;
+    set_libraries(&mut tx, &id, &body.library_ids).await?;
+    tx.commit().await?;
+    audit::record(&app.db, Some((&admin.user_id, &admin.username)), "user.created", Some(&id), Some(&client))
+        .await;
+    load(&app, Some(&id)).await?.pop().map(Private).ok_or_else(not_found)
+}
+
+/// Change an account
+#[utoipa::path(patch, path = "/users/{id}", tag = "users", params(("id" = String, Path)), request_body = UserPatch,
+    responses((status = 200, body = User), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
+pub async fn update(
+    State(app): State<Shared>,
+    Admin(admin): Admin,
+    client: ClientInfo,
+    Path(id): Path<String>,
+    Body(body): Body<UserPatch>,
+) -> Result<Private<User>> {
+    let username = body.username.as_deref().map(check_username).transpose()?;
+    // Validated and hashed first, so a bad password changes nothing.
+    let hash = match &body.password {
+        Some(password) => Some(app.auth.hash_password(password).await?),
+        None => None,
+    };
+    let now = now_ms();
+    let mut tx = app.db.write.begin().await?;
+    let updated = sqlx::query(
+        "UPDATE users SET username = COALESCE(?2, username), role = COALESCE(?3, role),
+           is_active = COALESCE(?4, is_active), can_download = COALESCE(?5, can_download),
+           can_edit = COALESCE(?6, can_edit), all_libraries = COALESCE(?7, all_libraries),
+           password_hash = COALESCE(?8, password_hash), updated_at = ?9
+         WHERE id = ?1",
+    )
+    .bind(&id)
+    .bind(username)
+    .bind(body.role)
+    .bind(body.is_active)
+    .bind(body.can_download)
+    .bind(body.can_edit)
+    .bind(body.all_libraries)
+    .bind(&hash)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(name_taken)?;
+    if updated.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    require_an_admin(&mut tx).await?;
+    if let Some(ids) = &body.library_ids {
+        set_libraries(&mut tx, &id, ids).await?;
+    }
+    if hash.is_some() || body.is_active == Some(false) {
+        sqlx::query(
+            "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id <> ?",
+        )
+        .bind(now)
+        .bind(&id)
+        .bind(&admin.session_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    audit::record(&app.db, Some((&admin.user_id, &admin.username)), "user.updated", Some(&id), Some(&client))
+        .await;
+    load(&app, Some(&id)).await?.pop().map(Private).ok_or_else(not_found)
+}
+
+/// Delete an account
+#[utoipa::path(delete, path = "/users/{id}", tag = "users", params(("id" = String, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
+pub async fn delete(
+    State(app): State<Shared>,
+    Admin(admin): Admin,
+    client: ClientInfo,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.write.begin().await?;
+    let deleted = sqlx::query("DELETE FROM users WHERE id = ?").bind(&id).execute(&mut *tx).await?;
+    if deleted.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    require_an_admin(&mut tx).await?;
+    tx.commit().await?;
+    audit::record(&app.db, Some((&admin.user_id, &admin.username)), "user.deleted", Some(&id), Some(&client))
+        .await;
+    Ok(StatusCode::NO_CONTENT)
+}

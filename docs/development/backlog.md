@@ -1,0 +1,58 @@
+# Implementation backlog
+
+Ordered by priority within each phase.
+
+## Phase 1: foundation
+
+- [x] Storage interface, local provider
+- [x] Media probing, EPUB parsing, folder-name parsing, covers
+- [x] Schema, migrations, backup, restore, integrity check
+- [x] Setup, login, sessions, users, roles, per-library access, audit log
+- [x] Scanner: incremental, moves, missing files, cancel, pause, scheduled
+- [x] Catalog API: browse, filter, search, edit with locks, merge, split
+- [x] File delivery with byte ranges
+- [x] Web client: setup, home, library, book, series, authors, activity, settings
+- [x] CI, container, documentation, benchmarks
+
+## Phase 2: Audiobookshelf replacement
+
+1. Capture traffic from real clients; settle the open compatibility questions
+2. Playback sessions and an append-only progress log with revisions
+3. Conflict rules: newest *intent* wins, not furthest position; clock-skew correction
+4. Web player: persistent, chapters, speed, sleep timer, Media Session
+5. ABS routes: handshake, auth, libraries, items, covers, play, sync, local sessions
+6. Socket.IO events
+7. Bookmarks, collections, playlists, listening history
+8. Audiobookshelf import: dry run, path mapping, report
+9. Transcoding fallback for formats a client cannot play
+10. Filesystem watcher
+11. Service worker and offline shell
+
+## Phase 3: external storage
+
+1. Guarded outbound HTTP client (SSRF, size, redirects)
+2. Encrypted credential storage
+3. S3 provider, tested against MinIO; WebDAV provider
+4. Disk cache with single-flight, eviction, circuit breaker
+5. Ranged probing of remote media
+6. Content-provider interface; Gutenberg, Standard Ebooks and LibriVox connectors
+7. Metadata providers with field priorities
+8. PostgreSQL at full parity
+
+## Phase 4: reading
+
+EPUB reader, comics (CBZ first), podcasts, OPDS, KOReader and Kobo sync, smart
+collections, requests, statistics, typo-tolerant search, Calibre import.
+
+## Phase 5: hosting
+
+Hosting API, quotas, OIDC, TOTP, Prometheus metrics, branding, WHMCS module, streaming
+nodes. One isolated instance per customer; no shared-database tenancy.
+
+## Phase 6: native applications
+
+Decide after Phase 2 shows which gaps existing clients leave.
+
+## Unscheduled
+
+FFmpeg sandboxing, plugin system, M4B tools, read-along.

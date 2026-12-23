@@ -1,0 +1,31 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { session } from '#lib/session.svelte.ts';
+	let { children } = $props();
+	const links = $derived([
+		{ href: '/settings', label: 'Your account' },
+		...(session.user?.role === 'admin'
+			? [
+					{ href: '/settings/libraries', label: 'Libraries' },
+					{ href: '/settings/people', label: 'People' }
+				]
+			: [])
+	]);
+</script>
+
+<div class="grid gap-x-12 gap-y-6 md:grid-cols-[11rem_minmax(0,42rem)]">
+	{#if links.length > 1}
+		<nav aria-label="Settings" class="flex gap-1 overflow-x-auto md:flex-col">
+			{#each links as { href, label } (href)}
+				<a
+					{href}
+					aria-current={page.url.pathname === href ? 'page' : undefined}
+					class="shrink-0 rounded-md px-3 py-2.5 text-soft hover:text-ink aria-[current]:bg-raised aria-[current]:font-medium aria-[current]:text-ink"
+				>
+					{label}
+				</a>
+			{/each}
+		</nav>
+	{/if}
+	<div>{@render children()}</div>
+</div>

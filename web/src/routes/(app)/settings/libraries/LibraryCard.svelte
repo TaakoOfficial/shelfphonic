@@ -1,0 +1,187 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { api, ok, type Library } from '#lib/api/client.ts';
+	import Confirm from '#lib/components/Confirm.svelte';
+	import Field from '#lib/components/Field.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import { count, when } from '#lib/format.ts';
+	import { Task } from '#lib/task.svelte.ts';
+
+	interface Props {
+		library: Library;
+		refresh: () => Promise<void>;
+	}
+	let { library, refresh }: Props = $props();
+	const params = $derived({ path: { id: library.id } });
+	const task = new Task();
+	let folder = $state('');
+	let confirmDelete: Confirm;
+	let confirmPurge: Confirm;
+	let confirmFolder: Confirm;
+	let doomed = $state({ id: '', path: '' });
+
+	const scan = (full: boolean) =>
+		task.run(async () => {
+			await ok(api.POST('/api/v1/libraries/{id}/scan', { params, body: { full } }));
+			await goto('/activity');
+		});
+	const schedule = (minutes: number) =>
+		task.run(async () => {
+			await ok(
+				api.PATCH('/api/v1/libraries/{id}', { params, body: { scan_interval_minutes: minutes } })
+			);
+			await refresh();
+		}, 'Schedule saved.');
+	function addFolder(event: SubmitEvent) {
+		event.preventDefault();
+		void task.run(async () => {
+			await ok(api.POST('/api/v1/libraries/{id}/locations', { params, body: { path: folder } }));
+			await goto('/activity');
+		});
+	}
+	const removeFolder = () =>
+		task.run(async () => {
+			const path = { id: library.id, location_id: doomed.id };
+			await ok(api.DELETE('/api/v1/libraries/{id}/locations/{location_id}', { params: { path } }));
+			await refresh();
+		}, 'Folder removed.');
+	const purge = () =>
+		task.run(async () => {
+			await ok(api.DELETE('/api/v1/libraries/{id}/missing', { params }));
+			await refresh();
+		}, 'Missing books forgotten.');
+	const remove = () =>
+		task.run(async () => {
+			await ok(api.DELETE('/api/v1/libraries/{id}', { params }));
+			await refresh();
+		});
+
+	const INTERVALS: [number, string][] = [
+		[0, 'Only when I ask'],
+		[60, 'Every hour'],
+		[360, 'Every 6 hours'],
+		[1440, 'Every day'],
+		[10080, 'Every week']
+	];
+	const interval = $derived(library.scan_interval_minutes ?? 0);
+</script>
+
+<section class="mt-6 border-b border-line pb-8">
+	<div class="flex flex-wrap items-start justify-between gap-3">
+		<div>
+			<h2 class="title-section">{library.name}</h2>
+			<p class="text-soft">
+				{count(library.work_count, 'book')}{library.last_scan_at
+					? `, scanned ${when(library.last_scan_at)}`
+					: ', not fully scanned yet'}
+			</p>
+		</div>
+		<button class="button" onclick={() => scan(false)} disabled={task.busy}>Scan now</button>
+	</div>
+
+	{#if library.missing_count > 0}
+		<p class="mt-3 text-warn">
+			{count(library.missing_count, 'book')}
+			{library.missing_count === 1 ? 'has' : 'have'} missing files.
+			<a class="underline" href="/library?library={library.id}&missing=1">See which</a>
+		</p>
+	{/if}
+
+	<ul class="mt-4" aria-label="Folders in {library.name}">
+		{#each library.locations as location (location.id)}
+			<li class="flex items-center justify-between gap-4 border-t border-line py-2">
+				<span class="min-w-0">
+					<span class="break-all">{location.path}</span>
+					{#if location.status === 'offline'}
+						<span class="block text-sm text-danger">Can't be read: {location.last_error}</span>
+					{/if}
+				</span>
+				{#if library.locations.length > 1}
+					<button
+						class="button shrink-0"
+						disabled={task.busy}
+						onclick={() => {
+							doomed = location;
+							confirmFolder.open();
+						}}
+					>
+						Remove
+					</button>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+
+	<details class="mt-2">
+		<summary class="cursor-pointer py-2 font-medium">Options</summary>
+		<div class="mt-2 flex flex-col gap-6">
+			<form class="flex items-end gap-3" onsubmit={addFolder}>
+				<div class="grow">
+					<Field label="Add another folder" bind:value={folder} spellcheck={false} required />
+				</div>
+				<button class="button" disabled={task.busy}>Add and scan</button>
+			</form>
+			<div class="flex flex-col gap-1.5">
+				<label class="font-medium" for="interval-{library.id}">Look for changes</label>
+				<select
+					id="interval-{library.id}"
+					class="field max-w-xs"
+					value={interval}
+					onchange={(e) => schedule(Number(e.currentTarget.value))}
+				>
+					{#each INTERVALS as [minutes, label] (minutes)}
+						<option value={minutes}>{label}</option>
+					{/each}
+					{#if !INTERVALS.some(([m]) => m === interval)}
+						<option value={interval}>Every {interval} minutes</option>
+					{/if}
+				</select>
+			</div>
+			<div class="flex flex-wrap gap-3">
+				<button class="button" onclick={() => scan(true)} disabled={task.busy}>
+					Read every file again
+				</button>
+				{#if library.missing_count > 0}
+					<button
+						class="button button-danger"
+						onclick={() => confirmPurge.open()}
+						disabled={task.busy}
+					>
+						Forget missing books
+					</button>
+				{/if}
+				<button
+					class="button button-danger"
+					onclick={() => confirmDelete.open()}
+					disabled={task.busy}
+				>
+					Delete library
+				</button>
+			</div>
+		</div>
+	</details>
+	{#if task.error}<div class="mt-4"><Notice>{task.error}</Notice></div>{/if}
+	{#if task.done}<div class="mt-4"><Notice tone="done">{task.done}</Notice></div>{/if}
+</section>
+
+<Confirm
+	bind:this={confirmDelete}
+	title="Delete {library.name}?"
+	body="Everything Shelfphonic knows about these books is lost, including your edits. The files themselves stay where they are."
+	action="Delete library"
+	onconfirm={remove}
+/>
+<Confirm
+	bind:this={confirmPurge}
+	title="Forget missing books?"
+	body="Books whose files are gone will be removed, including your edits to them. If the files come back, they will be scanned as new."
+	action="Forget missing books"
+	onconfirm={purge}
+/>
+<Confirm
+	bind:this={confirmFolder}
+	title="Remove this folder?"
+	body="Books in {doomed.path} leave the library, including your edits to them. The files themselves stay where they are."
+	action="Remove folder"
+	onconfirm={removeFolder}
+/>

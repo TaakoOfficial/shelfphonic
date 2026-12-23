@@ -1,0 +1,59 @@
+<script lang="ts">
+	import { goto, invalidateAll } from '$app/navigation';
+	import { api, ok } from '#lib/api/client.ts';
+	import Field from '#lib/components/Field.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import { count } from '#lib/format.ts';
+	import { Task } from '#lib/task.svelte.ts';
+	import LibraryCard from './LibraryCard.svelte';
+
+	let { data } = $props();
+	let name = $state('');
+	let path = $state('');
+	const adding = new Task();
+
+	async function add(event: SubmitEvent) {
+		event.preventDefault();
+		const added = await adding.run(() =>
+			ok(api.POST('/api/v1/libraries', { body: { name, paths: [path] } }))
+		);
+		if (added) await goto('/activity');
+	}
+</script>
+
+<svelte:head><title>Libraries – Shelfphonic</title></svelte:head>
+<h1 class="title-page">Libraries</h1>
+
+{#if !data.system.ffmpeg_available}
+	<div class="mt-4">
+		<Notice>
+			FFmpeg isn't installed on the server, so audiobooks can't be scanned. Ebooks still work.
+		</Notice>
+	</div>
+{/if}
+
+{#each data.libraries as library (library.id)}
+	<LibraryCard {library} refresh={invalidateAll} />
+{/each}
+
+<section class="mt-8">
+	<h2 class="title-section">Add a library</h2>
+	<p class="mt-2 text-soft">
+		{data.libraries.length === 0
+			? 'Shelfphonic reads files where they are and never changes them.'
+			: `You have ${count(data.libraries.length, 'library', 'libraries')}. Use another to control who sees what.`}
+	</p>
+	<form class="mt-4 flex max-w-md flex-col gap-4" onsubmit={add}>
+		<Field label="Name" placeholder="Audiobooks" bind:value={name} maxlength={80} required />
+		<Field
+			label="Folder"
+			hint="The full path on the server. In Docker, the path inside the container, such as /media/audiobooks."
+			bind:value={path}
+			autocapitalize="none"
+			spellcheck={false}
+			required
+		/>
+		{#if adding.error}<Notice>{adding.error}</Notice>{/if}
+		<button class="button button-main self-start" disabled={adding.busy}>Add and scan</button>
+	</form>
+</section>

@@ -1,0 +1,305 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import {
+		Activity,
+		BookOpen,
+		Folder,
+		Headphones,
+		House,
+		Layers,
+		LibraryBig,
+		PanelLeft,
+		Search,
+		Settings,
+		Users
+	} from '@lucide/svelte';
+	import { session } from '#lib/session.svelte.ts';
+
+	let { data, children } = $props();
+
+	const links = [
+		{ href: '/', label: 'Home', icon: House },
+		{ href: '/library', label: 'Library', icon: LibraryBig },
+		{ href: '/series', label: 'Series', icon: Layers },
+		{ href: '/authors', label: 'Authors', icon: Users }
+	];
+	const isCurrent = (href: string) =>
+		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
+
+	const formats = [
+		{ kind: 'audiobook', label: 'Audiobooks', icon: Headphones },
+		{ kind: 'ebook', label: 'Ebooks', icon: BookOpen }
+	];
+	const filteredBy = (key: string, value: string) =>
+		page.url.pathname === '/library' && page.url.searchParams.get(key) === value;
+
+	let folded = $state(localStorage.getItem('sidebar') === 'folded');
+	function fold() {
+		folded = !folded;
+		localStorage.setItem('sidebar', folded ? 'folded' : 'open');
+	}
+
+	let field = $state<HTMLInputElement>();
+	function shortcut(event: KeyboardEvent) {
+		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+			event.preventDefault();
+			field?.focus();
+			field?.select();
+		}
+	}
+
+	// Follows the address, and takes what is typed until the address next changes.
+	let query = $derived(
+		page.url.pathname === '/library' ? (page.url.searchParams.get('q') ?? '') : ''
+	);
+
+	function search(event: SubmitEvent) {
+		event.preventDefault();
+		const q = query.trim();
+		void goto(q ? `/library?q=${encodeURIComponent(q)}` : '/library');
+	}
+
+	// The session can end while a page is open, for example from another device.
+	$effect(() => {
+		if (!session.user) {
+			void goto(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+		}
+	});
+</script>
+
+<svelte:window onkeydown={shortcut} />
+
+<a
+	href="#content"
+	class="button button-main fixed top-2 left-2 z-20 -translate-y-20 focus:translate-y-0"
+>
+	Skip to content
+</a>
+
+<div class={['frame', { folded }]}>
+	<aside class="sidebar">
+		<a
+			href="/"
+			class="flex items-center gap-2.5 px-3 pt-1 pb-4 font-serif text-lg font-semibold"
+			aria-label="Shelfphonic home"
+		>
+			<img src="/icon.svg" alt="" width="30" height="30" />
+			Shelfphonic
+		</a>
+		<nav aria-label="Main">
+			{#each links as { href, label, icon: Icon } (href)}
+				<a
+					{href}
+					class="item"
+					aria-current={isCurrent(href) && !(href === '/library' && page.url.search)
+						? 'page'
+						: undefined}
+				>
+					<Icon size={18} aria-hidden="true" />
+					{label}
+				</a>
+			{/each}
+			<h2 class="group">Formats</h2>
+			{#each formats as { kind, label, icon: Icon } (kind)}
+				<a
+					href="/library?kind={kind}"
+					class="item"
+					aria-current={filteredBy('kind', kind) ? 'page' : undefined}
+				>
+					<Icon size={18} aria-hidden="true" />
+					{label}
+				</a>
+			{/each}
+			{#if data.libraries.length > 0}
+				<h2 class="group">Libraries</h2>
+				{#each data.libraries as library (library.id)}
+					<a
+						href="/library?library={library.id}"
+						class="item"
+						aria-current={filteredBy('library', library.id) ? 'page' : undefined}
+					>
+						<Folder size={18} class="shrink-0" aria-hidden="true" />
+						<span class="truncate">{library.name}</span>
+						<span class="count">{library.work_count.toLocaleString()}</span>
+					</a>
+				{/each}
+			{/if}
+		</nav>
+	</aside>
+
+	<div class="min-w-0">
+		<header class="panel bar">
+			<button
+				class="icon fold"
+				onclick={fold}
+				aria-label="Sidebar"
+				aria-expanded={!folded}
+				title="Sidebar"
+			>
+				<PanelLeft size={19} />
+			</button>
+			<a href="/" class="shrink-0 pl-2 md:hidden" aria-label="Shelfphonic home">
+				<img src="/icon.svg" alt="" width="30" height="30" />
+			</a>
+			<form role="search" class="relative w-full max-w-sm" onsubmit={search}>
+				<Search size={17} class="absolute top-3.5 left-3 text-soft" aria-hidden="true" />
+				<input
+					type="search"
+					class="field pl-9"
+					placeholder="Title, person, series, ISBN"
+					aria-label="Search your books"
+					aria-keyshortcuts="Control+K Meta+K"
+					bind:value={query}
+					bind:this={field}
+				/>
+			</form>
+			<div class="ml-auto flex shrink-0 items-center">
+				{#if session.user?.role === 'admin'}
+					<a href="/activity" class="icon" aria-label="Activity" title="Activity">
+						<Activity size={19} />
+					</a>
+				{/if}
+				<a href="/settings" class="icon" aria-label="Settings" title="Settings">
+					<Settings size={19} />
+				</a>
+			</div>
+		</header>
+
+		<main id="content" tabindex="-1" class="px-1 pt-6 pb-28 outline-none md:px-2 md:pb-12">
+			{@render children()}
+		</main>
+	</div>
+</div>
+
+<nav aria-label="Main" class="tabs">
+	{#each links as { href, label, icon: Icon } (href)}
+		<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>
+			<Icon size={20} aria-hidden="true" />
+			{label}
+		</a>
+	{/each}
+</nav>
+
+<style>
+	.frame {
+		padding: 0.5rem;
+	}
+	.sidebar {
+		display: none;
+	}
+	.bar {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.375rem;
+	}
+	.icon {
+		display: grid;
+		width: 2.75rem;
+		height: 2.75rem;
+		flex: none;
+		place-items: center;
+		border-radius: 0.5rem;
+		color: var(--soft);
+	}
+	.fold {
+		display: none;
+	}
+	.icon:hover {
+		background: var(--raised);
+		color: var(--ink);
+	}
+	.item {
+		display: flex;
+		min-height: 2.25rem;
+		align-items: center;
+		gap: 0.75rem;
+		border: 1px solid transparent;
+		border-radius: 0.5rem;
+		padding: 0.25rem 0.75rem;
+		font-size: 0.9375rem;
+	}
+	.item:hover {
+		background: var(--raised);
+	}
+	.item[aria-current] {
+		border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+		background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+		color: var(--accent);
+	}
+	.group {
+		margin: 1rem 0 0.375rem;
+		border-top: 1px solid var(--line);
+		padding: 1rem 0.75rem 0;
+		color: var(--soft);
+		font-size: 0.75rem;
+		font-weight: 600;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+	.count {
+		margin-left: auto;
+		border-radius: 999px;
+		background: var(--raised);
+		padding: 0.0625rem 0.5rem;
+		color: var(--ink);
+		font-size: 0.75rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.tabs {
+		position: fixed;
+		z-index: 10;
+		inset: auto 0 0;
+		display: flex;
+		border-top: 1px solid var(--line);
+		background: var(--panel);
+		padding-bottom: env(safe-area-inset-bottom);
+	}
+	.tabs a {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.125rem;
+		padding: 0.625rem 0.25rem;
+		color: var(--soft);
+		font-size: 0.8125rem;
+		font-weight: 500;
+	}
+	.tabs a[aria-current] {
+		color: var(--accent);
+	}
+	@media (min-width: 48rem) {
+		.tabs {
+			display: none;
+		}
+		.frame {
+			display: grid;
+			grid-template-columns: 14.5rem minmax(0, 1fr);
+			gap: 1rem;
+		}
+		.fold {
+			display: grid;
+		}
+		.folded {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.sidebar {
+			position: sticky;
+			top: 0.5rem;
+			display: block;
+			height: calc(100dvh - 1rem);
+			overflow-y: auto;
+			border: 1px solid var(--line);
+			border-radius: 0.875rem;
+			background: var(--panel);
+			padding: 0.75rem;
+			scrollbar-width: thin;
+			scrollbar-color: var(--line) transparent;
+		}
+		.folded .sidebar {
+			display: none;
+		}
+	}
+</style>

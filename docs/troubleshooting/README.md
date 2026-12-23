@@ -1,0 +1,27 @@
+# Troubleshooting
+
+Start with the log: `docker compose logs shelfphonic`. For more detail, set
+`SHELFPHONIC_LOG=info,shelfphonic_server=debug`.
+
+**"cannot listen on 127.0.0.1:8484", or Docker says the port is not available.**
+Something else uses the port. On Windows, the system may also have reserved it, which
+`netsh interface ipv4 show excludedportrange protocol=tcp` shows. Choose another: with Docker,
+put `SHELFPHONIC_PORT=9090` in `.env`; without, set `SHELFPHONIC_LISTEN=127.0.0.1:9090`.
+
+**"can't open the folder" when adding a library.**
+Use the path as the server sees it. In the supplied Docker setup that is `/books`, not the
+path on your computer. Then check that user 1000 may read the folder.
+
+**A scan finds nothing.** Check the [supported formats](../../README.md#formats).
+
+**A scan says a folder is empty.** The folder held books before and now has none, so
+Shelfphonic assumes a drive is not connected. With Docker, a network drive connected after the
+container started may stay invisible to it: run `docker compose restart`.
+
+**"FFprobe could not be started".** Install FFmpeg, or set `SHELFPHONIC_FFPROBE` to its path.
+
+**Everyone is told to wait before signing in again.** Behind a proxy, all visitors look like
+one until you [name the proxy](../installation/README.md#tell-shelfphonic-about-the-proxy).
+
+**The database is damaged.** Stop the server, run `shelfphonic check`, and
+[restore a backup](../installation/README.md#backups). Copy the data folder first.

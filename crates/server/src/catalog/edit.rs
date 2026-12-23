@@ -1,0 +1,389 @@
+//! Corrections made by people. Every edited field is locked against later scans.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Deserializer, Serialize};
+use shelfphonic_media::text;
+use sqlx::SqliteConnection;
+use utoipa::ToSchema;
+
+use super::{parse_locks, work_not_found, write};
+use crate::auth::Viewer;
+use crate::db::{Db, new_id, now_ms};
+use crate::error::{AppError, Result};
+
+/// Tells an absent field (leave it) from an explicit null (clear it).
+fn present<'de, D, T>(deserializer: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeriesInput {
+    pub name: String,
+    pub sequence: Option<String>,
+}
+
+/// Fields left out stay as they are; null clears.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct WorkPatch {
+    pub title: Option<String>,
+    #[serde(deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub subtitle: Option<Option<String>>,
+    #[serde(deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub description: Option<Option<String>>,
+    #[serde(deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    pub published_year: Option<Option<i64>>,
+    pub authors: Option<Vec<String>>,
+    pub series: Option<Vec<SeriesInput>>,
+    pub genres: Option<Vec<String>>,
+    /// Fields that scans may overwrite again.
+    pub unlock: Vec<String>,
+}
+
+/// Fields left out stay as they are; null clears.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct EditionPatch {
+    #[serde(deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub publisher: Option<Option<String>>,
+    #[serde(deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    pub published_year: Option<Option<i64>>,
+    #[serde(deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub language: Option<Option<String>>,
+    #[serde(deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub isbn: Option<Option<String>>,
+    #[serde(deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub asin: Option<Option<String>>,
+    pub narrators: Option<Vec<String>>,
+    /// Fields that scans may overwrite again.
+    pub unlock: Vec<String>,
+}
+
+fn short(value: Option<String>) -> Result<Option<String>> {
+    let value = value.as_deref().and_then(text::clean);
+    if value.as_ref().is_some_and(|v| v.len() > 1000) {
+        return Err(AppError::invalid("too_long", "That text is too long."));
+    }
+    Ok(value)
+}
+
+fn names(values: Vec<String>) -> Result<Vec<String>> {
+    if values.len() > 100 {
+        return Err(AppError::invalid("too_many", "Use at most 100 names."));
+    }
+    values.into_iter().map(|v| short(Some(v))).filter_map(Result::transpose).collect()
+}
+
+fn year(value: Option<i64>) -> Result<Option<i64>> {
+    match value {
+        Some(y) if !(-4000..=2200).contains(&y) => {
+            Err(AppError::invalid("invalid_year", "That year doesn't look right."))
+        }
+        y => Ok(y),
+    }
+}
+
+/// Finds a work's library, refusing works the viewer cannot see.
+async fn library_of(conn: &mut SqliteConnection, viewer: &Viewer, work_id: &str) -> Result<String> {
+    sqlx::query_scalar(
+        "SELECT library_id FROM works WHERE id = ?1 AND (?2 OR library_id IN
+           (SELECT library_id FROM user_libraries WHERE user_id = ?3))",
+    )
+    .bind(work_id)
+    .bind(viewer.sees_all_libraries())
+    .bind(&viewer.user_id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or_else(work_not_found)
+}
+
+fn update_locks(current: &str, edited: &[&str], unlock: &[String]) -> String {
+    let mut locks: BTreeSet<String> = parse_locks(current).into_iter().collect();
+    locks.retain(|field| !unlock.contains(field));
+    locks.extend(edited.iter().map(|f| (*f).to_owned()));
+    serde_json::to_string(&locks).unwrap_or_else(|_| "[]".to_owned())
+}
+
+pub async fn edit_work(db: &Db, viewer: &Viewer, id: &str, patch: WorkPatch) -> Result<()> {
+    let mut tx = db.write.begin().await?;
+    let library_id = library_of(&mut tx, viewer, id).await?;
+    let mut edited = Vec::new();
+
+    if let Some(title) = patch.title {
+        let title = short(Some(title))?
+            .ok_or_else(|| AppError::invalid("title_required", "A book needs a title."))?;
+        sqlx::query("UPDATE works SET title = ?, sort_title = ? WHERE id = ?")
+            .bind(&title)
+            .bind(text::sort_title(&title))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        edited.push("title");
+    }
+    if let Some(subtitle) = patch.subtitle {
+        sqlx::query("UPDATE works SET subtitle = ? WHERE id = ?")
+            .bind(short(subtitle)?)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        edited.push("subtitle");
+    }
+    if let Some(description) = patch.description {
+        let description = description.map(|d| d.trim().to_owned()).filter(|d| !d.is_empty());
+        if description.as_ref().is_some_and(|d| d.len() > 50_000) {
+            return Err(AppError::invalid("too_long", "That description is too long."));
+        }
+        sqlx::query("UPDATE works SET description = ? WHERE id = ?")
+            .bind(description)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        edited.push("description");
+    }
+    if let Some(value) = patch.published_year {
+        sqlx::query("UPDATE works SET published_year = ? WHERE id = ?")
+            .bind(year(value)?)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        edited.push("published_year");
+    }
+    if let Some(authors) = patch.authors {
+        write::set_authors(&mut tx, id, &names(authors)?).await?;
+        edited.push("authors");
+    }
+    if let Some(series) = patch.series {
+        let mut clean = Vec::new();
+        for entry in series.into_iter().take(20) {
+            if let Some(name) = short(Some(entry.name))? {
+                clean.push((name, short(entry.sequence)?));
+            }
+        }
+        write::set_series(&mut tx, &library_id, id, &clean).await?;
+        edited.push("series");
+    }
+    if let Some(genres) = patch.genres {
+        write::set_genres(&mut tx, id, &names(genres)?).await?;
+        edited.push("genres");
+    }
+
+    let locks: String = sqlx::query_scalar("SELECT locked_fields FROM works WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE works SET locked_fields = ?, updated_at = ? WHERE id = ?")
+        .bind(update_locks(&locks, &edited, &patch.unlock))
+        .bind(now_ms())
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    write::reindex(&mut tx, id).await?;
+    write::delete_orphans(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn work_of_edition(conn: &mut SqliteConnection, viewer: &Viewer, edition_id: &str) -> Result<String> {
+    let missing = || AppError::not_found("edition_not_found", "That edition does not exist.");
+    let work_id: String = sqlx::query_scalar("SELECT work_id FROM editions WHERE id = ?")
+        .bind(edition_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(missing)?;
+    library_of(conn, viewer, &work_id).await.map_err(|_| missing())?;
+    Ok(work_id)
+}
+
+/// Returns the id of the work the edition belongs to.
+pub async fn edit_edition(db: &Db, viewer: &Viewer, id: &str, patch: EditionPatch) -> Result<String> {
+    let mut tx = db.write.begin().await?;
+    let work_id = work_of_edition(&mut tx, viewer, id).await?;
+    let mut edited = Vec::new();
+
+    let isbn = match patch.isbn {
+        Some(Some(raw)) if !raw.trim().is_empty() => Some(Some(text::isbn(&raw).ok_or_else(|| {
+            AppError::invalid("invalid_isbn", "That ISBN isn't valid. Check it for a typing mistake.")
+        })?)),
+        Some(_) => Some(None),
+        None => None,
+    };
+    let asin = match patch.asin {
+        Some(Some(raw)) if !raw.trim().is_empty() => Some(Some(
+            text::asin(&raw)
+                .ok_or_else(|| AppError::invalid("invalid_asin", "An ASIN is 10 letters and digits."))?,
+        )),
+        Some(_) => Some(None),
+        None => None,
+    };
+    for (field, value, statement) in [
+        (
+            "publisher",
+            patch.publisher.map(short).transpose()?,
+            "UPDATE editions SET publisher = ? WHERE id = ?",
+        ),
+        ("language", patch.language.map(short).transpose()?, "UPDATE editions SET language = ? WHERE id = ?"),
+        ("isbn", isbn, "UPDATE editions SET isbn = ? WHERE id = ?"),
+        ("asin", asin, "UPDATE editions SET asin = ? WHERE id = ?"),
+    ] {
+        if let Some(value) = value {
+            sqlx::query(statement).bind(value).bind(id).execute(&mut *tx).await?;
+            edited.push(field);
+        }
+    }
+    if let Some(value) = patch.published_year {
+        sqlx::query("UPDATE editions SET published_year = ? WHERE id = ?")
+            .bind(year(value)?)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        edited.push("published_year");
+    }
+    if let Some(narrators) = patch.narrators {
+        write::set_narrators(&mut tx, id, &names(narrators)?).await?;
+        edited.push("narrators");
+    }
+    let locks: String = sqlx::query_scalar("SELECT locked_fields FROM editions WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE editions SET locked_fields = ?, updated_at = ? WHERE id = ?")
+        .bind(update_locks(&locks, &edited, &patch.unlock))
+        .bind(now_ms())
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    write::reindex(&mut tx, &work_id).await?;
+    write::delete_orphans(&mut tx).await?;
+    tx.commit().await?;
+    Ok(work_id)
+}
+
+/// Moves every edition of `sources` into `target`. The target's own details win.
+pub async fn merge(db: &Db, viewer: &Viewer, target: &str, sources: &[String]) -> Result<()> {
+    if sources.is_empty() || sources.len() > 50 || sources.iter().any(|s| s == target) {
+        return Err(AppError::invalid("invalid_merge", "Choose 1 to 50 other books to merge."));
+    }
+    let mut tx = db.write.begin().await?;
+    let library_id = library_of(&mut tx, viewer, target).await?;
+    for source in sources {
+        if library_of(&mut tx, viewer, source).await? != library_id {
+            return Err(AppError::invalid(
+                "different_libraries",
+                "Books in different libraries can't be merged.",
+            ));
+        }
+        sqlx::query("UPDATE editions SET work_id = ?, work_pinned = 1 WHERE work_id = ?")
+            .bind(target)
+            .bind(source)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE works SET (cover_hash, cover_width, cover_height) =
+               (SELECT cover_hash, cover_width, cover_height FROM works WHERE id = ?2),
+               description = COALESCE(description, (SELECT description FROM works WHERE id = ?2))
+             WHERE id = ?1 AND cover_hash IS NULL",
+        )
+        .bind(target)
+        .bind(source)
+        .execute(&mut *tx)
+        .await?;
+        write::delete_if_empty(&mut tx, source).await?;
+    }
+    sqlx::query("UPDATE editions SET work_pinned = 1 WHERE work_id = ?")
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE works SET updated_at = ? WHERE id = ?")
+        .bind(now_ms())
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+    write::reindex(&mut tx, target).await?;
+    write::delete_orphans(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Moves one edition into a new work that starts as a copy of the old one. Returns the
+/// new work's id.
+pub async fn split(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<String> {
+    let mut tx = db.write.begin().await?;
+    let old = work_of_edition(&mut tx, viewer, edition_id).await?;
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM editions WHERE work_id = ?")
+        .bind(&old)
+        .fetch_one(&mut *tx)
+        .await?;
+    if count < 2 {
+        return Err(AppError::invalid("only_edition", "This is the book's only edition."));
+    }
+    let new = new_id();
+    sqlx::query(
+        "INSERT INTO works (id, library_id, title, sort_title, subtitle, description, published_year,
+                            cover_hash, cover_width, cover_height, created_at, updated_at)
+         SELECT ?1, library_id, title, sort_title, subtitle, description, published_year,
+                cover_hash, cover_width, cover_height, ?2, ?2 FROM works WHERE id = ?3",
+    )
+    .bind(&new)
+    .bind(now_ms())
+    .bind(&old)
+    .execute(&mut *tx)
+    .await?;
+    for statement in [
+        "INSERT INTO work_authors SELECT ?1, person_id, position FROM work_authors WHERE work_id = ?2",
+        "INSERT INTO work_series SELECT ?1, series_id, sequence, sequence_sort FROM work_series WHERE work_id = ?2",
+        "INSERT INTO work_genres SELECT ?1, genre_id FROM work_genres WHERE work_id = ?2",
+    ] {
+        sqlx::query(statement).bind(&new).bind(&old).execute(&mut *tx).await?;
+    }
+    sqlx::query("UPDATE editions SET work_id = ?, work_pinned = 1 WHERE id = ?")
+        .bind(&new)
+        .bind(edition_id)
+        .execute(&mut *tx)
+        .await?;
+    write::reindex(&mut tx, &old).await?;
+    write::reindex(&mut tx, &new).await?;
+    tx.commit().await?;
+    Ok(new)
+}
+
+/// Forgets editions whose files are gone. Returns how many were removed.
+pub async fn purge_missing(db: &Db, library_id: &str) -> Result<u64> {
+    let mut tx = db.write.begin().await?;
+    let works: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT e.work_id FROM editions e JOIN works w ON w.id = e.work_id
+         WHERE w.library_id = ? AND e.status = 'missing'",
+    )
+    .bind(library_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let removed = sqlx::query(
+        "DELETE FROM editions WHERE status = 'missing'
+           AND work_id IN (SELECT id FROM works WHERE library_id = ?)",
+    )
+    .bind(library_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    for work in &works {
+        if !write::delete_if_empty(&mut tx, work).await? {
+            write::reindex(&mut tx, work).await?;
+        }
+    }
+    write::delete_orphans(&mut tx).await?;
+    tx.commit().await?;
+    Ok(removed)
+}

@@ -1,0 +1,29 @@
+# API
+
+## Native API: `/api/v1`
+
+The OpenAPI document is generated from the handlers: `GET /api/v1/openapi.json`, or
+`shelfphonic openapi`. The web client's types are generated from it, and CI fails if the
+two drift.
+
+**Authentication.** Send `Authorization: Bearer <access token>`. Access tokens last
+15 minutes; exchange the refresh token at `POST /api/v1/auth/refresh`. Each refresh
+token works once. Browsers receive theirs in an HttpOnly cookie. Other clients pass
+`"token_delivery": "body"` when logging in. A cookie can authenticate only `GET` and
+`HEAD` requests, so that `<img>` and `<audio>` work.
+
+**Errors** always look like this, and `code` is stable:
+
+```json
+{ "error": { "code": "library_not_found", "message": "That library does not exist." } }
+```
+
+Something the caller may not see answers 404, not 403, so ids cannot be probed.
+
+**Versioning.** Within `v1`, fields and endpoints may be added, never removed or
+repurposed. Until 1.0.0 of the server, breaking changes are possible and are listed in
+the changelog.
+
+## Audiobookshelf-compatible API
+
+Phase 2. See [abs-compatibility](../abs-compatibility/README.md).

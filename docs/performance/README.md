@@ -1,0 +1,54 @@
+# Performance
+
+Measured December 2026 with the container image on one desktop computer: Docker Desktop on
+Windows 11, 32 logical processors, 31 GB of memory available to Docker. Expect a small home
+server to be slower. To repeat it: `python scripts/benchmark.py IMAGE`, which takes about ten
+minutes.
+
+The library was 100,000 one-line PDFs by 5,000 authors. They carry no tags, so scanning figures
+cover walking folders and filling the database. **They say nothing about real audiobooks**, where
+FFmpeg reads each file and takes most of the time. That has not been measured yet.
+
+## Memory
+
+Resident memory of the server process, without FFmpeg:
+
+| When | Memory |
+| --- | --- |
+| Idle, 100,000 books, after a restart | 16 MB |
+| After a scan that found nothing new | 150 MB |
+| After about 500 further requests | 144 MB |
+
+The goal is under 256 MB idle. An earlier build held 351 MB after its first scan. Smaller
+database caches and the `MALLOC_` settings in the Dockerfile fixed that. Outside the container,
+set the same variables on Linux to get the same result.
+
+## Requests
+
+One at a time, including Docker's network and reading the reply:
+
+| Request | Median | 95th percentile | Slowest |
+| --- | --- | --- | --- |
+| Library, by title | 13 ms | 36 ms | 37 ms |
+| Library, by author | 12 ms | 33 ms | 36 ms |
+| Library, newest first | 12 ms | 33 ms | 35 ms |
+| Last page by title | 21 ms | 41 ms | 42 ms |
+| Search, one word | 28 ms | 47 ms | 55 ms |
+| Search, two words | 12 ms | 34 ms | 35 ms |
+| Search, first letters | 40 ms | 63 ms | 136 ms |
+| All authors | 80 ms | 97 ms | 111 ms |
+
+## Scanning
+
+| | Time |
+| --- | --- |
+| First scan of 100,000 books | 492 s, about 200 a second |
+| Scan with nothing changed | 2 to 7 s |
+
+The first-scan time comes from the earlier build. Profiling a first scan showed that the cost is
+handing about twenty small statements per book to SQLite's thread. Fewer statements would make it
+faster.
+
+## Not measured
+
+Real media, several people at once, network drives, and small computers such as a Raspberry Pi.

@@ -1,0 +1,128 @@
+<script lang="ts">
+	import type { WorkSummary } from '#lib/api/client.ts';
+	import { names } from '#lib/format.ts';
+	import { BookOpen, Headphones } from '@lucide/svelte';
+	import Cover from './Cover.svelte';
+
+	interface Props {
+		works: WorkSummary[];
+		/** Shows each book's place in this series. */
+		seriesId?: string | null;
+		/** One row that scrolls sideways, instead of as many rows as needed. */
+		single?: boolean;
+		label: string;
+	}
+	let { works, seriesId = null, single = false, label }: Props = $props();
+
+	/** Real proportions, within reason: a panorama must not take the whole shelf. */
+	function ratio(work: WorkSummary): number {
+		const natural = work.cover
+			? work.cover.width / work.cover.height
+			: work.kinds.includes('audiobook')
+				? 1
+				: 2 / 3;
+		return Math.min(Math.max(natural, 0.6), 1.15);
+	}
+
+	function place(work: WorkSummary): string | null {
+		const entry = work.series.find((s) => s.id === seriesId);
+		return entry?.sequence ? `Book ${entry.sequence}` : null;
+	}
+</script>
+
+<ul class={['shelf', { single }]} aria-label={label}>
+	{#each works as work (work.id)}
+		<li style:--ratio={ratio(work)}>
+			<a href="/book/{work.id}" class="book">
+				<span class={['stand', { absent: !work.available }]}>
+					<Cover id={work.id} title={work.title} author={names(work.authors)} cover={work.cover} />
+					<span class="tag left-1.5">
+						{#each work.kinds as kind (kind)}
+							{#if kind === 'audiobook'}
+								<Headphones size={13} role="img" aria-label="Audiobook" />
+							{:else}
+								<BookOpen size={13} role="img" aria-label="Ebook" />
+							{/if}
+						{/each}
+					</span>
+					{#if work.series[0]?.sequence}
+						<span class="tag right-1.5" aria-hidden="true">#{work.series[0].sequence}</span>
+					{/if}
+				</span>
+				<span class="caption">
+					<span class="line-clamp-2 text-[0.9375rem] leading-snug font-medium">{work.title}</span>
+					{#if work.authors.length > 0}
+						<span class="line-clamp-1 text-sm text-soft">{names(work.authors)}</span>
+					{/if}
+					{#if place(work)}
+						<span class="text-sm text-soft">{place(work)}</span>
+					{/if}
+					{#if !work.available}
+						<span class="text-sm text-warn">Files missing</span>
+					{/if}
+				</span>
+			</a>
+		</li>
+	{/each}
+</ul>
+
+<style>
+	.shelf {
+		--stand: clamp(9.5rem, 7.5rem + 6vw, 13rem);
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1.5rem clamp(0.75rem, 1.5vw, 1.25rem);
+	}
+	.single {
+		--stand: clamp(8.5rem, 7rem + 5vw, 11.5rem);
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		/* Room for a book to rise, and for its focus ring. */
+		margin: -0.5rem;
+		padding: 0.5rem;
+		scrollbar-width: thin;
+		scrollbar-color: var(--line) transparent;
+	}
+	li {
+		flex: none;
+		width: calc(var(--stand) * var(--ratio));
+	}
+	.book {
+		display: block;
+	}
+	.stand {
+		position: relative;
+		display: block;
+		height: var(--stand);
+		overflow: hidden;
+		border-radius: 0.5rem;
+		box-shadow: 0 4px 12px rgb(0 0 0 / 0.28);
+		transition: transform 140ms ease-out;
+	}
+	.book:hover .stand {
+		transform: translateY(-4px);
+	}
+	.absent {
+		opacity: 0.45;
+	}
+	.tag {
+		position: absolute;
+		bottom: 0.375rem;
+		display: flex;
+		min-height: 1.375rem;
+		align-items: center;
+		gap: 0.25rem;
+		border-radius: 0.375rem;
+		background: rgb(10 12 20 / 0.86);
+		padding: 0 0.375rem;
+		color: #fff;
+		font-size: 0.75rem;
+		font-weight: 600;
+	}
+	.caption {
+		display: flex;
+		flex-direction: column;
+		gap: 0.125rem;
+		padding-top: 0.625rem;
+	}
+</style>

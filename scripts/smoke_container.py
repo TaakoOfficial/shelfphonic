@@ -1,0 +1,53 @@
+"""Checks a built image the way it is deployed: python scripts/smoke_container.py IMAGE"""
+
+import sys
+import time
+
+from server import Server, docker
+
+with Server(sys.argv[1]) as server:
+    server.books(
+        "mkdir -p 'Mary Shelley/Frankenstein' 'Jane Austen'; "
+        "ffmpeg -v error -f lavfi -i sine=duration=2 -metadata album=Frankenstein "
+        "-metadata artist='Mary Shelley' 'Mary Shelley/Frankenstein/01.mp3'; "
+        "echo %PDF-1.4 > 'Jane Austen/Emma.pdf'"
+    )
+    server.start()
+    assert docker("exec", server.name, "id", "-u") == "1000", "must not run as root"
+    server.sign_in("/setup")
+    job = server.scan_books()
+    assert job["progress"]["added"] == 2 and not job["progress"]["unreadable_files"], job
+    print("ok: runs as an ordinary user on a read-only system and scans")
+
+    for _ in range(60):
+        health = docker("inspect", "--format", "{{.State.Health.Status}}", server.name)
+        if health == "healthy":
+            break
+        time.sleep(1)
+    assert health == "healthy", health
+    print("ok: reports healthy")
+
+    started = time.monotonic()
+    docker("stop", "--time", "20", server.name)
+    code = docker("inspect", "--format", "{{.State.ExitCode}}", server.name)
+    assert code == "0", f"exit code {code}\n{docker('logs', server.name)}"
+    print(f"ok: stops cleanly in {time.monotonic() - started:.1f} s")
+
+    server.command("backup", "/data/backup.db")
+    docker("start", server.name)
+    server.wait_ready()
+    server.sign_in()
+    assert server.call("GET", "/works")["total"] == 2
+    print("ok: keeps its data across a restart")
+
+    library = server.call("GET", "/libraries")[0]["id"]
+    server.call("DELETE", f"/libraries/{library}")
+    assert server.call("GET", "/works")["total"] == 0
+    docker("stop", "--time", "20", server.name)
+    server.command("restore", "/data/backup.db")
+    server.command("check")
+    docker("start", server.name)
+    server.wait_ready()
+    server.sign_in()
+    assert server.call("GET", "/works")["total"] == 2
+    print("ok: a backup brings back what was deleted")

@@ -1,0 +1,248 @@
+use axum::body::Body;
+use axum::http::Request;
+use serde_json::{Value, json};
+
+use crate::support::{Server, audio, epub, m4b, png};
+
+fn names(list: &Value) -> Vec<&str> {
+    list.as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn reads_a_tagged_audiobook() {
+    let server = Server::new().await;
+    m4b(&server.media("lib/book.m4b"));
+    server.library("Books", "lib").await;
+    let work = server.only_work().await;
+    assert_eq!(work["title"], "The Left Hand of Darkness");
+    assert_eq!(names(&work["authors"]), ["Ursula K. Le Guin"]);
+    assert_eq!(names(&work["genres"]), ["Science Fiction"]);
+    assert_eq!(work["description"], "Winter.");
+    let edition = &work["editions"][0];
+    assert_eq!(edition["kind"], "audiobook");
+    assert_eq!(names(&edition["narrators"]), ["George Guidall"]);
+    assert_eq!(edition["files"][0]["name"], "book.m4b");
+    let duration = edition["duration_ms"].as_i64().unwrap();
+    assert!((2900..3200).contains(&duration), "{duration}");
+    let chapters = edition["chapters"].as_array().unwrap();
+    assert_eq!(chapters.len(), 2);
+    assert_eq!(chapters[1]["title"], "The Place Inside");
+    assert_eq!(chapters[1]["start_ms"], 1000);
+
+    let version = work["cover"]["version"].as_str().unwrap();
+    let id = work["id"].as_str().unwrap();
+    let cover = server.get(&format!("/works/{id}/cover?v={version}")).await;
+    assert_eq!(cover.headers["content-type"], "image/jpeg");
+    assert!(cover.headers["cache-control"].to_str().unwrap().contains("immutable"));
+    assert_eq!(&cover.bytes[..2], [0xff, 0xd8]);
+}
+
+#[tokio::test]
+async fn joins_tracks_and_guesses_from_folders() {
+    let server = Server::new().await;
+    let book = "lib/Terry Pratchett/Discworld/Book 5 - Sourcery (1988) {Nigel Planer}";
+    // File names sort the wrong way round; the track numbers are right.
+    audio(&server.media(&format!("{book}/a.mp3")), 1, &[("track", "2"), ("title", "Second")]);
+    audio(&server.media(&format!("{book}/b.mp3")), 2, &[("track", "1"), ("title", "First")]);
+    std::fs::write(server.media(&format!("{book}/cover.jpg")), png(100, 100)).unwrap();
+    epub(&server.media(&format!("{book}/Sourcery.epub")), "Sourcery: A Novel", "Pratchett");
+    server.library("Books", "lib").await;
+
+    let work = server.only_work().await;
+    assert_eq!(work["title"], "Sourcery");
+    assert_eq!(names(&work["authors"]), ["Terry Pratchett"]);
+    assert_eq!(names(&work["series"]), ["Discworld"]);
+    assert_eq!(work["series"][0]["sequence"], "5");
+    assert_eq!(work["published_year"], 1988);
+    assert_eq!(work["cover"]["width"], 100, "cover.jpg wins over the EPUB's cover");
+    assert_eq!(work["kinds"], json!(["audiobook", "ebook"]));
+    let chapters = work["editions"][0]["chapters"].as_array().unwrap();
+    let titles: Vec<_> = chapters.iter().map(|c| c["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["First", "Second"]);
+    assert_eq!(chapters[0]["end_ms"], chapters[1]["start_ms"]);
+
+    let series = server.get("/series").await.ok();
+    assert_eq!((&series[0]["name"], &series[0]["work_count"]), (&json!("Discworld"), &json!(1)));
+}
+
+#[tokio::test]
+async fn a_corrupt_file_is_reported_and_does_not_stop_the_scan() {
+    let server = Server::new().await;
+    std::fs::create_dir_all(server.media("lib")).unwrap();
+    std::fs::write(server.media("lib/broken.mp3"), b"this is not audio").unwrap();
+    std::fs::write(server.media("lib/broken.epub"), b"PK nope").unwrap();
+    // A playlist in disguise must not make FFprobe open other files.
+    let playlist = "#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n#EXT-X-ENDLIST\n";
+    std::fs::write(server.media("lib/playlist.mp3"), playlist).unwrap();
+    epub(&server.media("lib/good.epub"), "Good", "Ann");
+    server.library("Books", "lib").await;
+    let job = &server.jobs().await[0];
+    assert_eq!(job["progress"]["unreadable_files"], 3, "{job}");
+    assert_eq!(server.works("").await.len(), 3, "broken.mp3 and broken.epub share a name");
+    let broken = server.works("q=playlist").await[0]["id"].as_str().unwrap().to_owned();
+    let work = server.get(&format!("/works/{broken}")).await.ok();
+    assert!(work["editions"][0]["files"][0]["error"].is_string());
+}
+
+#[tokio::test]
+async fn unchanged_files_are_not_read_again() {
+    let server = Server::new().await;
+    audio(&server.media("lib/A/B/1.mp3"), 1, &[]);
+    let library = server.library("Books", "lib").await;
+    // FFprobe is gone now, so reading any audio would fail the scan.
+    let server = server.restart(|c| c.ffprobe = "no-such-program".into()).await;
+    let job = server.scan(&library).await;
+    assert_eq!(job["state"], "completed", "{job}");
+    assert_eq!(job["progress"]["unchanged"], 1);
+    let job = server.scan_with(&library, json!({ "full": true })).await;
+    assert_eq!(job["state"], "failed");
+    assert!(job["error"].as_str().unwrap().contains("FFprobe"));
+    assert_eq!(server.works("available=true").await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_moved_book_keeps_its_identity_and_edits() {
+    let server = Server::new().await;
+    audio(&server.media("lib/A/Old Name/1.mp3"), 1, &[]);
+    audio(&server.media("lib/A/Old Name/2.mp3"), 2, &[]);
+    let library = server.library("Books", "lib").await;
+    let before = server.only_work().await;
+    let id = before["id"].as_str().unwrap();
+    let edits = json!({ "title": "My Title", "authors": ["Someone Else"],
+                        "series": [{ "name": "Saga", "sequence": "1.5" }] });
+    server.patch(&format!("/works/{id}"), edits).await.ok();
+
+    std::fs::create_dir_all(server.media("lib/B")).unwrap();
+    std::fs::rename(server.media("lib/A/Old Name"), server.media("lib/B/New Name")).unwrap();
+    let job = server.scan(&library).await;
+    assert_eq!((&job["progress"]["moved"], &job["progress"]["added"]), (&json!(1), &json!(0)), "{job}");
+    assert_eq!(job["progress"]["missing"], 0);
+
+    let after = server.only_work().await;
+    assert_eq!(after["id"], id);
+    assert_eq!(after["title"], "My Title");
+    assert_eq!(names(&after["authors"]), ["Someone Else"]);
+    assert_eq!(after["series"][0]["sequence"], "1.5");
+    assert_eq!(after["editions"][0]["files"][0]["id"], before["editions"][0]["files"][0]["id"]);
+    assert_eq!(after["locked_fields"], json!(["authors", "series", "title"]));
+}
+
+#[tokio::test]
+async fn locks_can_be_released() {
+    let server = Server::new().await;
+    epub(&server.media("lib/a.epub"), "From File", "Ann");
+    let library = server.library("Books", "lib").await;
+    let id = server.only_work().await["id"].as_str().unwrap().to_owned();
+    server.patch(&format!("/works/{id}"), json!({ "title": "Mine", "published_year": 1900 })).await.ok();
+    server.scan_with(&library, json!({ "full": true })).await;
+    assert_eq!(server.only_work().await["title"], "Mine");
+    server.patch(&format!("/works/{id}"), json!({ "unlock": ["title"] })).await.ok();
+    server.scan_with(&library, json!({ "full": true })).await;
+    let work = server.only_work().await;
+    assert_eq!((&work["title"], &work["published_year"]), (&json!("From File"), &json!(1900)));
+    // null clears; leaving a field out does not.
+    let work = server.patch(&format!("/works/{id}"), json!({ "published_year": null })).await.ok();
+    assert_eq!((&work["title"], &work["published_year"]), (&json!("From File"), &json!(null)));
+}
+
+#[tokio::test]
+async fn merging_and_splitting_survive_scans() {
+    let server = Server::new().await;
+    epub(&server.media("lib/x/one.epub"), "One", "Ann");
+    epub(&server.media("lib/y/two.epub"), "Two", "Bob");
+    let library = server.library("Books", "lib").await;
+    let works = server.works("sort=title").await;
+    let id = |i: usize| works[i]["id"].as_str().unwrap().to_owned();
+    let merged = server.post(&format!("/works/{}/merge", id(0)), json!({ "work_ids": [id(1)] })).await.ok();
+    assert_eq!(merged["title"], "One");
+    assert_eq!(merged["editions"].as_array().unwrap().len(), 2);
+    server.scan_with(&library, json!({ "full": true })).await;
+    let merged = server.only_work().await;
+    assert_eq!(merged["editions"].as_array().unwrap().len(), 2);
+    assert_eq!(names(&server.get("/authors").await.ok()), ["Ann"], "unused authors are removed");
+
+    let edition = merged["editions"][1]["id"].as_str().unwrap();
+    let split = server.post(&format!("/editions/{edition}/split"), json!({})).await.ok();
+    assert_ne!(split["id"], merged["id"]);
+    server.scan_with(&library, json!({ "full": true })).await;
+    assert_eq!(server.works("").await.len(), 2);
+    let edition = split["editions"][0]["id"].as_str().unwrap();
+    server.post(&format!("/editions/{edition}/split"), json!({})).await.fails(422, "only_edition");
+}
+
+#[tokio::test]
+async fn search_filters_and_pages() {
+    let server = Server::new().await;
+    for (title, author) in
+        [("The Émigré Café", "Zoë Brontë"), ("Alpha", "Ann Lee"), ("Beta", "Ann Lee"), ("A Gamma", "Bob Ray")]
+    {
+        epub(&server.media(&format!("lib/{title}.epub")), title, author);
+    }
+    server.library("Books", "lib").await;
+    let titles = async |query: &str| -> Vec<String> {
+        let works = server.works(query).await;
+        works.iter().map(|w| w["title"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(titles("q=emigre").await, ["The Émigré Café"]);
+    assert_eq!(titles("q=bronte%20caf").await, ["The Émigré Café"]);
+    assert_eq!(titles("q=%22%20OR%20*").await.len(), 0);
+    assert_eq!(titles("q=9780306406157").await.len(), 4);
+    assert_eq!(titles("").await, ["Alpha", "Beta", "The Émigré Café", "A Gamma"], "articles are ignored");
+    assert_eq!(titles("sort=author").await, ["The Émigré Café", "Alpha", "Beta", "A Gamma"]);
+    assert_eq!(titles("page_size=3&page=2").await, ["A Gamma"]);
+    let authors = server.get("/authors").await.ok();
+    let ann = authors.as_array().unwrap().iter().find(|a| a["name"] == "Ann Lee").unwrap();
+    assert_eq!(ann["work_count"], 2);
+    let query = format!("author={}&order=desc", ann["id"].as_str().unwrap());
+    assert_eq!(titles(&query).await, ["Beta", "Alpha"]);
+    server.get("/works?sort=relevance").await.fails(422, "invalid_sort");
+    server.get("/works?colour=red").await.fails(400, "invalid_request");
+}
+
+#[tokio::test]
+async fn serves_exact_byte_ranges() {
+    let server = Server::new().await;
+    epub(&server.media("lib/a.epub"), "A", "Ann");
+    server.library("Books", "lib").await;
+    let bytes = std::fs::read(server.media("lib/a.epub")).unwrap();
+    let id = server.only_work().await["editions"][0]["files"][0]["id"].as_str().unwrap().to_owned();
+    let fetch = |headers: &[(&str, &str)]| {
+        let mut request = Request::get(format!("/api/v1/files/{id}/content"))
+            .header("authorization", format!("Bearer {}", server.admin))
+            .header("accept-encoding", "gzip");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        server.raw(request.body(Body::empty()).unwrap())
+    };
+    let whole = fetch(&[]).await;
+    assert_eq!((whole.status.as_u16(), &whole.bytes), (200, &bytes));
+    assert_eq!(whole.headers["accept-ranges"], "bytes");
+    assert!(!whole.headers.contains_key("content-encoding"));
+    let etag = whole.headers["etag"].to_str().unwrap();
+
+    let part = fetch(&[("range", "bytes=10-19")]).await;
+    assert_eq!((part.status.as_u16(), &part.bytes[..]), (206, &bytes[10..20]));
+    assert_eq!(part.headers["content-range"], format!("bytes 10-19/{}", bytes.len()).as_str());
+    assert_eq!(part.headers["content-length"], "10");
+    let tail = fetch(&[("range", "bytes=-5")]).await;
+    assert_eq!(&tail.bytes[..], &bytes[bytes.len() - 5..]);
+    let beyond = fetch(&[("range", "bytes=99999999-")]).await;
+    assert_eq!(beyond.status.as_u16(), 416);
+    assert_eq!(beyond.headers["content-range"], format!("bytes */{}", bytes.len()).as_str());
+
+    assert_eq!(fetch(&[("range", "bytes=0-1"), ("if-range", etag)]).await.status.as_u16(), 206);
+    assert_eq!(fetch(&[("range", "bytes=0-1"), ("if-range", "\"old\"")]).await.status.as_u16(), 200);
+    assert_eq!(fetch(&[("if-none-match", etag)]).await.status.as_u16(), 304);
+}
+
+#[tokio::test]
+async fn downloads_need_permission() {
+    let server = Server::new().await;
+    epub(&server.media("lib/a.epub"), "A", "Ann");
+    let library = server.library("Books", "lib").await;
+    let id = server.only_work().await["editions"][0]["files"][0]["id"].as_str().unwrap().to_owned();
+    let token = server.user("viewer", &[&library], false).await;
+    let reply = server.send(axum::http::Method::GET, &format!("/files/{id}/content"), &token, None).await;
+    reply.fails(403, "forbidden");
+}

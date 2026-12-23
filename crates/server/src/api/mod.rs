@@ -1,0 +1,163 @@
+//! The native HTTP API. Handlers parse, authorize and delegate; rules live elsewhere.
+
+mod files;
+mod libraries;
+mod session;
+mod system;
+mod users;
+mod works;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Serialize;
+use tower_http::trace::{DefaultOnFailure, TraceLayer};
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::App;
+use crate::error::AppError;
+
+type Shared = Arc<App>;
+
+#[derive(FromRequest)]
+#[from_request(via(axum::Json), rejection(AppError))]
+struct Body<T>(T);
+
+#[derive(FromRequestParts)]
+#[from_request(via(axum::extract::Query), rejection(AppError))]
+struct Query<T>(T);
+
+#[derive(FromRequestParts)]
+#[from_request(via(axum::extract::Path), rejection(AppError))]
+struct Path<T>(T);
+
+#[derive(OpenApi)]
+#[openapi(
+    info(title = "Shelfphonic API", description = "Native API of the Shelfphonic media server."),
+    modifiers(&Security),
+    security(("bearer" = [])),
+)]
+struct Document;
+
+struct Security;
+
+impl Modify for Security {
+    fn modify(&self, api: &mut utoipa::openapi::OpenApi) {
+        let bearer = HttpBuilder::new().scheme(HttpAuthScheme::Bearer).bearer_format("JWT").build();
+        api.components.get_or_insert_default().add_security_scheme("bearer", SecurityScheme::Http(bearer));
+    }
+}
+
+fn routes() -> OpenApiRouter<Shared> {
+    OpenApiRouter::with_openapi(Document::openapi())
+        .routes(routes!(session::setup_status, session::setup))
+        .routes(routes!(session::login))
+        .routes(routes!(session::refresh))
+        .routes(routes!(session::logout))
+        .routes(routes!(session::me))
+        .routes(routes!(session::change_password))
+        .routes(routes!(session::list_sessions))
+        .routes(routes!(session::revoke_session))
+        .routes(routes!(users::list, users::create))
+        .routes(routes!(users::update, users::delete))
+        .routes(routes!(libraries::list, libraries::create))
+        .routes(routes!(libraries::update, libraries::delete))
+        .routes(routes!(libraries::add_location))
+        .routes(routes!(libraries::remove_location))
+        .routes(routes!(libraries::scan))
+        .routes(routes!(libraries::purge_missing))
+        .routes(routes!(system::list_jobs))
+        .routes(routes!(system::get_job))
+        .routes(routes!(system::cancel_job))
+        .routes(routes!(system::pause_job))
+        .routes(routes!(system::resume_job))
+        .routes(routes!(system::info))
+        .routes(routes!(works::list))
+        .routes(routes!(works::get, works::update))
+        .routes(routes!(works::merge))
+        .routes(routes!(works::update_edition))
+        .routes(routes!(works::split_edition))
+        .routes(routes!(works::authors))
+        .routes(routes!(works::narrators))
+        .routes(routes!(works::series))
+        .routes(routes!(works::genres))
+        .routes(routes!(files::cover))
+        .routes(routes!(files::content))
+}
+
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    let mut api = OpenApiRouter::with_openapi(Document::openapi()).nest("/api/v1", routes()).into_openapi();
+    // Handlers in different modules share names; ids must be unique across the document.
+    for item in api.paths.paths.values_mut() {
+        for operation in
+            [&mut item.get, &mut item.post, &mut item.patch, &mut item.delete].into_iter().flatten()
+        {
+            let tag = operation.tags.as_ref().and_then(|t| t.first()).map_or("api", String::as_str);
+            let name = operation.operation_id.as_deref().unwrap_or_default();
+            operation.operation_id = Some(format!("{tag}_{name}"));
+        }
+    }
+    api
+}
+
+pub fn router(app: Shared) -> Router {
+    let (api, _) = routes().split_for_parts();
+    let document = openapi();
+    let api = api
+        .route("/openapi.json", get(|| async move { Json(document) }))
+        .fallback(|| async { AppError::not_found("unknown_endpoint", "There is no such endpoint.") })
+        .method_not_allowed_fallback(|| async { StatusCode::METHOD_NOT_ALLOWED });
+    Router::new()
+        .nest("/api/v1", api)
+        .route("/health/live", get(|| async { "ok" }))
+        .route("/health/ready", get(system::ready))
+        .layer(DefaultBodyLimit::max(1024 * 1024))
+        .layer(
+            TraceLayer::new_for_http()
+                // The path only: a query string may hold what someone searched for.
+                .make_span_with(|request: &Request| {
+                    tracing::info_span!("request", method = %request.method(), path = request.uri().path())
+                })
+                .on_response(|response: &Response, latency: Duration, _: &tracing::Span| {
+                    tracing::debug!(status = response.status().as_u16(), ms = latency.as_millis(), "done");
+                })
+                .on_failure(DefaultOnFailure::new()),
+        )
+        .with_state(app)
+}
+
+/// JSON that must not be stored by a browser or proxy.
+struct Private<T>(T);
+
+impl<T: Serialize> IntoResponse for Private<T> {
+    fn into_response(self) -> Response {
+        ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(self.0)).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    #[test]
+    fn operation_ids_are_unique() {
+        let api = super::openapi();
+        let ids: Vec<_> = api
+            .paths
+            .paths
+            .values()
+            .flat_map(|p| [&p.get, &p.post, &p.patch, &p.delete].into_iter().flatten())
+            .map(|o| o.operation_id.clone())
+            .collect();
+        assert!(ids.len() > 30);
+        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
+    }
+}

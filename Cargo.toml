@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/storage", "crates/media", "crates/server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+shelfphonic-storage = { path = "crates/storage" }
+shelfphonic-media = { path = "crates/media" }
+async-trait = "0.1.92"
+bytes = "1"
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2.0.22"
+tokio = { version = "1.55", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time", "net"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tracing = "0.1"
+blake3 = "1.8.9"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false

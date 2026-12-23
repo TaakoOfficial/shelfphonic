@@ -1,0 +1,140 @@
+# Installation
+
+## Docker
+
+[The quick start](../../README.md#quick-start) covers a first run with the supplied
+`docker-compose.yml`. What that file sets up:
+
+- Your books are mounted read-only. Shelfphonic never writes to them.
+- Everything it stores is in the `data` volume: the database, covers and signing key.
+- The server runs as user 1000 with no special privileges on a read-only system.
+
+**Permissions.** User 1000 must be able to read your books. If they belong to someone else,
+add `user: "<uid>:<gid>"` to the service. If you also replace the `data` volume with a folder
+of your own, that user must own the folder.
+
+**Where to keep the data.** Use a local disk. SQLite is not safe on NFS or SMB shares. Your
+books can be on a network share.
+
+## From source
+
+You need Rust, Node.js 22 or newer with pnpm, and FFmpeg.
+
+```sh
+cd web && pnpm install && pnpm build && cd ..
+cargo build --release --package shelfphonic-server
+SHELFPHONIC_DATA_DIR=/var/lib/shelfphonic ./target/release/shelfphonic
+```
+
+The program contains the web client, so you can copy that one file anywhere. It still
+needs `ffmpeg` and `ffprobe` on the `PATH`.
+
+## Reaching it from other devices
+
+As supplied, only the computer running Shelfphonic can open it. Before you change that:
+
+1. Put `SHELFPHONIC_SETUP_TOKEN=<a long random value>` in a file named `.env` beside
+   `docker-compose.yml`, or create your account first.
+2. Use HTTPS for anything beyond your own network. Without it, passwords can be read on the
+   way. Shelfphonic leaves HTTPS to a reverse proxy.
+
+Then remove `127.0.0.1:` from the port in `docker-compose.yml`, unless the proxy runs on the
+same computer.
+
+### Tell Shelfphonic about the proxy
+
+Set `SHELFPHONIC_TRUSTED_PROXIES` to the address the proxy connects from. Without it, everyone
+appears to come from the proxy: one person's wrong passwords would lock out everybody, and
+cookies would not be marked as HTTPS-only. Never include addresses that visitors could
+connect from directly.
+
+| The proxy runs | Value |
+| --- | --- |
+| On the same computer, Shelfphonic without Docker | `127.0.0.1` |
+| On the same computer, Shelfphonic in Docker | Your Docker networks, usually `172.16.0.0/12` |
+| In Docker beside Shelfphonic | Their shared network, usually `172.16.0.0/12` |
+
+### Caddy
+
+Gets and renews certificates by itself.
+
+```caddyfile
+books.example.com {
+	reverse_proxy 127.0.0.1:8484
+}
+```
+
+### Nginx
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name books.example.com;
+    ssl_certificate     /etc/ssl/books.example.com.pem;
+    ssl_certificate_key /etc/ssl/books.example.com.key;
+
+    location / {
+        proxy_pass http://127.0.0.1:8484;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Send large files straight through instead of storing them first.
+        proxy_buffering off;
+    }
+}
+```
+
+### Traefik
+
+Not tested yet. With Traefik in the same Docker network, add to the service:
+
+```yaml
+labels:
+  - traefik.enable=true
+  - traefik.http.routers.shelfphonic.rule=Host(`books.example.com`)
+  - traefik.http.routers.shelfphonic.entrypoints=websecure
+  - traefik.http.routers.shelfphonic.tls.certresolver=letsencrypt
+  - traefik.http.services.shelfphonic.loadbalancer.server.port=8484
+```
+
+`websecure` and `letsencrypt` are names from your own Traefik configuration.
+
+### Cloudflare Tunnel
+
+Not tested yet. Point the tunnel's public hostname at `http://127.0.0.1:8484` and trust the
+address `cloudflared` connects from. All traffic, passwords included, is readable by
+Cloudflare. Check that their current terms allow serving large media files.
+
+## Backups
+
+```sh
+docker compose exec shelfphonic shelfphonic backup /data/backup-2026-01-31.db
+docker compose cp shelfphonic:/data/backup-2026-01-31.db .
+```
+
+This is safe while the server runs, and the copy is checked. It holds accounts, details,
+corrections and history. It does not hold your books. Covers are not included either: after
+restoring onto an empty data folder, use **Read every file again** on each library to bring
+them back.
+
+To restore:
+
+```sh
+docker compose stop
+docker compose run --rm shelfphonic restore /data/backup-2026-01-31.db
+docker compose up --detach
+```
+
+The database being replaced is kept beside the new one.
+
+## Upgrades
+
+```sh
+git pull
+docker compose up --detach --build
+```
+
+If the database needs to change, Shelfphonic saves a copy named `…before-migration-N.db` in the
+data folder first. An older version refuses to open a newer database, so to go back, restore
+that copy.

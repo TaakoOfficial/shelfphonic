@@ -1,0 +1,71 @@
+# User and administrator guide
+
+## Organising your files
+
+Tags inside audiobooks and details inside EPUBs come first. Shelfphonic uses folder names
+for whatever they leave out:
+
+```text
+Terry Pratchett/                      author
+  Discworld/                          series (optional)
+    05 - Sourcery (1988) {Nigel Planer}/
+      01.mp3                          number, title, year and narrator
+      02.mp3
+      cover.jpg
+Mary Shelley/
+  Frankenstein.m4b                    one file can be a whole book
+  Frankenstein.epub                   same name: the same book
+```
+
+- A folder of audio tracks is one book. `CD 1` and `Disc 2` folders inside it belong to it.
+- Tracks follow their track numbers if every track has a different one, otherwise their
+  file names.
+- Audio lying directly in a library's top folder is one book per file.
+- An ebook beside an audiobook's tracks becomes a second edition of that book.
+- A book keeps its place in Shelfphonic when you move or rename its files.
+
+## Correcting a book
+
+Open the book and choose **Edit details**. Your files don't change. Scans leave alone every
+field you have edited, and the page lists which those are. You can hand a field back to
+your files there too.
+
+To bring together an audiobook and ebook that landed apart, use **Combine with another book**
+on the same page. Editions that were grouped by mistake can be separated there.
+
+You need the *Edit book details* permission.
+
+## Libraries
+
+Under **Settings, Libraries**, a library is a name and one or more folders. *Look for changes*
+sets how often it is scanned.
+
+- **Scan now** reads only new and changed files.
+- **Read every file again** also picks up covers and details that were skipped before.
+- **Missing books.** When a file disappears, its book stays, marked as missing, with your
+  corrections. If the file comes back, so does the book. **Forget missing books** removes them
+  for good.
+- **Unavailable folders.** If a folder can't be opened, or is suddenly empty, the scan stops
+  and changes nothing. That is what a disconnected drive looks like. If you did remove
+  everything, **Activity** offers to scan again and accept it.
+
+Deleting a library removes its records, never your files.
+
+## Activity
+
+Shows every scan. A scan can be paused, resumed or cancelled; books already read are kept.
+Files that couldn't be read are counted here, and the book's page says what is wrong with
+each.
+
+## People
+
+Under **Settings, People**, each account can be allowed to download files, edit details, and
+see all libraries or only some. Changes apply immediately. An administrator can do everything.
+
+**Settings, Your account** changes your password and lists the devices you are signed in on.
+Changing your password signs out the others. Someone who forgot theirs needs an administrator to
+set a new one. If that is you, run `shelfphonic reset-password USERNAME`, or with Docker:
+
+```sh
+docker compose exec -it shelfphonic shelfphonic reset-password USERNAME
+```

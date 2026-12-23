@@ -1,0 +1,162 @@
+use std::io::IsTerminal;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::Context;
+use clap::{Parser, Subcommand};
+use shelfphonic_server::config::{Config, LogFormat};
+use shelfphonic_server::{App, auth::Auth, db};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tracing_subscriber::EnvFilter;
+
+/// Shelfphonic: your stories, your server.
+#[derive(Parser)]
+#[command(name = "shelfphonic", version)]
+struct Cli {
+    #[command(flatten)]
+    config: Config,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the server (the default).
+    Serve,
+    /// Copy the database to a new file. Safe while the server runs.
+    Backup { file: PathBuf },
+    /// Replace the database with a backup. Stop the server first.
+    Restore { file: PathBuf },
+    /// Check a database for damage. Checks the live one if no file is given.
+    Check { file: Option<PathBuf> },
+    /// Set a new password, read from standard input.
+    ResetPassword { username: String },
+    /// Print the OpenAPI document.
+    Openapi,
+    /// Exit with an error unless the local server is ready. For container health checks.
+    Healthcheck,
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let Cli { config, command } = Cli::parse();
+    let filter = EnvFilter::try_new(&config.log).context("SHELFPHONIC_LOG is not a valid filter")?;
+    let log = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_writer(std::io::stderr);
+    match config.log_format {
+        LogFormat::Text => log.init(),
+        LogFormat::Json => log.json().init(),
+    }
+
+    match command.unwrap_or(Command::Serve) {
+        Command::Serve => serve(config).await,
+        Command::Backup { file } => {
+            let database = config.database_path();
+            anyhow::ensure!(database.exists(), "no database at {}", database.display());
+            db::Db::open(&database).await?.backup(&file).await?;
+            db::check(&file).await?;
+            println!("Backed up to {} and verified.", file.display());
+            Ok(())
+        }
+        Command::Restore { file } => {
+            db::restore(&file, &config.database_path()).await?;
+            println!("Restored from {}. The previous database was kept beside it.", file.display());
+            Ok(())
+        }
+        Command::Check { file } => {
+            db::check(&file.unwrap_or_else(|| config.database_path())).await?;
+            println!("No problems found.");
+            Ok(())
+        }
+        Command::ResetPassword { username } => reset_password(config, &username).await,
+        Command::Openapi => {
+            println!("{}", shelfphonic_server::openapi_json());
+            Ok(())
+        }
+        Command::Healthcheck => healthcheck(config.listen).await,
+    }
+}
+
+async fn serve(config: Config) -> anyhow::Result<()> {
+    let listen = config.listen;
+    // First, so that a taken port stops the server before any work starts.
+    let listener = tokio::net::TcpListener::bind(listen).await.with_context(|| {
+        format!("cannot listen on {listen}. Set SHELFPHONIC_LISTEN to use another address or port")
+    })?;
+    let app = App::start(config).await?;
+    tracing::info!("Shelfphonic {} is ready at http://{listen}", env!("CARGO_PKG_VERSION"));
+
+    let service = app.router().into_make_service_with_connect_info::<SocketAddr>();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(
+        axum::serve(listener, service)
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .into_future(),
+    );
+    shutdown_signal().await;
+    tracing::info!("shutting down");
+    app.jobs.shutdown().await;
+    let _ = stop.send(());
+    // An open audio stream could hold the server for hours; don't wait for it.
+    if let Ok(result) = tokio::time::timeout(Duration::from_secs(8), server).await {
+        result??;
+    }
+    if let Err(error) = app.db.optimize().await {
+        tracing::warn!(%error, "could not refresh database statistics");
+    }
+    app.db.close().await;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let interrupt = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            tokio::select! { _ = interrupt => {}, _ = terminate.recv() => {} }
+            return;
+        }
+    }
+    let _ = interrupt.await;
+}
+
+async fn reset_password(config: Config, username: &str) -> anyhow::Result<()> {
+    let database = config.database_path();
+    anyhow::ensure!(database.exists(), "no database at {}", database.display());
+    eprintln!("Type the new password and press Enter:");
+    let mut password = String::new();
+    std::io::stdin().read_line(&mut password)?;
+    let password = password.trim_end_matches(['\r', '\n']);
+
+    let db = db::Db::open(&database).await?;
+    let id: String = sqlx::query_scalar("SELECT id FROM users WHERE username = ?")
+        .bind(username)
+        .fetch_optional(&db.read)
+        .await?
+        .with_context(|| format!("there is no account named {username}"))?;
+    Auth::new(db.clone(), &config.key_path())?.set_password(&id, password, None).await?;
+    db.close().await;
+    println!("Password changed. {username} is signed out everywhere.");
+    Ok(())
+}
+
+async fn healthcheck(listen: SocketAddr) -> anyhow::Result<()> {
+    let ip = if listen.ip().is_unspecified() { "127.0.0.1".parse()? } else { listen.ip() };
+    let check = async {
+        let mut stream = tokio::net::TcpStream::connect((ip, listen.port())).await?;
+        stream
+            .write_all(b"GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await?;
+        let mut reply = String::new();
+        stream.take(4096).read_to_string(&mut reply).await?;
+        anyhow::ensure!(reply.starts_with("HTTP/1.1 200"), "not ready");
+        Ok(())
+    };
+    tokio::time::timeout(Duration::from_secs(4), check).await.context("no answer")?
+}

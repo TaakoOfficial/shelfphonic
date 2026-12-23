@@ -1,0 +1,133 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/literata/wght.css';
+@import '@fontsource-variable/instrument-sans/wght.css';
+
+@theme inline {
+	--color-ground: var(--ground);
+	--color-raised: var(--raised);
+	--color-panel: var(--panel);
+	--color-line: var(--line);
+	--color-ink: var(--ink);
+	--color-soft: var(--soft);
+	--color-accent: var(--accent);
+	--color-on-accent: var(--on-accent);
+	--color-danger: var(--danger);
+	--color-warn: var(--warn);
+	--font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+	--font-serif: 'Literata Variable', Georgia, serif;
+}
+
+:root {
+	color-scheme: dark;
+	--ground: #0e111a;
+	--raised: #1d2333;
+	--line: #2a3145;
+	--ink: #ecedf5;
+	--panel: #141926;
+	--soft: #acb0c0;
+	--accent: #ada1ff;
+	--on-accent: #1a1638;
+	--danger: #ff9c94;
+	--warn: #f0c274;
+}
+
+:root[data-theme='light'] {
+	color-scheme: light;
+	--ground: #eceef5;
+	--raised: #ffffff;
+	--line: #d0d4e2;
+	--ink: #20232e;
+	--panel: #f8f9fc;
+	--soft: #565b6d;
+	--accent: #5641c9;
+	--on-accent: #ffffff;
+	--danger: #ad2a21;
+	--warn: #825400;
+}
+
+@layer base {
+	html {
+		background: var(--ground);
+		color: var(--ink);
+		font-family: var(--font-sans);
+		scrollbar-gutter: stable;
+	}
+	h1,
+	h2,
+	h3 {
+		text-wrap: balance;
+	}
+	:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	button:not(:disabled),
+	select {
+		cursor: pointer;
+	}
+}
+
+@layer components {
+	.panel {
+		border: 1px solid var(--line);
+		border-radius: 0.875rem;
+		background: var(--panel);
+	}
+	.title-page {
+		font-size: 1.625rem;
+		line-height: 1.2;
+		font-weight: 600;
+	}
+	.title-section {
+		font-size: 1.125rem;
+		line-height: 1.3;
+		font-weight: 600;
+	}
+	.field {
+		width: 100%;
+		min-height: 2.75rem;
+		border: 1px solid var(--line);
+		border-radius: 0.5rem;
+		background: var(--raised);
+		padding: 0.5rem 0.75rem;
+	}
+	.button {
+		display: inline-flex;
+		min-height: 2.75rem;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		border: 1px solid var(--line);
+		border-radius: 0.5rem;
+		padding: 0.5rem 1rem;
+		font-weight: 500;
+	}
+	.button:hover:not(:disabled) {
+		border-color: var(--soft);
+	}
+	.button:disabled {
+		opacity: 0.55;
+	}
+	.button-main {
+		border-color: var(--accent);
+		background: var(--accent);
+		color: var(--on-accent);
+	}
+	.button-danger {
+		color: var(--danger);
+	}
+	.link {
+		color: var(--accent);
+		text-underline-offset: 3px;
+	}
+	.link:hover {
+		text-decoration: underline;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	* {
+		transition: none !important;
+		animation: none !important;
+	}
+}

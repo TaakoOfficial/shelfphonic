@@ -1,0 +1,47 @@
+# Database design
+
+SQLite in WAL mode. The authoritative definition is
+[`crates/server/migrations`](../../crates/server/migrations). PostgreSQL is **not
+supported yet**; see [ADR 0002](../decisions/0002-sqlite-first.md).
+
+Conventions: ids are UUIDv7 text, timestamps are integer milliseconds since the Unix
+epoch (UTC), durations are integer milliseconds.
+
+```text
+libraries --< storage_locations --< editions --< media_files
+    |                                  |  \--< chapters
+    |                                  \--< edition_narrators >-- people
+    \--< works --< editions
+           |--< work_authors >-- people
+           |--< work_series  >-- series
+           |--< work_genres  >-- genres
+           \--- works_fts (search)
+
+users --< sessions        users >--< libraries (user_libraries)
+jobs                      audit_log
+```
+
+| Concept | Meaning |
+|---|---|
+| **Work** | The book as a reader thinks of it. Title, authors, series, description, genres |
+| **Edition** | One concrete version: an M4B by a given narrator, an EPUB, a PDF. Publisher, ISBN, ASIN, language, narrators |
+| **Media file** | One object in storage. A 30-track MP3 audiobook is one edition with 30 files |
+| **Storage location** | A provider plus a root. A library can have several |
+
+A work belongs to exactly one library, because library access is the permission
+boundary. See [ADR 0004](../decisions/0004-works-and-editions.md).
+
+**Locks.** `works.locked_fields` and `editions.locked_fields` hold the names of fields
+a person has edited. Scans and future metadata providers skip them.
+
+**Identity across moves.** Each file has a fingerprint: BLAKE3 over its size, first
+64 KiB and last 64 KiB. An edition's fingerprint combines its files'. A new edition
+matching a vanished one takes over the old record, keeping ids, edits and (from
+Phase 2) progress.
+
+**Search.** `works_fts` is an FTS5 table rewritten in the same transaction as the work.
+It ignores diacritics and matches prefixes. Typo tolerance is a later phase.
+
+Planned tables, not present: `progress_events`, `progress`, `bookmarks`,
+`playback_sessions`, `collections` (Phase 2); `provider_credentials`, `cache_entries`
+(Phase 3); `podcasts`, `episodes`, `annotations`, `requests` (Phase 4).

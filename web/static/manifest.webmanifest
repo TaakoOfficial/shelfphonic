@@ -1,0 +1,10 @@
+{
+	"name": "Shelfphonic",
+	"short_name": "Shelfphonic",
+	"description": "Your stories. Your server.",
+	"start_url": "/",
+	"display": "standalone",
+	"background_color": "#1c1f28",
+	"theme_color": "#1c1f28",
+	"icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

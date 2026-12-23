@@ -1,0 +1,14 @@
+# Changelog
+
+## Unreleased
+
+First working version.
+
+- Audiobook and ebook libraries, scanned from local folders on demand or on a schedule
+- Browsing, search, filters, series, authors, narrators and genres
+- Editing details, combining and separating editions
+- Accounts, permissions per library, device sessions and an audit log
+- File downloads with byte ranges
+- Backup, restore, integrity check and password reset commands
+- Side navigation with library counts, and a home page of panels
+- Container image, health checks and an OpenAPI document
