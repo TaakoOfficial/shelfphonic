@@ -297,6 +297,29 @@ async fn each_person_goes_where_the_administrator_says() {
 }
 
 #[tokio::test]
+async fn a_position_at_the_very_start_gives_way_to_the_imported_one() {
+    let (server, _) = with_books().await;
+    let file = backup(
+        &[
+            user("root", "admin", "their own password", OPEN, "[]"),
+            book("1", "Ann Author/One", "One", 6.0),
+            progress("root", "1", 3.0, false),
+        ]
+        .concat(),
+    )
+    .await;
+    let works = server.works("sort=title").await;
+    let work = server.get(&format!("/works/{}", works[0]["id"].as_str().unwrap())).await.ok();
+    let path = format!("/editions/{}/progress", work["editions"][0]["id"].as_str().unwrap());
+    server.put(&path, json!({ "position_ms": 0 })).await.ok();
+
+    let trial = server.upload(&server.admin, file).await.ok();
+    assert_eq!(person(&trial, "admin")["positions_saved"], 1);
+    server.apply(&trial, json!({})).await.ok();
+    assert_eq!(server.get(&path).await.ok()["position_ms"], 3000);
+}
+
+#[tokio::test]
 async fn another_recording_gets_no_position() {
     let (server, _) = with_books().await;
     let marks = r#"[{"libraryItemId":"i1","time":2,"title":"Here"}]"#;

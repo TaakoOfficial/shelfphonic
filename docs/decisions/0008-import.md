@@ -23,6 +23,9 @@ its length agrees within half a percent. If more than one fits, none is chosen.
 only "finished" and the listening history come over for it. The report says so.
 
 **Positions** follow [ADR 0006](0006-progress.md): the newest wins, with the time from the backup.
+The exception is a position here at the very start of a book, which opening it for a moment
+leaves behind: the imported one replaces it, even though it is older. So someone who went back to
+the start here and imports again gets their old place back.
 Importing again adds nothing twice, so someone can import, keep using the old server for a week,
 and import again.
 

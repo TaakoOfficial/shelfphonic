@@ -161,7 +161,8 @@ pub enum Brought {
     NewerHere,
 }
 
-/// Stores a position from another server, by the same rule as any other: the newest wins.
+/// Stores a position from another server. The newest wins, as for any other, except that a
+/// position at the very start gives way: opening a book for a moment saves one.
 pub async fn bring(conn: &mut SqliteConnection, user_id: &str, past: &Past<'_>) -> Result<Brought> {
     let done = sqlx::query(
         "INSERT INTO progress (user_id, edition_id, position_ms, finished, updated_at, started_at, finished_at)
@@ -169,7 +170,9 @@ pub async fn bring(conn: &mut SqliteConnection, user_id: &str, past: &Past<'_>) 
          ON CONFLICT (user_id, edition_id) DO UPDATE SET position_ms = excluded.position_ms,
            finished = excluded.finished, updated_at = excluded.updated_at,
            started_at = MIN(progress.started_at, excluded.started_at), finished_at = excluded.finished_at
-         WHERE excluded.updated_at > progress.updated_at",
+         WHERE excluded.updated_at > progress.updated_at
+           OR (progress.position_ms = 0 AND NOT progress.finished
+               AND (excluded.position_ms > 0 OR excluded.finished))",
     )
     .bind(user_id)
     .bind(past.edition_id)
