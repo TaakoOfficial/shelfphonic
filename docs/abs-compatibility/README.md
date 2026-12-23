@@ -52,8 +52,21 @@ others.
 
 Apps can list, make, change and delete them, following what version 3.0.1 was observed to do
 ([ADR 0009](../decisions/0009-lists.md)). aioaudiobookshelf 0.2.2 ran its list calls against this
-without a failure. No phone app has been tried. Apps aren't told of a change made elsewhere until
-they ask again.
+without a failure. No phone app has been tried.
+
+## Live updates
+
+An open app is told, over its WebSocket, what changed in the browser or in another app:
+
+| Change | Event | Who hears it |
+|---|---|---|
+| A listening position | `user_item_progress_updated` | That person |
+| A bookmark | `user_updated` | That person |
+| A playlist | `playlist_added`, `_updated`, `_removed` | Its owner |
+| A collection | `collection_added`, `_updated`, `_removed` | Everyone who sees the library |
+
+Audiobookshelf 3.0.1 was observed to tell only one account about a collection; here everyone who
+can see it hears. An import, and deleting a library or an account, send nothing.
 
 ## Not supported
 
@@ -67,7 +80,7 @@ they ask again.
 | Tags, publishers, decades as filters | Not offered; asking for one gives an empty list |
 | Author pictures | 404 |
 | Home page | Continue listening and recently added only |
-| Live updates | Progress only, over a WebSocket. A proxy must allow WebSockets. |
+| Live updates of books and libraries | A scan or an edit shows the next time the app asks. A proxy must allow WebSockets for the rest. |
 | Reading ebooks in the official app | Untested. It may need cross-origin permission, which isn't given. |
 
 ## Testing a client

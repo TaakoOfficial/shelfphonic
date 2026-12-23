@@ -4,6 +4,7 @@
 
 First working version.
 
+- Open apps are told of changes to playlists, collections and bookmarks
 - Listening history, counting the web player as well as apps
 - Bookmarks in the web player
 - Collections and playlists, in the browser and in the app API

@@ -22,7 +22,7 @@ Ordered by priority within each phase.
 4. ~~Playback sessions, from apps and the web player, and a history page~~ (done)
 5. ~~ABS routes: handshake, auth, libraries, items, covers, play, sync, local sessions~~ (done, [ADR 0007](../decisions/0007-app-api.md))
 6. ~~Live progress for apps~~ (done)
-7. ~~Bookmarks in the web player~~ (done); ~~collections, playlists~~ (done, [ADR 0009](../decisions/0009-lists.md)), still to do: live updates for apps
+7. ~~Bookmarks in the web player~~ (done); ~~collections, playlists~~ (done, [ADR 0009](../decisions/0009-lists.md)), ~~live updates for apps~~ (done)
 8. ~~Audiobookshelf import: dry run, path mapping, report~~ (done, [ADR 0008](../decisions/0008-import.md)); try backups of older versions; ~~bring collections and playlists~~ (done)
 9. Transcoding fallback for formats a client cannot play
 10. Filesystem watcher

@@ -8,13 +8,14 @@ use serde_json::{Value, json};
 
 use super::browse::{Listing, visible};
 use super::{DONE, Reply, Shared, shape};
+use crate::ListEvent;
 use crate::auth::Viewer;
 use crate::catalog::items;
 use crate::error::{AppError, Result};
 use crate::lists::{self, Change, List, ListKind, NewList};
 
 /// The lists with their books in full, which is what these apps are sent.
-async fn shaped(app: &Shared, viewer: &Viewer, lists: &[List]) -> Result<Vec<Value>> {
+pub(super) async fn shaped(app: &Shared, viewer: &Viewer, lists: &[List]) -> Result<Vec<Value>> {
     let wanted: Vec<String> = lists.iter().flat_map(|l| l.edition_ids.iter().cloned()).collect();
     let mut books = std::collections::HashMap::new();
     for item in items::load(&app.db.read, viewer, &wanted).await? {
@@ -137,6 +138,7 @@ async fn create(app: &Shared, viewer: &Viewer, kind: ListKind, body: Create) -> 
         edition_ids,
     };
     let list = lists::create(&app.db, viewer, new).await?;
+    app.list_changed(ListEvent::Added, &list);
     one(app, viewer, list).await
 }
 
@@ -167,6 +169,7 @@ async fn update(app: &Shared, viewer: &Viewer, kind: ListKind, id: &str, body: P
         },
     };
     let list = lists::change(&app.db, viewer, id, change).await?;
+    app.list_changed(ListEvent::Updated, &list);
     one(app, viewer, list).await
 }
 
@@ -190,7 +193,8 @@ pub async fn update_playlist(
 
 async fn delete(app: &Shared, viewer: &Viewer, kind: ListKind, id: &str) -> Reply<&'static str> {
     of_kind(app, viewer, kind, id).await?;
-    lists::delete(&app.db, viewer, id).await?;
+    let list = lists::delete(&app.db, viewer, id).await?;
+    app.list_changed(ListEvent::Removed, &list);
     Ok(DONE)
 }
 
@@ -216,6 +220,7 @@ async fn add_one(app: &Shared, viewer: &Viewer, kind: ListKind, id: &str, editio
     if added == 0 {
         return Err(AppError::invalid("already_in_list", "Already in the list").into());
     }
+    app.list_changed(ListEvent::Updated, &list);
     one(app, viewer, list).await
 }
 
@@ -260,6 +265,9 @@ async fn take_off(app: &Shared, viewer: &Viewer, kind: ListKind, id: &str, editi
     let list = lists::remove(&app.db, viewer, id, editions).await?;
     if kind == ListKind::Playlist && list.edition_ids.is_empty() {
         lists::delete(&app.db, viewer, id).await?;
+        app.list_changed(ListEvent::Removed, &list);
+    } else {
+        app.list_changed(ListEvent::Updated, &list);
     }
     one(app, viewer, list).await
 }
@@ -282,7 +290,10 @@ pub async fn remove_item(
 
 async fn batch_add(app: &Shared, viewer: &Viewer, kind: ListKind, id: &str, body: Batch) -> Reply {
     of_kind(app, viewer, kind, id).await?;
-    let (list, _) = lists::add(&app.db, viewer, id, &body.ids()).await?;
+    let (list, added) = lists::add(&app.db, viewer, id, &body.ids()).await?;
+    if added > 0 {
+        app.list_changed(ListEvent::Updated, &list);
+    }
     one(app, viewer, list).await
 }
 
@@ -333,5 +344,6 @@ pub async fn from_collection(State(app): State<Shared>, viewer: Viewer, Path(id)
         edition_ids: collection.edition_ids,
     };
     let list = lists::create(&app.db, &viewer, new).await?;
+    app.list_changed(ListEvent::Added, &list);
     one(&app, &viewer, list).await
 }

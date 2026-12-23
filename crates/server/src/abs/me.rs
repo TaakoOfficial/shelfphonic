@@ -205,6 +205,7 @@ pub async fn save_bookmark(
     Json(body): Json<BookmarkRequest>,
 ) -> Reply {
     let saved = bookmarks::save(&app.db, &viewer, &id, body.time.floor() as i64, &body.title).await?;
+    app.bookmarks_changed(&viewer);
     Ok(Json(shape::bookmark(&saved)))
 }
 
@@ -214,5 +215,6 @@ pub async fn remove_bookmark(
     Path((id, time)): Path<(String, f64)>,
 ) -> Reply<&'static str> {
     bookmarks::remove(&app.db, &viewer, &id, time.floor() as i64).await?;
+    app.bookmarks_changed(&viewer);
     Ok(DONE)
 }

@@ -37,7 +37,9 @@ pub async fn save(
     Path((id, seconds)): Path<(String, i64)>,
     Body(body): Body<BookmarkTitle>,
 ) -> Result<Private<Bookmark>> {
-    bookmarks::save(&app.db, &viewer, &id, seconds, &body.title).await.map(Private)
+    let saved = bookmarks::save(&app.db, &viewer, &id, seconds, &body.title).await?;
+    app.bookmarks_changed(&viewer);
+    Ok(Private(saved))
 }
 
 /// Remove a bookmark
@@ -50,5 +52,6 @@ pub async fn remove(
     Path((id, seconds)): Path<(String, i64)>,
 ) -> Result<StatusCode> {
     bookmarks::remove(&app.db, &viewer, &id, seconds).await?;
+    app.bookmarks_changed(&viewer);
     Ok(StatusCode::NO_CONTENT)
 }

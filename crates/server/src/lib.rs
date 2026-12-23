@@ -37,15 +37,25 @@ pub struct App {
     /// Held while an import runs, so that there is only one.
     importing: tokio::sync::Mutex<()>,
     started_at: i64,
-    changes: broadcast::Sender<ProgressChanged>,
+    changes: broadcast::Sender<Change>,
 }
 
-/// Someone's position moved. Open apps of the same person want to know.
+/// Something that open apps want to hear about.
 #[derive(Debug, Clone)]
-struct ProgressChanged {
-    user_id: String,
-    edition_id: String,
-    listening_session: Option<String>,
+enum Change {
+    /// Someone's position moved.
+    Progress { user_id: String, edition_id: String, listening_session: Option<String> },
+    /// Someone's bookmarks changed.
+    Bookmarks { user_id: String },
+    /// A collection or a playlist, as it is now, or as it was when it was deleted.
+    List { event: ListEvent, list: Arc<lists::List> },
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ListEvent {
+    Added,
+    Updated,
+    Removed,
 }
 
 impl App {
@@ -74,15 +84,27 @@ impl App {
     }
 
     fn progress_changed(&self, viewer: &Viewer, edition_id: &str, listening_session: Option<&str>) {
-        // Fails only when no app is connected.
-        let _ = self.changes.send(ProgressChanged {
+        self.announce(Change::Progress {
             user_id: viewer.user_id.clone(),
             edition_id: edition_id.to_owned(),
             listening_session: listening_session.map(str::to_owned),
         });
     }
 
-    fn changes(&self) -> broadcast::Receiver<ProgressChanged> {
+    fn bookmarks_changed(&self, viewer: &Viewer) {
+        self.announce(Change::Bookmarks { user_id: viewer.user_id.clone() });
+    }
+
+    fn list_changed(&self, event: ListEvent, list: &lists::List) {
+        self.announce(Change::List { event, list: Arc::new(list.clone()) });
+    }
+
+    fn announce(&self, change: Change) {
+        // Fails only when no app is connected.
+        let _ = self.changes.send(change);
+    }
+
+    fn changes(&self) -> broadcast::Receiver<Change> {
         self.changes.subscribe()
     }
 

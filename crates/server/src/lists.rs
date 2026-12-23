@@ -306,10 +306,11 @@ pub async fn remove(db: &Db, viewer: &Viewer, id: &str, editions: &[String]) -> 
     get(db, viewer, id).await
 }
 
-pub async fn delete(db: &Db, viewer: &Viewer, id: &str) -> Result<()> {
-    editable(db, viewer, id).await?;
+/// Returns the list as it was.
+pub async fn delete(db: &Db, viewer: &Viewer, id: &str) -> Result<List> {
+    let list = editable(db, viewer, id).await?;
     sqlx::query("DELETE FROM lists WHERE id = ?").bind(id).execute(&db.write).await?;
-    Ok(())
+    Ok(list)
 }
 
 /// A list from another server.

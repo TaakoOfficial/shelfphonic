@@ -1,5 +1,6 @@
-//! Just enough of Socket.IO (protocol 5 over Engine.IO 4) to tell an open app that its
-//! owner moved on in a book somewhere else. Everything travels over a WebSocket. Clients
+//! Just enough of Socket.IO (protocol 5 over Engine.IO 4) to tell an open app what changed
+//! somewhere else: positions, bookmarks, collections and playlists. Who hears what follows
+//! what an Audiobookshelf 3.0.1 server was observed to send. Everything travels over a WebSocket. Clients
 //! that begin with a plain request are answered so that they upgrade at once; staying on
 //! plain requests is not supported.
 
@@ -14,9 +15,10 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, interval_at};
 
-use super::{Shared, account, shape};
+use super::{Shared, account, browse, lists, shape};
 use crate::auth::Viewer;
-use crate::{db, progress};
+use crate::lists::ListKind;
+use crate::{Change, ListEvent, db, progress};
 
 const PING_EVERY: Duration = Duration::from_secs(25);
 /// An app may need to renew its token first, so it gets a while to introduce itself.
@@ -118,18 +120,9 @@ async fn converse(app: Shared, mut socket: WebSocket, upgrading: bool) -> Result
                     Err(RecvError::Lagged(_)) => continue,
                     Err(RecvError::Closed) => return Ok(()),
                 };
-                let Some(viewer) = viewer.as_ref().filter(|v| v.user_id == change.user_id) else { continue };
-                let Ok(entries) = progress::entries(&app.db, viewer, Some(&change.edition_id)).await else {
-                    continue;
-                };
-                if let Some(entry) = entries.first() {
-                    let update = json!({
-                        "id": entry.edition_id,
-                        "sessionId": change.listening_session,
-                        "deviceDescription": "",
-                        "data": shape::progress(&viewer.user_id, entry),
-                    });
-                    socket.send(event("user_item_progress_updated", &update)).await?;
+                let Some(viewer) = viewer.as_ref() else { continue };
+                if let Some(news) = news(&app, viewer, change).await {
+                    socket.send(news).await?;
                 }
             }
             _ = ping.tick() => {
@@ -146,6 +139,49 @@ async fn converse(app: Shared, mut socket: WebSocket, upgrading: bool) -> Result
                 socket.send(Message::text(PING)).await?;
             }
             () = &mut sign_in_by, if viewer.is_none() => return Ok(()),
+        }
+    }
+}
+
+/// The message about a change, if it is one for this person.
+async fn news(app: &Shared, viewer: &Viewer, change: Change) -> Option<Message> {
+    match change {
+        Change::Progress { user_id, edition_id, listening_session } => {
+            if user_id != viewer.user_id {
+                return None;
+            }
+            let entries = progress::entries(&app.db, viewer, Some(&edition_id)).await.ok()?;
+            let entry = entries.first()?;
+            let update = json!({
+                "id": entry.edition_id,
+                "sessionId": listening_session,
+                "deviceDescription": "",
+                "data": shape::progress(&viewer.user_id, entry),
+            });
+            Some(event("user_item_progress_updated", &update))
+        }
+        Change::Bookmarks { user_id } => {
+            if user_id != viewer.user_id {
+                return None;
+            }
+            Some(event("user_updated", &account::user(app, viewer).await.ok()?))
+        }
+        Change::List { event: what, list } => {
+            if list.owner_id.as_ref().is_some_and(|owner| *owner != viewer.user_id) {
+                return None;
+            }
+            // The list may be gone, so what decides is whether its library is theirs to see.
+            browse::visible(app, viewer, &list.library_id).await.ok()?;
+            let name = match (list.kind, what) {
+                (ListKind::Collection, ListEvent::Added) => "collection_added",
+                (ListKind::Collection, ListEvent::Updated) => "collection_updated",
+                (ListKind::Collection, ListEvent::Removed) => "collection_removed",
+                (ListKind::Playlist, ListEvent::Added) => "playlist_added",
+                (ListKind::Playlist, ListEvent::Updated) => "playlist_updated",
+                (ListKind::Playlist, ListEvent::Removed) => "playlist_removed",
+            };
+            let shaped = lists::shaped(app, viewer, std::slice::from_ref(&*list)).await.ok()?;
+            Some(event(name, shaped.first()?))
         }
     }
 }

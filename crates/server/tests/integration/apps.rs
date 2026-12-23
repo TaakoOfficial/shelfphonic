@@ -554,6 +554,8 @@ async fn an_open_app_hears_about_changes() {
     assert!(open("junk").await.1.starts_with(r#"42["auth_failed""#));
     let reader = library.server.user("reader", &[&library.id], false).await;
     let (mut other, _) = open(&reader).await;
+    let outsider = library.server.user("outsider", &[], false).await;
+    let (mut shut_out, _) = open(&outsider).await;
     let (mut mine, greeting) = open(&library.server.admin).await;
     assert!(greeting.starts_with(r#"42["init""#) && greeting.contains(r#""username":"admin""#));
 
@@ -576,6 +578,50 @@ async fn an_open_app_hears_about_changes() {
         (&news[1]["data"]["currentTime"], &news[1]["data"]["libraryItemId"]),
         (&json!(4.0), &json!(item))
     );
+    let quiet = tokio::time::timeout(std::time::Duration::from_millis(300), other.next()).await;
+    assert!(quiet.is_err(), "someone else heard it");
+
+    let hear = async |socket: &mut tokio_tungstenite::WebSocketStream<_>| -> (String, Value) {
+        let next = tokio::time::timeout(wait, socket.next()).await.expect("nothing arrived");
+        let next = next.unwrap().unwrap().into_text().unwrap();
+        serde_json::from_str(&next[2..]).unwrap()
+    };
+
+    // A collection, to everyone with the library, whoever made it and wherever.
+    let new = json!({ "kind": "collection", "library_id": library.id, "name": "Set",
+                      "edition_ids": [item] });
+    let set = library.server.post("/lists", new).await.ok();
+    for socket in [&mut mine, &mut other] {
+        let (name, data) = hear(socket).await;
+        assert_eq!((name.as_str(), &data["books"][0]["id"]), ("collection_added", &json!(item)));
+    }
+    assert_eq!(library.server.delete(&format!("/lists/{}", text(&set["id"]))).await.status, 204);
+    for socket in [&mut mine, &mut other] {
+        assert_eq!(hear(socket).await.0, "collection_removed");
+    }
+
+    let quiet = tokio::time::timeout(std::time::Duration::from_millis(300), shut_out.next()).await;
+    assert!(quiet.is_err(), "a collection was told to someone without the library");
+
+    // A playlist, only to its owner, and gone when an app takes its last book off.
+    let body = json!({ "libraryId": library.id, "name": "Q", "items": [{ "libraryItemId": item }] });
+    let list = library.call(Method::POST, "/api/playlists", body).await.ok();
+    let id = text(&list["id"]);
+    let (name, data) = hear(&mut mine).await;
+    assert_eq!((name.as_str(), &data["items"][0]["libraryItemId"]), ("playlist_added", &json!(item)));
+    library.server.patch(&format!("/lists/{id}"), json!({ "name": "Q2" })).await.ok();
+    let (name, data) = hear(&mut mine).await;
+    assert_eq!((name.as_str(), &data["name"]), ("playlist_updated", &json!("Q2")));
+    let path = format!("/api/playlists/{id}/item/{item}");
+    library.server.app(Method::DELETE, &path, &library.server.admin, None).await.ok();
+    let (name, data) = hear(&mut mine).await;
+    assert_eq!((name.as_str(), &data["items"]), ("playlist_removed", &json!([])));
+
+    // Bookmarks made in the browser.
+    library.server.put(&format!("/editions/{item}/bookmarks/2"), json!({ "title": "there" })).await.ok();
+    let (name, data) = hear(&mut mine).await;
+    assert_eq!((name.as_str(), &data["bookmarks"][0]["title"]), ("user_updated", &json!("there")));
+
     let quiet = tokio::time::timeout(std::time::Duration::from_millis(300), other.next()).await;
     assert!(quiet.is_err(), "someone else heard it");
 }

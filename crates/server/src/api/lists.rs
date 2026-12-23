@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::{Body, Path, Private, Query, Shared};
+use crate::ListEvent;
 use crate::auth::Viewer;
 use crate::catalog::{self, WorkSummary};
 use crate::error::{ErrorBody, Result};
@@ -95,6 +96,7 @@ pub async fn create(
         edition_ids: body.edition_ids,
     };
     let list = lists::create(&app.db, &viewer, new).await?;
+    app.list_changed(ListEvent::Added, &list);
     detail(&app, &viewer, list).await
 }
 
@@ -121,6 +123,7 @@ pub async fn update(
 ) -> Result<Private<ListDetail>> {
     let change = Change { name: body.name, description: body.description, edition_ids: body.edition_ids };
     let list = lists::change(&app.db, &viewer, &id, change).await?;
+    app.list_changed(ListEvent::Updated, &list);
     detail(&app, &viewer, list).await
 }
 
@@ -128,7 +131,8 @@ pub async fn update(
 #[utoipa::path(delete, path = "/lists/{id}", tag = "lists", params(("id" = String, Path)),
     responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
 pub async fn delete(State(app): State<Shared>, viewer: Viewer, Path(id): Path<String>) -> Result<StatusCode> {
-    lists::delete(&app.db, &viewer, &id).await?;
+    let list = lists::delete(&app.db, &viewer, &id).await?;
+    app.list_changed(ListEvent::Removed, &list);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -141,7 +145,10 @@ pub async fn add(
     Path(id): Path<String>,
     Body(body): Body<AddEditions>,
 ) -> Result<Private<ListDetail>> {
-    let (list, _) = lists::add(&app.db, &viewer, &id, &body.edition_ids).await?;
+    let (list, added) = lists::add(&app.db, &viewer, &id, &body.edition_ids).await?;
+    if added > 0 {
+        app.list_changed(ListEvent::Updated, &list);
+    }
     detail(&app, &viewer, list).await
 }
 
@@ -155,5 +162,6 @@ pub async fn remove(
     Path((id, edition)): Path<(String, String)>,
 ) -> Result<Private<ListDetail>> {
     let list = lists::remove(&app.db, &viewer, &id, &[edition]).await?;
+    app.list_changed(ListEvent::Updated, &list);
     detail(&app, &viewer, list).await
 }
