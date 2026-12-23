@@ -25,7 +25,7 @@ Ordered by priority within each phase.
 7. ~~Bookmarks in the web player~~ (done); ~~collections, playlists~~ (done, [ADR 0009](../decisions/0009-lists.md)), ~~live updates for apps~~ (done)
 8. ~~Audiobookshelf import: dry run, path mapping, report~~ (done, [ADR 0008](../decisions/0008-import.md)); try backups of older versions; ~~bring collections and playlists~~ (done)
 9. ~~Transcoding fallback for the web player~~ (done); the same for apps
-10. Filesystem watcher
+10. ~~Filesystem watcher~~ (done)
 11. Service worker and offline shell
 
 ## Phase 3: external storage

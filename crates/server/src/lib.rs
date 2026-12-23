@@ -17,6 +17,7 @@ mod lists;
 mod progress;
 pub mod scanner;
 mod transcode;
+mod watch;
 mod web;
 
 use std::sync::Arc;
@@ -85,6 +86,9 @@ impl App {
             tracing::info!(recovered, "continuing jobs interrupted by the last shutdown");
         }
         tokio::spawn(jobs::work(Arc::downgrade(&app)));
+        if app.config.watch_delay > 0 {
+            tokio::spawn(watch::run(Arc::downgrade(&app)));
+        }
         Ok(app)
     }
 

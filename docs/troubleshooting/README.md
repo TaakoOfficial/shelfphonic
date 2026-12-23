@@ -18,6 +18,11 @@ path on your computer. Then check that user 1000 may read the folder.
 Shelfphonic assumes a drive is not connected. With Docker, a network drive connected after the
 container started may stay invisible to it: run `docker compose restart`.
 
+**New books don't show up by themselves.** The folder's system may not report changes (see
+[Libraries](../user-guide.md#libraries)); scheduled scans and **Scan now** still work. If the log
+says `cannot watch a library folder` on Linux, the limit on watched folders is probably too low:
+raise `fs.inotify.max_user_watches` on the host.
+
 **"FFprobe could not be started".** Install FFmpeg, or set `SHELFPHONIC_FFPROBE` to its path.
 
 **An import can't find the books.** Add the same folders as libraries and let the scan finish, then

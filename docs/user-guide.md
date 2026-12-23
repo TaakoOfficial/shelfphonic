@@ -112,6 +112,11 @@ one, enter Shelfphonic's address as the server and sign in with your Shelfphonic
 Under **Settings, Libraries**, a library is a name and one or more folders. *Look for changes*
 sets how often it is scanned.
 
+Folders are also watched. About half a minute after files stop changing, the library is scanned by
+itself. Network shares often don't report changes, and neither do folders changed from Windows
+while the server runs in Docker or WSL, so keep a schedule for those. Changes made while the
+server was stopped wait for the next scan too.
+
 - **Scan now** reads only new and changed files.
 - **Read every file again** also picks up covers and details that were skipped before.
 - **Missing books.** When a file disappears, its book stays, marked as missing, with your

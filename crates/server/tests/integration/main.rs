@@ -11,3 +11,4 @@ mod progress;
 mod recovery;
 mod support;
 mod transcode;
+mod watch;

@@ -4,6 +4,7 @@
 
 First working version.
 
+- Library folders are watched, and changes are scanned shortly after they happen
 - The web player converts audio that the browser can't play
 - Open apps are told of changes to playlists, collections and bookmarks
 - Listening history, counting the web player as well as apps

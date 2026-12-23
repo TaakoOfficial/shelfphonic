@@ -52,6 +52,8 @@ pub fn config(data: &Path) -> Config {
     let matches = Config::augment_args(clap::Command::new("test")).get_matches_from(["test"]);
     let mut config = Config::from_arg_matches(&matches).unwrap();
     config.data_dir = data.to_owned();
+    // Tests ask for their scans, so that nothing else starts one.
+    config.watch_delay = 0;
     config
 }
 

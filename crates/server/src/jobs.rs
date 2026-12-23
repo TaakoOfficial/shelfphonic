@@ -223,6 +223,20 @@ impl Jobs {
         .await?)
     }
 
+    /// Whether a scan has begun and not ended. A queued one has not looked at anything yet.
+    pub async fn is_unfinished(&self, library_id: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM jobs WHERE library_id = ? AND state IN ('running', 'paused'))",
+        )
+        .bind(library_id)
+        .fetch_one(&self.db.write)
+        .await?)
+    }
+
+    pub fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::Relaxed)
+    }
+
     /// Stops the worker. A running job goes back to the queue.
     pub async fn shutdown(&self) {
         self.stopping.store(true, Ordering::Relaxed);

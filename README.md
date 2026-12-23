@@ -64,7 +64,6 @@ Before letting other computers reach it, read
 - Podcasts and comics
 - S3, WebDAV and other remote storage. Folders your system has mounted do work.
 - Looking up details online
-- Watching folders for changes. Libraries are scanned on a schedule or when you ask.
 - PostgreSQL. SQLite is the only database.
 - Opening the web app or playing without a connection
 

@@ -42,6 +42,11 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_MAX_TRANSCODES", default_value_t = 4, global = true)]
     pub max_transcodes: usize,
 
+    /// Seconds a library folder must be quiet after a change before it is scanned. 0 turns
+    /// watching off.
+    #[arg(long, env = "SHELFPHONIC_WATCH_DELAY", default_value_t = 30, global = true)]
+    pub watch_delay: u64,
+
     #[arg(long, env = "SHELFPHONIC_FFPROBE", default_value = "ffprobe", global = true)]
     pub ffprobe: String,
 
@@ -66,6 +71,7 @@ impl Config {
     pub fn validate(&mut self) -> anyhow::Result<()> {
         ensure!((1..=32).contains(&self.scan_workers), "SHELFPHONIC_SCAN_WORKERS must be between 1 and 32");
         ensure!(self.max_transcodes <= 64, "SHELFPHONIC_MAX_TRANSCODES must be 64 or less");
+        ensure!(self.watch_delay <= 3600, "SHELFPHONIC_WATCH_DELAY must be 3600 or less");
         self.setup_token = self.setup_token.take().filter(|t| !t.is_empty());
         self.media_roots.retain(|r| !r.as_os_str().is_empty());
         for root in &mut self.media_roots {

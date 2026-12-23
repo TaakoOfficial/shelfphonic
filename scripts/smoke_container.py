@@ -6,6 +6,7 @@ import time
 from server import Server, docker
 
 with Server(sys.argv[1]) as server:
+    server.options += ["-e", "SHELFPHONIC_WATCH_DELAY=2"]
     server.books(
         "mkdir -p 'Mary Shelley/Frankenstein' 'Jane Austen'; "
         "ffmpeg -v error -f lavfi -i sine=duration=2 -metadata album=Frankenstein "
@@ -51,3 +52,16 @@ with Server(sys.argv[1]) as server:
     server.sign_in()
     assert server.call("GET", "/works")["total"] == 2
     print("ok: a backup brings back what was deleted")
+
+    # Nothing has been scanned since the restart, so only a change notification can find this.
+    jobs = len(server.call("GET", "/jobs"))
+    server.books("echo %PDF-1.4 > 'Jane Austen/Persuasion.pdf'")
+    for _ in range(100):
+        if server.call("GET", "/works")["total"] == 3:
+            break
+        time.sleep(0.2)
+    else:
+        raise SystemExit(f"a new book was not noticed:\n{docker('logs', server.name)}")
+    time.sleep(5)  # Scanning reads every book, which must not count as another change.
+    assert len(server.call("GET", "/jobs")) == jobs + 1
+    print("ok: notices a book added while it runs")
