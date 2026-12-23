@@ -237,6 +237,77 @@ test('plays M4B, and says so when a file cannot be played', async ({ page }) => 
 	await accessible(page);
 });
 
+test('keeps playlists and plays them through', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/lists');
+	await accessible(page);
+	const open = async (title: RegExp) => {
+		await page.goto('/library');
+		await page.getByRole('link', { name: title }).first().click();
+		await page.getByRole('button', { name: 'Add to a list' }).click();
+	};
+	const dialog = page.getByRole('dialog', { name: 'Add to a list' });
+
+	// One second long, so what follows it starts almost at once.
+	await open(/Frankenstein/);
+	await dialog.getByLabel('New list').fill('Evenings');
+	await dialog.getByRole('button', { name: 'Create and add' }).click();
+	await expect(dialog.getByRole('checkbox', { name: 'Evenings' })).toBeChecked();
+	await accessible(page);
+	await dialog.getByRole('button', { name: 'Done' }).click();
+	await open(/Alice/);
+	await dialog.getByRole('checkbox', { name: 'Evenings' }).check();
+	await expect(dialog.getByRole('status')).toHaveText('Added to Evenings.');
+	await dialog.getByRole('button', { name: 'Done' }).click();
+
+	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Lists' }).click();
+	await page.getByRole('link', { name: /Evenings/ }).click();
+	const books = page.getByRole('list', { name: 'Books' }).getByRole('listitem');
+	await expect(books).toHaveText([/Frankenstein/, /Alice/]);
+	await page.getByRole('button', { name: /Move Alice.* up/ }).click();
+	await expect(books).toHaveText([/Alice/, /Frankenstein/]);
+	await expect(page.getByRole('button', { name: /Move Alice.* down/ })).toBeFocused();
+	await page.getByRole('button', { name: /Move Alice.* down/ }).press('Enter');
+	await expect(books).toHaveText([/Frankenstein/, /Alice/]);
+	await accessible(page);
+
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	const bar = page.getByRole('region', { name: 'Player' });
+	await expect(bar).toContainText('Alice', { timeout: 10_000 });
+	// Heard for a moment, so that there is a place to clear afterwards.
+	await expect
+		.poll(async () => Number(await bar.getByLabel('Position').inputValue()))
+		.toBeGreaterThanOrEqual(1000);
+	await bar.getByRole('button', { name: 'Close player' }).click();
+
+	await page.getByRole('button', { name: 'Rename' }).click();
+	await page.getByLabel('Name').fill('Nights');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Nights' })).toBeVisible();
+	await page.getByRole('button', { name: /Take Frankenstein.* off/ }).click();
+	await expect(books).toHaveCount(1);
+	await page.setViewportSize({ width: 375, height: 740 });
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+	await accessible(page);
+	await page.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+	await expect(page).toHaveURL('/lists');
+	await expect(page.getByRole('link', { name: /Nights/ })).toHaveCount(0);
+
+	// Leave the books as they were found.
+	for (const title of [/Frankenstein/, /Alice/]) {
+		await page.goto('/library');
+		await page.getByRole('link', { name: title }).first().click();
+		await expect(page.getByRole('button', { name: /^(Listen|Continue)/ })).toBeVisible();
+		const unstart = page.getByRole('button', { name: 'Mark as not started' });
+		if (await unstart.isVisible()) await unstart.click();
+		await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
+	}
+});
+
 test('imports from Audiobookshelf after showing what would happen', async ({ page }) => {
 	await signIn(page, 'admin');
 	await page.goto('/settings/import');
@@ -311,6 +382,7 @@ test('works on a phone and by keyboard', async ({ page }) => {
 		'/library',
 		'/series',
 		'/authors',
+		'/lists',
 		'/settings/libraries',
 		'/settings/import',
 		'/activity'

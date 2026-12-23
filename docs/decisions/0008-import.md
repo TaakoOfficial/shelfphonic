@@ -26,6 +26,8 @@ only "finished" and the listening history come over for it. The report says so.
 Importing again adds nothing twice, so someone can import, keep using the old server for a week,
 and import again.
 
+**Collections and playlists** come over as described in [ADR 0009](0009-lists.md).
+
 **Passwords.** Audiobookshelf stores bcrypt hashes. They are kept, so people sign in as before, and
 replaced by Argon2id at the first sign-in. A hash with a cost above 14 is refused, since anyone
 could make the server compute it.

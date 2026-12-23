@@ -1382,6 +1382,355 @@
         }
       }
     },
+    "/api/v1/lists": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Collections and your playlists",
+        "operationId": "lists_all",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "collection",
+                    "playlist"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/List"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Make a collection or a playlist",
+        "description": "Collections need the permission to edit book details.",
+        "operationId": "lists_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateList"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lists/{id}": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "One list with its books",
+        "operationId": "lists_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Delete a list. The books stay.",
+        "operationId": "lists_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Rename, describe or reorder a list",
+        "operationId": "lists_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeList"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lists/{id}/items": {
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Add books to the end of a list",
+        "operationId": "lists_add",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddEditions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lists/{id}/items/{edition}": {
+      "delete": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Take a book off a list",
+        "operationId": "lists_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "edition",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/narrators": {
       "get": {
         "tags": [
@@ -2167,6 +2516,21 @@
           "skip"
         ]
       },
+      "AddEditions": {
+        "type": "object",
+        "required": [
+          "edition_ids"
+        ],
+        "properties": {
+          "edition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "BookProblem": {
         "type": "object",
         "required": [
@@ -2185,6 +2549,36 @@
             "type": "string"
           }
         }
+      },
+      "ChangeList": {
+        "type": "object",
+        "description": "Fields left out stay as they are.",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty text removes it."
+          },
+          "edition_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replaces the entries, which is also how they are reordered."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "Chapter": {
         "type": "object",
@@ -2228,6 +2622,38 @@
             "format": "int64"
           }
         }
+      },
+      "CreateList": {
+        "type": "object",
+        "required": [
+          "kind",
+          "library_id",
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ListKind"
+          },
+          "library_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Edition": {
         "type": "object",
@@ -2504,6 +2930,7 @@
           "people",
           "folders",
           "books_found",
+          "collections",
           "books_with_problems",
           "problems",
           "left_out"
@@ -2521,6 +2948,11 @@
           "books_with_problems": {
             "type": "integer",
             "description": "Books with something to bring over that were not, or not fully.",
+            "minimum": 0
+          },
+          "collections": {
+            "type": "integer",
+            "description": "Collections made or added to.",
             "minimum": 0
           },
           "folders": {
@@ -2637,7 +3069,8 @@
         "properties": {
           "collections": {
             "type": "integer",
-            "format": "int64"
+            "description": "None of their books are here, or their owner is skipped.",
+            "minimum": 0
           },
           "deleted_books": {
             "type": "integer",
@@ -2650,7 +3083,7 @@
           },
           "playlists": {
             "type": "integer",
-            "format": "int64"
+            "minimum": 0
           },
           "podcast_positions": {
             "type": "integer",
@@ -2725,6 +3158,96 @@
           }
         },
         "additionalProperties": false
+      },
+      "List": {
+        "type": "object",
+        "required": [
+          "id",
+          "library_id",
+          "kind",
+          "name",
+          "created_at",
+          "updated_at",
+          "edition_ids"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "In order."
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ListKind"
+          },
+          "library_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ListDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/List"
+          },
+          {
+            "type": "object",
+            "required": [
+              "entries"
+            ],
+            "properties": {
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ListEntry"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ListEntry": {
+        "type": "object",
+        "required": [
+          "edition_id",
+          "work"
+        ],
+        "properties": {
+          "edition_id": {
+            "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkSummary"
+          }
+        }
+      },
+      "ListKind": {
+        "type": "string",
+        "enum": [
+          "collection",
+          "playlist"
+        ]
       },
       "Location": {
         "type": "object",
@@ -3013,7 +3536,8 @@
           "positions_already_here",
           "positions_newer_here",
           "bookmarks",
-          "listening_sessions"
+          "listening_sessions",
+          "playlists"
         ],
         "properties": {
           "action": {
@@ -3044,6 +3568,11 @@
             "items": {
               "$ref": "#/components/schemas/PersonNote"
             }
+          },
+          "playlists": {
+            "type": "integer",
+            "description": "Playlists made or added to.",
+            "minimum": 0
           },
           "positions_already_here": {
             "type": "integer",

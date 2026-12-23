@@ -5,6 +5,8 @@ pub mod edit;
 pub mod items;
 pub mod write;
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, QueryBuilder, Sqlite, SqlitePool};
 use utoipa::{IntoParams, ToSchema};
@@ -53,7 +55,7 @@ pub struct Cover {
     pub height: i64,
 }
 
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct WorkSummary {
     pub id: String,
     pub library_id: String,
@@ -466,6 +468,37 @@ async fn summarize(pool: &SqlitePool, viewer: &Viewer, rows: Vec<WorkRow>) -> Re
             published_year: row.published_year,
             added_at: row.created_at,
         })
+        .collect())
+}
+
+/// The book behind each of these editions, in the order given. Ones the viewer may not
+/// see are left out.
+pub async fn works_of_editions(
+    pool: &SqlitePool,
+    viewer: &Viewer,
+    edition_ids: &[String],
+) -> Result<Vec<(String, WorkSummary)>> {
+    let ids = serde_json::to_string(edition_ids).map_err(AppError::internal)?;
+    let mut query = Builder::new(
+        "SELECT w.id, w.library_id, w.title, w.subtitle, w.published_year, w.created_at,
+                w.cover_hash, w.cover_width, w.cover_height
+         FROM works w WHERE w.id IN (SELECT work_id FROM editions WHERE id IN (SELECT value FROM json_each(",
+    );
+    query.push_bind(ids.clone()).push("))) ");
+    push_scope(&mut query, viewer, "w.library_id");
+    let rows: Vec<WorkRow> = query.build_query_as().fetch_all(pool).await?;
+    let works: HashMap<String, WorkSummary> =
+        summarize(pool, viewer, rows).await?.into_iter().map(|w| (w.id.clone(), w)).collect();
+    let editions: HashMap<String, String> =
+        sqlx::query_as("SELECT id, work_id FROM editions WHERE id IN (SELECT value FROM json_each(?))")
+            .bind(ids)
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .collect();
+    Ok(edition_ids
+        .iter()
+        .filter_map(|id| Some((id.clone(), works.get(editions.get(id)?)?.clone())))
         .collect())
 }
 

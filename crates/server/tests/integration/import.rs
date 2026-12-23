@@ -28,14 +28,16 @@ CREATE TABLE devices (id UUID PRIMARY KEY, deviceId VARCHAR(255), clientName VAR
 CREATE TABLE playbackSessions (id UUID PRIMARY KEY, mediaItemId UUID, mediaItemType VARCHAR(255),
   mediaPlayer VARCHAR(255), startTime FLOAT, currentTime FLOAT, timeListening INTEGER, date VARCHAR(255),
   createdAt DATETIME, updatedAt DATETIME, userId UUID, deviceId UUID);
-CREATE TABLE collections (id UUID PRIMARY KEY);
-CREATE TABLE playlists (id UUID PRIMARY KEY);
+CREATE TABLE collections (id UUID PRIMARY KEY, name VARCHAR(255), description TEXT, createdAt DATETIME);
+CREATE TABLE collectionBooks (collectionId UUID, bookId UUID, \"order\" INTEGER);
+CREATE TABLE playlists (id UUID PRIMARY KEY, name VARCHAR(255), description TEXT, createdAt DATETIME, userId UUID);
+CREATE TABLE playlistMediaItems (playlistId UUID, mediaItemId UUID, mediaItemType VARCHAR(255), \"order\" INTEGER);
 INSERT INTO migrationsMeta VALUES ('version', '3.0.1');
 INSERT INTO libraries VALUES ('lib', 'Audiobooks', 1, 'book');
 INSERT INTO libraryFolders VALUES ('folder', '/audiobooks', 'lib');
 INSERT INTO authors VALUES ('author', 'Ann Author');
 INSERT INTO devices VALUES ('device', 'd', 'Test App', '1.0', 'Phone', '34', '{\"manufacturer\":\"Acme\"}');
-INSERT INTO collections VALUES ('c');
+INSERT INTO collections VALUES ('c', 'Favourites', NULL, NULL);
 ";
 
 const OPEN: &str = r#"{"download":true,"accessAllLibraries":true,"accessAllTags":true}"#;
@@ -373,4 +375,64 @@ async fn refuses_what_is_not_a_backup_and_keeps_none() {
     assert_eq!(server.uploads(), 1);
     let server = server.restart(|_| {}).await;
     assert_eq!(server.uploads(), 0);
+}
+
+#[tokio::test]
+async fn collections_and_playlists_come_with_their_owners() {
+    let (server, _) = with_books().await;
+    let file = backup(
+        &[
+            user("root", "admin", "their own password", OPEN, "[]"),
+            user("ann", "ann", "ann password", OPEN, "[]"),
+            user("bob", "bob", "bob password", OPEN, "[]"),
+            book("1", "Ann Author/One", "One", 6.0),
+            // Another recording: it has no positions to offer, but it is the same book.
+            book("2", "Ann Author/Two", "Two", 90.0),
+            "INSERT INTO collections VALUES ('c1', 'Set', 'Both', '2024-01-01 00:00:00.000 +00:00');
+             INSERT INTO collectionBooks VALUES ('c1', 'b2', 1);
+             INSERT INTO collectionBooks VALUES ('c1', 'bgone', 2);
+             INSERT INTO collectionBooks VALUES ('c1', 'b1', 3);
+             INSERT INTO playlists VALUES ('p1', 'Commute', NULL, NULL, 'ann');
+             INSERT INTO playlistMediaItems VALUES ('p1', 'b1', 'book', 1);
+             INSERT INTO playlists VALUES ('p2', 'Nothing here', NULL, NULL, 'ann');
+             INSERT INTO playlistMediaItems VALUES ('p2', 'bgone', 'book', 1);
+             INSERT INTO playlists VALUES ('p3', 'Not wanted', NULL, NULL, 'bob');
+             INSERT INTO playlistMediaItems VALUES ('p3', 'b1', 'book', 1);"
+                .to_owned(),
+        ]
+        .concat(),
+    )
+    .await;
+    let skip = json!({ "people": [{ "source_id": "bob", "action": "skip" }] });
+
+    let trial = server.upload(&server.admin, file.clone()).await.ok();
+    let id = trial["id"].as_str().unwrap();
+    let preview = server.post(&format!("/imports/audiobookshelf/{id}/preview"), skip.clone()).await.ok();
+    assert_eq!(preview["collections"], 1);
+    assert_eq!(person(&preview, "ann")["playlists"], 1);
+    assert_eq!(
+        (&preview["left_out"]["collections"], &preview["left_out"]["playlists"]),
+        (&json!(1), &json!(2))
+    );
+    assert_eq!(server.get("/lists").await.ok(), json!([]));
+
+    server.apply(&trial, skip.clone()).await.ok();
+    let sets = server.get("/lists?kind=collection").await.ok();
+    assert_eq!((&sets[0]["name"], &sets[0]["description"]), (&json!("Set"), &json!("Both")));
+    assert_eq!(sets[0]["created_at"], 1_704_067_200_000_i64);
+    let detail = server.get(&format!("/lists/{}", sets[0]["id"].as_str().unwrap())).await.ok();
+    let titles: Vec<&Value> =
+        detail["entries"].as_array().unwrap().iter().map(|e| &e["work"]["title"]).collect();
+    assert_eq!(titles, ["Two", "One"]);
+    let token = server.sign_in("ann", "ann password").await;
+    let mine = server.send(Method::GET, "/lists?kind=playlist", &token, None).await.ok();
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(mine[0]["name"], "Commute");
+
+    // Again: nothing doubles.
+    let again = server.upload(&server.admin, file).await.ok();
+    let report = server.apply(&again, skip).await.ok();
+    assert_eq!(report["collections"], 0);
+    assert_eq!(person(&report, "ann")["playlists"], 0);
+    assert_eq!(server.get("/lists").await.ok().as_array().unwrap().len(), 1);
 }

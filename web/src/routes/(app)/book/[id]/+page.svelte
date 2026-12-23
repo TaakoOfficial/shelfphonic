@@ -2,6 +2,7 @@
 	import { Download, Pause, Pencil, Play } from '@lucide/svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok, type Edition } from '#lib/api/client.ts';
+	import AddToList from '#lib/components/AddToList.svelte';
 	import Cover from '#lib/components/Cover.svelte';
 	import { bytes, count, duration, fraction, names, timestamp } from '#lib/format.ts';
 	import Notice from '#lib/components/Notice.svelte';
@@ -124,11 +125,14 @@
 				First published {work.published_year}
 			</p>{/if}
 
-		{#if session.user?.can_edit}
-			<a class="button mt-5" href="/book/{work.id}/edit">
-				<Pencil size={16} aria-hidden="true" />Edit details
-			</a>
-		{/if}
+		<div class="mt-5 flex flex-wrap gap-3">
+			{#key work.id}<AddToList {work} />{/key}
+			{#if session.user?.can_edit}
+				<a class="button" href="/book/{work.id}/edit">
+					<Pencil size={16} aria-hidden="true" />Edit details
+				</a>
+			{/if}
+		</div>
 
 		{#if work.description}
 			<p class="mt-7 max-w-[68ch] font-serif leading-relaxed whitespace-pre-line">

@@ -6,6 +6,7 @@
 
 mod account;
 mod browse;
+mod lists;
 mod me;
 mod play;
 mod shape;
@@ -106,11 +107,27 @@ pub fn routes() -> Router<Shared> {
         .route("/api/libraries/{id}/personalized", get(browse::personalized))
         .route("/api/libraries/{id}/search", get(browse::search))
         .route("/api/libraries/{id}/stats", get(browse::stats))
-        // Shelfphonic has neither yet, so the lists are truthfully empty.
-        .route("/api/libraries/{id}/playlists", get(browse::empty_list))
-        .route("/api/libraries/{id}/collections", get(browse::empty_list))
-        .route("/api/playlists", get(async |_: Viewer| axum::Json(json!({ "playlists": [] }))))
-        .route("/api/collections", get(async |_: Viewer| axum::Json(json!({ "collections": [] }))))
+        .route("/api/libraries/{id}/playlists", get(lists::library_playlists))
+        .route("/api/libraries/{id}/collections", get(lists::library_collections))
+        .route("/api/collections", get(lists::collections).post(lists::create_collection))
+        .route(
+            "/api/collections/{id}",
+            get(lists::collection).patch(lists::update_collection).delete(lists::delete_collection),
+        )
+        .route("/api/collections/{id}/book", post(lists::add_book))
+        .route("/api/collections/{id}/book/{book}", delete(lists::remove_book))
+        .route("/api/collections/{id}/batch/add", post(lists::add_books))
+        .route("/api/collections/{id}/batch/remove", post(lists::remove_books))
+        .route("/api/playlists", get(lists::playlists).post(lists::create_playlist))
+        .route("/api/playlists/collection/{id}", post(lists::from_collection))
+        .route(
+            "/api/playlists/{id}",
+            get(lists::playlist).patch(lists::update_playlist).delete(lists::delete_playlist),
+        )
+        .route("/api/playlists/{id}/item", post(lists::add_item))
+        .route("/api/playlists/{id}/item/{item}", delete(lists::remove_item))
+        .route("/api/playlists/{id}/batch/add", post(lists::add_items))
+        .route("/api/playlists/{id}/batch/remove", post(lists::remove_items))
         .route("/api/series/{id}", get(browse::series))
         .route("/api/authors/{id}", get(browse::author))
         .route("/api/items/batch/get", post(browse::batch))

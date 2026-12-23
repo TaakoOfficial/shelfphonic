@@ -48,12 +48,20 @@ device whose clock runs behind can lose to an older position.
 Sending the same offline session twice changes nothing. One that can't be saved doesn't stop the
 others.
 
+## Collections and playlists
+
+Apps can list, make, change and delete them, following what version 3.0.1 was observed to do
+([ADR 0009](../decisions/0009-lists.md)). aioaudiobookshelf 0.2.2 ran its list calls against this
+without a failure. No phone app has been tried. Apps aren't told of a change made elsewhere until
+they ask again.
+
 ## Not supported
 
 | | What happens |
 |---|---|
 | Podcasts, uploads, editing, server administration | 404 |
-| Playlists and collections | The lists are empty; making one gives 404 |
+| Cover pictures chosen for a collection or playlist | Ignored |
+| Podcast episodes in playlists | Refused |
 | Positions in ebooks | Refused with 400, so the app doesn't believe they were saved |
 | Transcoding | Files are sent as they are. The device must be able to play them. |
 | Tags, publishers, decades as filters | Not offered; asking for one gives an empty list |

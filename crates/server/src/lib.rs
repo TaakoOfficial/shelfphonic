@@ -13,6 +13,7 @@ pub mod error;
 mod import;
 pub mod jobs;
 mod listening;
+mod lists;
 mod progress;
 pub mod scanner;
 mod web;

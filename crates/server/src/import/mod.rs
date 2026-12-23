@@ -24,6 +24,7 @@ use crate::bookmarks;
 use crate::db::{new_id, now_ms};
 use crate::error::{AppError, Result};
 use crate::listening::{self, Offline};
+use crate::lists;
 use crate::progress::{self, Brought, Past};
 use matching::{Found, Matches};
 use source::{Backup, Item};
@@ -74,6 +75,8 @@ pub struct ImportReport {
     folders: Vec<FolderReport>,
     /// Books with something to bring over that were found here.
     books_found: usize,
+    /// Collections made or added to.
+    collections: usize,
     /// Books with something to bring over that were not, or not fully.
     books_with_problems: usize,
     /// The first 300 of those.
@@ -99,6 +102,8 @@ struct PersonReport {
     positions_newer_here: usize,
     bookmarks: u64,
     listening_sessions: u64,
+    /// Playlists made or added to.
+    playlists: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -159,8 +164,9 @@ struct LeftOut {
     podcast_positions: usize,
     /// Positions in books the other server had already forgotten.
     deleted_books: usize,
-    collections: i64,
-    playlists: i64,
+    /// None of their books are here, or their owner is skipped.
+    collections: usize,
+    playlists: usize,
 }
 
 fn staged(app: &App, id: &str) -> Result<PathBuf> {
@@ -264,8 +270,7 @@ async fn import(
         .map(|(i, p)| (p.source_id.clone(), i))
         .collect();
     let mut touched = HashSet::new();
-    let mut left_out =
-        LeftOut { collections: backup.collections, playlists: backup.playlists, ..LeftOut::default() };
+    let mut left_out = LeftOut::default();
     let now = now_ms();
 
     for row in &backup.progress {
@@ -330,10 +335,14 @@ async fn import(
 
     bring_sessions(&mut tx, backup, &matches, &by_media, &wanted, &mut people, &mut touched).await?;
 
+    let collections =
+        bring_lists(&mut tx, backup, &matches, &by_media, &wanted, &mut people, &mut left_out).await?;
+
     let report = ImportReport {
         id: id.to_owned(),
         applied: apply.is_some(),
         source_version: backup.version.clone(),
+        collections,
         folders: folders(&mut tx, backup, &matches).await?,
         books_found: touched.iter().filter(|i| matches!(matches.of(**i), Found::Edition { .. })).count(),
         books_with_problems: touched.iter().filter(|i| problem(matches.of(**i)).is_some()).count(),
@@ -445,6 +454,7 @@ async fn settle_people(
             positions_newer_here: 0,
             bookmarks: 0,
             listening_sessions: 0,
+            playlists: 0,
         });
     }
     reports.sort_by_key(|p: &PersonReport| p.username.to_lowercase());
@@ -517,7 +527,7 @@ async fn bring_sessions(
         if turn && let Some(first) = batch.first() {
             let person = &mut people[wanted[&first.user_id]];
             let user_id = person.target()?.to_owned();
-            let ids: Vec<String> = batch.iter().map(|s| session_id(&s.id, &user_id)).collect();
+            let ids: Vec<String> = batch.iter().map(|s| derived_id(&s.id, &user_id)).collect();
             let mut sessions = Vec::with_capacity(batch.len());
             for (session, id) in batch.iter().zip(&ids) {
                 let Some(&index) = by_media.get(session.media_id.as_str()) else { continue };
@@ -550,9 +560,62 @@ async fn bring_sessions(
     }
 }
 
-/// The same session brought over twice for the same account gets the same id. The original
-/// id is not reused, because it belongs to another server.
-fn session_id(source: &str, user_id: &str) -> String {
+/// Collections, and the playlists of people who are being brought over. Returns how many
+/// collections changed.
+async fn bring_lists(
+    conn: &mut SqliteConnection,
+    backup: &Backup,
+    matches: &Matches,
+    by_media: &HashMap<&str, usize>,
+    wanted: &HashMap<String, usize>,
+    people: &mut [PersonReport],
+    left_out: &mut LeftOut,
+) -> Result<usize> {
+    let mut collections = 0;
+    for list in &backup.lists {
+        let person = list.owner_id.as_ref().map(|owner| wanted.get(owner).copied());
+        let mut owner = None;
+        // Which recording it is matters less here than which book.
+        let editions: Vec<&str> = list
+            .media_ids
+            .iter()
+            .filter_map(|media| match matches.of(*by_media.get(media.as_str())?) {
+                Found::Edition { id, .. } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let missing = match person {
+            Some(None) => true,
+            Some(Some(index)) => {
+                owner = Some(people[index].target()?.to_owned());
+                false
+            }
+            None => false,
+        };
+        let id = derived_id(&list.id, owner.as_deref().unwrap_or(""));
+        let brought = lists::Brought {
+            id: &id,
+            owner_id: owner.as_deref(),
+            name: &list.name,
+            description: list.description.as_deref(),
+            created_at: list.created_at.unwrap_or_else(now_ms).clamp(0, now_ms()),
+            edition_ids: editions,
+        };
+        let changed = if missing { None } else { lists::bring(conn, &brought).await? };
+        match (person, changed) {
+            (None, None) => left_out.collections += 1,
+            (Some(_), None) => left_out.playlists += 1,
+            (None, Some(true)) => collections += 1,
+            (Some(Some(index)), Some(true)) => people[index].playlists += 1,
+            _ => {}
+        }
+    }
+    Ok(collections)
+}
+
+/// The same session or list brought over twice for the same account gets the same id. The
+/// original id is not reused, because it belongs to another server.
+fn derived_id(source: &str, user_id: &str) -> String {
     let hash = blake3::hash(json!([source, user_id]).to_string().as_bytes());
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&hash.as_bytes()[..16]);

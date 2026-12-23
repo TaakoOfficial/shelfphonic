@@ -26,8 +26,9 @@ account to run.
 - Accounts for the people you live with, each limited to the libraries you choose
 - Scans that can be paused or cancelled, carry on after a restart, and never empty your
   library because a network drive was offline
+- Playlists of your own and collections for everyone, played through in order
 - [Moving from Audiobookshelf](docs/user-guide.md#moving-from-audiobookshelf): people, their place in
-  each audiobook, bookmarks and history, with a trial run first
+  each audiobook, bookmarks, history, collections and playlists, with a trial run first
 - A documented [HTTP API](docs/api/README.md)
 - Dark and light themes, phone to desktop, keyboard and screen reader support
 

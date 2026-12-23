@@ -509,6 +509,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Collections and your playlists */
+        get: operations["lists_all"];
+        put?: never;
+        /**
+         * Make a collection or a playlist
+         * @description Collections need the permission to edit book details.
+         */
+        post: operations["lists_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One list with its books */
+        get: operations["lists_get"];
+        put?: never;
+        post?: never;
+        /** Delete a list. The books stay. */
+        delete: operations["lists_delete"];
+        options?: never;
+        head?: never;
+        /** Rename, describe or reorder a list */
+        patch: operations["lists_update"];
+        trace?: never;
+    };
+    "/api/v1/lists/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add books to the end of a list */
+        post: operations["lists_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lists/{id}/items/{edition}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a book off a list */
+        delete: operations["lists_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/narrators": {
         parameters: {
             query?: never;
@@ -705,10 +779,21 @@ export interface components {
          * @enum {string}
          */
         Action: "create" | "link" | "skip";
+        AddEditions: {
+            edition_ids: string[];
+        };
         BookProblem: {
             path: string;
             reason: components["schemas"]["ProblemReason"];
             title: string;
+        };
+        /** @description Fields left out stay as they are. */
+        ChangeList: {
+            /** @description Empty text removes it. */
+            description?: string | null;
+            /** @description Replaces the entries, which is also how they are reordered. */
+            edition_ids?: string[] | null;
+            name?: string | null;
         };
         Chapter: {
             /** Format: int64 */
@@ -724,6 +809,13 @@ export interface components {
             version: string;
             /** Format: int64 */
             width: number;
+        };
+        CreateList: {
+            description?: string | null;
+            edition_ids?: string[];
+            kind: components["schemas"]["ListKind"];
+            library_id: string;
+            name: string;
         };
         Edition: {
             asin?: string | null;
@@ -806,6 +898,8 @@ export interface components {
             books_found: number;
             /** @description Books with something to bring over that were not, or not fully. */
             books_with_problems: number;
+            /** @description Collections made or added to. */
+            collections: number;
             folders: components["schemas"]["FolderReport"][];
             id: string;
             left_out: components["schemas"]["LeftOut"];
@@ -834,12 +928,11 @@ export interface components {
         JobState: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
         /** @description Things in the backup that this server can't hold yet. */
         LeftOut: {
-            /** Format: int64 */
+            /** @description None of their books are here, or their owner is skipped. */
             collections: number;
             /** @description Positions in books the other server had already forgotten. */
             deleted_books: number;
             ebook_positions: number;
-            /** Format: int64 */
             playlists: number;
             podcast_positions: number;
         };
@@ -868,6 +961,28 @@ export interface components {
              */
             scan_interval_minutes?: number | null;
         };
+        List: {
+            /** Format: int64 */
+            created_at: number;
+            description?: string | null;
+            /** @description In order. */
+            edition_ids: string[];
+            id: string;
+            kind: components["schemas"]["ListKind"];
+            library_id: string;
+            name: string;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        ListDetail: components["schemas"]["List"] & {
+            entries: components["schemas"]["ListEntry"][];
+        };
+        ListEntry: {
+            edition_id: string;
+            work: components["schemas"]["WorkSummary"];
+        };
+        /** @enum {string} */
+        ListKind: "collection" | "playlist";
         Location: {
             id: string;
             last_error?: string | null;
@@ -947,6 +1062,8 @@ export interface components {
             /** Format: int64 */
             listening_sessions: number;
             notes: components["schemas"]["PersonNote"][];
+            /** @description Playlists made or added to. */
+            playlists: number;
             /** @description Brought over by an earlier import. */
             positions_already_here: number;
             /** @description Left alone, because this person was somewhere else in the book more recently here. */
@@ -2282,6 +2399,251 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    lists_all: {
+        parameters: {
+            query?: {
+                kind?: ("collection" | "playlist") | null;
+                library?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["List"][];
+                };
+            };
+        };
+    };
+    lists_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateList"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    lists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    lists_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    lists_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeList"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    lists_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddEditions"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    lists_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                edition: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             404: {

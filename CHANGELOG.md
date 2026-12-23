@@ -4,7 +4,8 @@
 
 First working version.
 
-- Import of people, listening positions, bookmarks and history from an Audiobookshelf backup
+- Collections and playlists, in the browser and in the app API
+- Import of people, listening positions, bookmarks, history, collections and playlists from an Audiobookshelf backup
 - Experimental: an API for Audiobookshelf apps. No phone app has been tested yet.
 - A phone that loses the reply to a token refresh stays signed in
 - Audiobook player with chapters, speed, sleep timer and media keys

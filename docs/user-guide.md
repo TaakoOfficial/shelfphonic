@@ -50,6 +50,17 @@ If your browser can't play a format, the player says so and offers the file.
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,
 but it can't stop a determined listener from saving what their browser plays.
 
+## Playlists and collections
+
+Choose **Add to a list** on a book. A **playlist** is yours alone. A **collection** is seen by
+everyone with the library, and making or changing one needs the *Edit book details* permission.
+
+Under **Lists**, open one to rename it, change the order, take books off or delete it. **Play**
+starts the first audiobook you haven't finished and carries on down the list. A sleep timer set to
+the end of the chapter stops at the end of the book. Deleting a list leaves the books.
+
+A list holds books from one library.
+
 ## Moving from Audiobookshelf
 
 1. Add your audiobook folders as libraries here, and let the scan finish.
@@ -69,7 +80,8 @@ password, needs one from you under **People**.
 |---|---|
 | Accounts, with their rights to download, edit and see libraries | Limits by tag or explicit content. Those accounts start turned off. |
 | The place in each audiobook, and which are finished | Places in ebooks, and podcasts |
-| Bookmarks and listening history | Collections and playlists |
+| Bookmarks and listening history | Lists with none of their books here, and playlists of people you skip |
+| Collections and playlists | |
 | | Details you edited in Audiobookshelf, and covers you chose there |
 
 If a book isn't found, the report lists it. Books are recognised by their folder, or by ASIN, ISBN,

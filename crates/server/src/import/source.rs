@@ -137,6 +137,26 @@ pub struct Folder {
     pub library: String,
 }
 
+/// A collection, or a playlist if someone owns it.
+pub struct SourceList {
+    pub id: String,
+    pub owner_id: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+    pub created_at: Option<i64>,
+    /// Media ids, in order.
+    pub media_ids: Vec<String>,
+}
+
+#[derive(FromRow)]
+struct ListRow {
+    id: String,
+    owner_id: Option<String>,
+    name: String,
+    description: Option<String>,
+    created_at: Option<i64>,
+}
+
 #[derive(FromRow)]
 pub struct Progress {
     pub user_id: String,
@@ -226,8 +246,7 @@ pub struct Backup {
     pub folders: Vec<Folder>,
     pub items: Vec<Item>,
     pub progress: Vec<Progress>,
-    pub collections: i64,
-    pub playlists: i64,
+    pub lists: Vec<SourceList>,
 }
 
 /// Dates are text such as `2026-12-23 16:32:10.168 +00:00`, always in UTC.
@@ -337,21 +356,31 @@ impl Backup {
         )))
         .fetch_one(pool)
         .await?;
-        let collections = sqlx::query_scalar("SELECT COUNT(*) FROM collections").fetch_one(pool).await?;
-        let playlists = sqlx::query_scalar("SELECT COUNT(*) FROM playlists").fetch_one(pool).await?;
+        let mut lists = source_lists(
+            pool,
+            "SELECT CAST(id AS TEXT) AS id, NULL AS owner_id, COALESCE(CAST(name AS TEXT), '') AS name,
+                    CAST(description AS TEXT) AS description, {created} AS created_at
+             FROM collections WHERE id IS NOT NULL ORDER BY name, id",
+            "SELECT CAST(collectionId AS TEXT), CAST(bookId AS TEXT) FROM collectionBooks
+             WHERE collectionId IS NOT NULL AND bookId IS NOT NULL ORDER BY collectionId, \"order\"",
+        )
+        .await?;
+        lists.extend(
+            source_lists(
+                pool,
+                "SELECT CAST(id AS TEXT) AS id, CAST(userId AS TEXT) AS owner_id,
+                        COALESCE(CAST(name AS TEXT), '') AS name, CAST(description AS TEXT) AS description,
+                        {created} AS created_at
+                 FROM playlists WHERE id IS NOT NULL AND userId IS NOT NULL ORDER BY name, id",
+                "SELECT CAST(playlistId AS TEXT), CAST(mediaItemId AS TEXT) FROM playlistMediaItems
+                 WHERE playlistId IS NOT NULL AND mediaItemId IS NOT NULL AND mediaItemType = 'book'
+                 ORDER BY playlistId, \"order\"",
+            )
+            .await?,
+        );
         let bookmarks = users.iter().flat_map(bookmarks_of).collect();
         let people = users.into_iter().filter_map(|u| person(u, explicit_books)).collect();
-        Ok(Self {
-            pool: pool.clone(),
-            version,
-            people,
-            bookmarks,
-            folders,
-            items,
-            progress,
-            collections,
-            playlists,
-        })
+        Ok(Self { pool: pool.clone(), version, people, bookmarks, folders, items, progress, lists })
     }
 
     /// Everything anyone listened to, one person after another.
@@ -378,6 +407,28 @@ impl Backup {
         )))
         .fetch(&self.pool)
     }
+}
+
+async fn source_lists(pool: &SqlitePool, lists: &str, entries: &str) -> sqlx::Result<Vec<SourceList>> {
+    let mut members: HashMap<String, Vec<String>> = HashMap::new();
+    for (list, media) in
+        sqlx::query_as::<_, (String, String)>(AssertSqlSafe(entries.to_owned())).fetch_all(pool).await?
+    {
+        members.entry(list).or_default().push(media);
+    }
+    let rows: Vec<ListRow> =
+        sqlx::query_as(AssertSqlSafe(lists.replace("{created}", &ms("createdAt")))).fetch_all(pool).await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| SourceList {
+            media_ids: members.remove(&row.id).unwrap_or_default(),
+            id: row.id,
+            owner_id: row.owner_id,
+            name: row.name,
+            description: row.description,
+            created_at: row.created_at,
+        })
+        .collect())
 }
 
 fn person(row: UserRow, explicit_books: bool) -> Option<Person> {

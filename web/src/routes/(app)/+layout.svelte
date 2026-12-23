@@ -9,6 +9,7 @@
 		House,
 		Layers,
 		LibraryBig,
+		ListMusic,
 		PanelLeft,
 		Search,
 		Settings,
@@ -25,7 +26,8 @@
 		{ href: '/', label: 'Home', icon: House },
 		{ href: '/library', label: 'Library', icon: LibraryBig },
 		{ href: '/series', label: 'Series', icon: Layers },
-		{ href: '/authors', label: 'Authors', icon: Users }
+		{ href: '/authors', label: 'Authors', icon: Users },
+		{ href: '/lists', label: 'Lists', icon: ListMusic }
 	];
 	const isCurrent = (href: string) =>
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);

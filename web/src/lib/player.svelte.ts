@@ -4,6 +4,7 @@ import {
 	ok,
 	type Chapter,
 	type Edition,
+	type ListDetail,
 	type Progress,
 	type WorkDetail
 } from '#lib/api/client.ts';
@@ -33,6 +34,19 @@ export function tracksOf(files: Edition['files']): Track[] {
 		start += duration;
 		return [{ id, name, format, start: start - duration, duration }];
 	});
+}
+
+/** One book waiting its turn. */
+export interface Queued {
+	work: string;
+	edition: string;
+}
+
+/** The books of a list that can be listened to, in order. */
+export function queueOf(list: ListDetail): Queued[] {
+	return list.entries
+		.filter((e) => e.work.available && e.work.kinds.includes('audiobook'))
+		.map((e) => ({ work: e.work.id, edition: e.edition_id }));
 }
 
 /** The index of the last entry that begins at or before the position. */
@@ -72,6 +86,8 @@ class Player {
 	#known = 0;
 	#retried = false;
 	#opening = 0;
+	/** What plays after this book. */
+	#queue: Queued[] = [];
 
 	duration = $derived(this.edition?.duration_ms ?? 0);
 	chapters = $derived<Chapter[]>(this.edition?.chapters ?? []);
@@ -116,10 +132,14 @@ class Player {
 		this.#mediaKeys();
 	}
 
-	/** Starts a book where the person left it, or at a given position. */
-	async open(workId: string, editionId?: string, at?: number) {
+	/**
+	 * Starts a book where the person left it, or at a given position. With a queue, the books
+	 * after it play when it ends.
+	 */
+	async open(workId: string, editionId?: string, at?: number, queue: Queued[] = []) {
 		if (this.edition && this.playing) this.pause();
 		const turn = ++this.#opening;
+		this.#queue = queue;
 		this.error = '';
 		this.unplayable = null;
 		this.loading = true;
@@ -216,6 +236,7 @@ class Player {
 		this.#opening++;
 		this.#audio.removeAttribute('src');
 		this.#audio.load();
+		this.#queue = [];
 		this.work = this.edition = this.unplayable = null;
 		this.#track = -1;
 		this.error = '';
@@ -287,6 +308,18 @@ class Player {
 		this.playing = false;
 		this.position = this.duration;
 		this.#save(true);
+		void this.#nextBook();
+	}
+
+	async #nextBook() {
+		const at = this.#queue.findIndex((q) => q.edition === this.edition?.id);
+		const next = at < 0 ? undefined : this.#queue[at + 1];
+		const sleep = this.sleep;
+		if (sleep === 'chapter') this.sleep = null;
+		if (!next || sleep === 'chapter' || (sleep !== null && Date.now() >= sleep)) return;
+		await this.open(next.work, next.edition, undefined, this.#queue);
+		// A timer set for the night carries on into the next book.
+		this.sleep = sleep;
 	}
 
 	#save(finished?: boolean) {

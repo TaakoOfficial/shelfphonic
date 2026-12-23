@@ -46,12 +46,12 @@ impl Listing {
     fn includes(&self, name: &str) -> bool {
         self.include.as_deref().is_some_and(|i| i.split(',').any(|part| part.trim() == name))
     }
-    fn page_of<T: Clone>(&self, all: &[T]) -> Vec<T> {
+    pub(super) fn page_of<T: Clone>(&self, all: &[T]) -> Vec<T> {
         let start = usize::try_from(self.offset()).unwrap_or(usize::MAX).min(all.len());
         let count = self.limit().and_then(|l| usize::try_from(l).ok()).unwrap_or(all.len());
         all[start..].iter().take(count).cloned().collect()
     }
-    fn answer(&self, results: Vec<Value>, total: i64) -> Value {
+    pub(super) fn answer(&self, results: Vec<Value>, total: i64) -> Value {
         json!({
             "results": results,
             "total": total,
@@ -124,7 +124,7 @@ fn sort(name: Option<&str>) -> ItemSort {
     }
 }
 
-async fn visible(app: &Shared, viewer: &Viewer, id: &str) -> Result<(usize, LibraryInfo)> {
+pub(super) async fn visible(app: &Shared, viewer: &Viewer, id: &str) -> Result<(usize, LibraryInfo)> {
     items::libraries(&app.db.read, viewer)
         .await?
         .into_iter()
@@ -395,16 +395,6 @@ pub async fn narrators(State(app): State<Shared>, viewer: Viewer, Path(id): Path
     let all: Vec<Value> =
         all.iter().map(|n| json!({ "id": n.id, "name": n.name, "numBooks": n.work_count })).collect();
     Ok(Json(json!({ "narrators": all })))
-}
-
-pub async fn empty_list(
-    State(app): State<Shared>,
-    viewer: Viewer,
-    Path(id): Path<String>,
-    Query(query): Query<Listing>,
-) -> Reply {
-    visible(&app, &viewer, &id).await?;
-    Ok(Json(query.answer(vec![], 0)))
 }
 
 /// The home page: only shelves with something on them.

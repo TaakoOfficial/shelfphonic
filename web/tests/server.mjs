@@ -110,8 +110,10 @@ function backup() {
 		CREATE TABLE devices (id, deviceId, clientName, clientVersion, deviceName, deviceVersion, extraData);
 		CREATE TABLE playbackSessions (id, mediaItemId, mediaItemType, mediaPlayer, startTime, currentTime,
 			timeListening, date, createdAt, updatedAt, userId, deviceId);
-		CREATE TABLE collections (id);
-		CREATE TABLE playlists (id);
+		CREATE TABLE collections (id, name, description, createdAt);
+		CREATE TABLE collectionBooks (collectionId, bookId, "order");
+		CREATE TABLE playlists (id, name, description, createdAt, userId);
+		CREATE TABLE playlistMediaItems (playlistId, mediaItemId, mediaItemType, "order");
 		INSERT INTO users VALUES ('r', 'root', NULL, 'root', 1, 0, '${all}', '${mark}', ${at}),
 			('l', 'listener', NULL, 'user', 1, 0, '${all}', '[]', ${at}),
 			('g', 'guest', NULL, 'guest', 1, 0, '${all}', '[]', ${at});

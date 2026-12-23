@@ -18,6 +18,7 @@ libraries --< storage_locations --< editions --< media_files
            \--- works_fts (search)
 
 progress, bookmarks, listening_sessions: for a user and an edition
+lists --< list_items >-- editions        a list belongs to a library, a playlist to a user
 
 users --< sessions        users >--< libraries (user_libraries)
 jobs                      audit_log
@@ -49,5 +50,8 @@ It ignores diacritics and matches prefixes. Typo tolerance is a later phase.
 **Apps.** `listening_sessions` has a row for each time an app played a book: how long, from
 where to where, and on which device. `bookmarks` holds a title for a second of an edition.
 
-Planned tables, not present: `collections` (Phase 2); `provider_credentials`, `cache_entries`
+**Lists.** `lists` holds collections (no owner) and playlists; see
+[ADR 0009](../decisions/0009-lists.md).
+
+Planned tables, not present: `provider_credentials`, `cache_entries`
 (Phase 3); `podcasts`, `episodes`, `annotations`, `requests` (Phase 4).

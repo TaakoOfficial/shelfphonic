@@ -33,7 +33,8 @@
 		sum([
 			p.positions_saved > 0 && `${count(p.positions_saved, 'book')} in progress or finished`,
 			p.bookmarks > 0 && count(p.bookmarks, 'bookmark'),
-			p.listening_sessions > 0 && count(p.listening_sessions, 'listening session')
+			p.listening_sessions > 0 && count(p.listening_sessions, 'listening session'),
+			p.playlists > 0 && count(p.playlists, 'playlist')
 		]);
 	const choice = (p: Person) => choices[p.source_id] ?? p.user_id ?? p.action;
 
@@ -48,7 +49,11 @@
 					report.left_out.deleted_books,
 					'place in a book Audiobookshelf no longer had',
 					'places in books Audiobookshelf no longer had'
-				),
+				)
+		])
+	);
+	const emptyLists = $derived(
+		sum([
 			report.left_out.collections > 0 && count(report.left_out.collections, 'collection'),
 			report.left_out.playlists > 0 && count(report.left_out.playlists, 'playlist')
 		])
@@ -142,6 +147,11 @@
 			? 'is'
 			: 'are'} here.
 	</p>
+	{#if report.collections > 0}
+		<p class="mt-2 text-soft">
+			{count(report.collections, 'collection comes', 'collections come')} over.
+		</p>
+	{/if}
 	{#if report.books_with_problems > 0}
 		<details class="mt-3">
 			<summary class="cursor-pointer py-2 font-medium text-warn">
@@ -171,5 +181,11 @@
 	{/if}
 	{#if skipped}
 		<p class="mt-3 text-soft">Shelfphonic can't hold these yet, so they stay behind: {skipped}.</p>
+	{/if}
+	{#if emptyLists}
+		<p class="mt-3 text-soft">
+			Also staying behind, because none of their books are here or their owner is skipped:
+			{emptyLists}.
+		</p>
 	{/if}
 </section>

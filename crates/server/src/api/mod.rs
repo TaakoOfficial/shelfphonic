@@ -3,6 +3,7 @@
 mod files;
 mod imports;
 mod libraries;
+mod lists;
 mod progress;
 mod session;
 mod system;
@@ -98,6 +99,10 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(imports::preview))
         .routes(routes!(imports::apply))
         .routes(routes!(imports::discard))
+        .routes(routes!(lists::all, lists::create))
+        .routes(routes!(lists::get, lists::update, lists::delete))
+        .routes(routes!(lists::add))
+        .routes(routes!(lists::remove))
         .routes(routes!(progress::get, progress::report, progress::forget))
 }
 
