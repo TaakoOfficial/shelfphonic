@@ -76,7 +76,7 @@ can see it hears. An import, and deleting a library or an account, send nothing.
 | Cover pictures chosen for a collection or playlist | Ignored |
 | Podcast episodes in playlists | Refused |
 | Positions in ebooks | Refused with 400, so the app doesn't believe they were saved |
-| Transcoding | Files are sent as they are. The device must be able to play them. |
+| Transcoding | Apps get files as they are. The device must be able to play them. |
 | Tags, publishers, decades as filters | Not offered; asking for one gives an empty list |
 | Author pictures | 404 |
 | Home page | Continue listening and recently added only |

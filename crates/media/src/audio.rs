@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 use crate::text::{self, clean, split_people};
 use crate::{BookTags, MediaError, SeriesTag, cover};
@@ -72,6 +72,25 @@ impl AudioTools {
             .arg(path);
         let output = run(command, "ffprobe", MAX_PROBE_OUTPUT).await?;
         parse_probe(&output)
+    }
+
+    /// Starts converting the first audio stream to MP3, from a point in it, on its standard
+    /// output. Dropping the child stops it.
+    pub fn convert(&self, path: &Path, start_ms: i64) -> std::io::Result<Child> {
+        Command::new(&self.ffmpeg)
+            .args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"])
+            .args(["-format_whitelist", DEMUXERS])
+            .args(["-ss", &format!("{}.{:03}", start_ms / 1000, start_ms % 1000), "-i"])
+            .arg(path)
+            .args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "96k"])
+            // No header frame or tag: a length can't be known for a pipe, and with neither, nothing
+            // at all comes out from a point past the end.
+            .args(["-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
     }
 
     /// Returns the embedded artwork exactly as stored in the file.

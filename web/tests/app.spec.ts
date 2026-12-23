@@ -304,7 +304,7 @@ test('follows what another device did while this one was paused', async ({ page 
 	await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
 });
 
-test('plays M4B, and says so when a file cannot be played', async ({ page }) => {
+test('converts what the browser cannot play, and says so when that fails too', async ({ page }) => {
 	await signIn(page, 'admin');
 	await page
 		.getByRole('list', { name: 'Recently added' })
@@ -315,12 +315,60 @@ test('plays M4B, and says so when a file cannot be played', async ({ page }) => 
 	await expect(again).toBeVisible(); // It lasts one second.
 	await page.getByRole('button', { name: 'Close player' }).click();
 
-	await page.route('**/stream', (route) =>
-		route.fulfill({ contentType: 'audio/mp4', body: 'not really audio' })
-	);
-	await again.click();
+	const unreadable = { contentType: 'audio/mp4', body: 'not really audio' };
+	await page.route('**/stream', (route) => route.fulfill(unreadable));
+	await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+	await page
+		.getByRole('list', { name: 'Recently added' })
+		.getByRole('link', { name: /Alice/ })
+		.click();
+
+	// Leaving while the server is asked about the file starts nothing.
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	let asked = 0;
+	page.on('request', (r) => void (r.url().includes('/converted') && asked++));
+	const isProbe = (r: { headers(): Record<string, string> }) =>
+		r.headers()['range'] === 'bytes=0-0';
+	await page.route('**/stream', async (route) => {
+		if (isProbe(route.request())) await held;
+		await route.fulfill(unreadable);
+	});
+	const probe = page.waitForRequest(isProbe);
+	await page.getByRole('button', { name: 'Listen', exact: true }).click();
+	await probe;
+	await page.getByRole('button', { name: 'Close player' }).click();
+	const answered = page.waitForResponse((r) => isProbe(r.request()));
+	release();
+	await answered;
+	await page.waitForTimeout(500);
+	expect(asked).toBe(0);
+
+	const converted = page.waitForRequest(/\/converted\?start_ms=/);
+	await page.getByRole('button', { name: 'Listen', exact: true }).click();
+	await converted;
 	const bar = page.getByRole('region', { name: 'Player' });
-	await expect(bar.getByRole('alert')).toContainText("This browser can't play this M4B file.");
+	const position = bar.getByLabel('Position');
+	const seconds = async () => Number(await position.inputValue()) / 1000;
+	await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+	// Jumping asks for a new stream from there.
+	const jumped = page.waitForRequest(/\/converted\?start_ms=10000$/);
+	await position.fill('50000');
+	await jumped;
+	await expect.poll(seconds).toBeGreaterThanOrEqual(52);
+	expect(await seconds()).toBeLessThan(62);
+	// The end is not a place to convert from, and jumping there finishes the book.
+	await position.fill('80000');
+	await expect(page.getByRole('button', { name: 'Listen again' })).toBeVisible();
+	await expect(bar.getByRole('alert')).toBeHidden();
+	await bar.getByRole('button', { name: 'Close player' }).click();
+	await page.getByRole('button', { name: 'Mark as not started' }).click();
+
+	await page.route('**/converted*', (route) => route.fulfill(unreadable));
+	await page.goBack();
+	await page.goBack();
+	await again.click();
+	await expect(bar.getByRole('alert')).toContainText("This browser can't play this M4B file");
 	await expect(bar.getByRole('link', { name: 'Download it instead' })).toBeVisible();
 	await accessible(page);
 });

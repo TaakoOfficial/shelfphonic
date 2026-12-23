@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
-use shelfphonic_media::audio::AudioTools;
 use shelfphonic_storage::{ListEntry, LocalStorage, ObjectMeta, StorageError, StorageProvider};
 use sqlx::FromRow;
 use tokio::time::Instant;
@@ -242,7 +241,7 @@ async fn scan(
     }
     report.save().await?;
 
-    let tools = AudioTools { ffprobe: app.config.ffprobe.clone(), ffmpeg: app.config.ffmpeg.clone() };
+    let tools = app.audio_tools();
     let has_audio =
         tasks.iter().any(|t| t.changed.iter().any(|&i| t.book.editions[i].kind == EditionKind::Audiobook));
     if has_audio && !tools.available().await {

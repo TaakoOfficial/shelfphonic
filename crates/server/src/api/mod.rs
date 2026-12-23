@@ -97,6 +97,7 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(files::cover))
         .routes(routes!(files::content))
         .routes(routes!(files::stream))
+        .routes(routes!(files::converted))
         .routes(routes!(imports::upload))
         .routes(routes!(imports::preview))
         .routes(routes!(imports::apply))

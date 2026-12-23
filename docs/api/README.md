@@ -23,7 +23,9 @@ Something the caller may not see answers 404, not 403, so ids cannot be probed.
 **Listening progress.** `PUT /api/v1/editions/{id}/progress` with `position_ms`. When sending a
 position that was kept while offline, add `age_ms`: how long ago it was heard. The answer is what
 the server holds afterwards, which may be a newer position from another device. Play files through
-`/api/v1/files/{id}/stream`.
+`/api/v1/files/{id}/stream`. A player that can't decode a file asks for
+`…/{id}/converted?start_ms=` instead: MP3 from that point, without byte ranges, so seeking means a
+new request. It answers 503 `busy` while the server is converting as much as it may.
 
 **Listening history.** `GET /api/v1/listening` gives the time per day and the latest sessions.
 A player reports a stretch of listening with `PUT /api/v1/listening/{id}`, choosing the id and

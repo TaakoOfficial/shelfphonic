@@ -36,6 +36,8 @@ shell access to the host is out of scope.
 | XML entity expansion | The parser does not expand custom entities | Done |
 | Image bomb | Dimension and allocation limits before decode | Done |
 | Hostile audio container | FFprobe in its own process with timeout, output cap, demuxer allow-list, `file` protocol only | Done |
+| Hostile audio while converting it | FFmpeg in its own process with the same demuxer and protocol allow-lists; output goes to one listener, nothing is written to disk | Done |
+| Converting used to exhaust the server | Signed-in people with access to the book only; a limit on conversions at once; one is ended when nothing is read for 10 minutes | Done |
 | Spoofed `X-Forwarded-For` | Ignored unless the peer is in `SHELFPHONIC_TRUSTED_PROXIES` | Done |
 | Leaked playback address | Random, opens one book's audio, dies with the sign-in, on close or after 24 idle hours; see [ADR 0007](../decisions/0007-app-api.md) | Done |
 | Access token in an address | Accepted only for files; 15 minutes | Done |
@@ -54,4 +56,6 @@ shell access to the host is out of scope.
 - With the API for apps switched on, a cover can be fetched without signing in by anyone who
   knows the book's id.
 - A proxy may log playback addresses and `?token=`. Both expire, but keep such logs private.
+- The limit on conversions is shared by everyone. One person can use all of it, and others then
+  have to wait for a file their browser can't play.
 - Rate-limit counters live in memory and reset on restart.

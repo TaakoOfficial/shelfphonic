@@ -10,6 +10,7 @@ use crate::auth::Viewer;
 use crate::catalog;
 use crate::delivery::{content_type, cover_image, serve};
 use crate::error::{AppError, ErrorBody, Result};
+use crate::transcode;
 
 #[derive(Debug, Default, Clone, Copy, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -27,6 +28,31 @@ pub struct CoverQuery {
     size: Option<SizeParam>,
     /// The cover's `version`. With it, the response can be cached for good.
     v: Option<String>,
+}
+
+#[derive(Deserialize, IntoParams)]
+pub struct ConvertQuery {
+    /// Where in the file to begin.
+    start_ms: Option<i64>,
+}
+
+/// Play an audio file as MP3, converted as it is sent, for a player that can't play it.
+///
+/// There are no byte ranges: to seek, ask again from another point.
+#[utoipa::path(get, path = "/files/{id}/converted", tag = "files", params(("id" = String, Path), ConvertQuery),
+    responses((status = 200, content_type = "audio/mpeg"), (status = 404, body = ErrorBody),
+              (status = 422, body = ErrorBody), (status = 503, body = ErrorBody)))]
+pub async fn converted(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Path(id): Path<String>,
+    Query(query): Query<ConvertQuery>,
+) -> Result<Response> {
+    let file = catalog::file_location(&app.db.read, &viewer, &id).await?;
+    if !content_type(&file.format).starts_with("audio/") {
+        return Err(AppError::invalid("not_audio", "Only audio files can be played."));
+    }
+    transcode::serve(&app, file, query.start_ms.unwrap_or(0)).await
 }
 
 /// A book's cover

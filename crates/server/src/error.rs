@@ -65,6 +65,14 @@ impl AppError {
         )
     }
 
+    pub fn busy() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "busy",
+            "The server is converting as much audio as it can. Try again shortly.",
+        )
+    }
+
     pub fn storage_unavailable() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,

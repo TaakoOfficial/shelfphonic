@@ -1,7 +1,6 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Serialize;
-use shelfphonic_media::audio::AudioTools;
 use utoipa::ToSchema;
 
 use super::{Path, Private, Shared};
@@ -36,7 +35,7 @@ pub struct SystemInfo {
 /// Version and health of the server
 #[utoipa::path(get, path = "/system", tag = "system", responses((status = 200, body = SystemInfo)))]
 pub async fn info(State(app): State<Shared>, _: Admin) -> Result<Private<SystemInfo>> {
-    let tools = AudioTools { ffprobe: app.config.ffprobe.clone(), ffmpeg: app.config.ffmpeg.clone() };
+    let tools = app.audio_tools();
     Ok(Private(SystemInfo {
         version: env!("CARGO_PKG_VERSION"),
         uptime_seconds: (now_ms() - app.started_at) / 1000,

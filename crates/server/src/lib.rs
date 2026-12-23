@@ -16,12 +16,14 @@ mod listening;
 mod lists;
 mod progress;
 pub mod scanner;
+mod transcode;
 mod web;
 
 use std::sync::Arc;
 
 use anyhow::Context;
 use axum::Router;
+use shelfphonic_media::audio::AudioTools;
 use tokio::sync::broadcast;
 
 use auth::{Auth, Viewer};
@@ -38,6 +40,8 @@ pub struct App {
     importing: tokio::sync::Mutex<()>,
     started_at: i64,
     changes: broadcast::Sender<Change>,
+    /// One place for each conversion that may run.
+    transcodes: Arc<tokio::sync::Semaphore>,
 }
 
 /// Something that open apps want to hear about.
@@ -72,6 +76,7 @@ impl App {
             importing: tokio::sync::Mutex::default(),
             started_at: db::now_ms(),
             changes: broadcast::channel(256).0,
+            transcodes: Arc::new(tokio::sync::Semaphore::new(config.max_transcodes)),
             config,
             db,
         });
@@ -81,6 +86,10 @@ impl App {
         }
         tokio::spawn(jobs::work(Arc::downgrade(&app)));
         Ok(app)
+    }
+
+    fn audio_tools(&self) -> AudioTools {
+        AudioTools { ffprobe: self.config.ffprobe.clone(), ffmpeg: self.config.ffmpeg.clone() }
     }
 
     fn progress_changed(&self, viewer: &Viewer, edition_id: &str, listening_session: Option<&str>) {

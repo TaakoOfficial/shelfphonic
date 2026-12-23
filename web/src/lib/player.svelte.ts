@@ -98,6 +98,10 @@ class Player {
 	#pausedAt = 0;
 	#known = 0;
 	#retried = false;
+	/** True once this browser has failed to play the files as they are. */
+	#converting = false;
+	/** Where in the track a converted stream begins, in milliseconds. */
+	#from = 0;
 	#opening = 0;
 	/** The entry in the listening history that playing now adds to. */
 	#stretch: (Stretch & { id: string }) | null = null;
@@ -179,6 +183,8 @@ class Player {
 			this.#stretch = null;
 			this.#tracks = tracksOf(edition.files);
 			this.#track = -1;
+			this.#converting = false;
+			this.#retried = false;
 			this.sleep = null;
 			const progress = edition.progress;
 			this.#known = progress?.updated_at ?? 0;
@@ -275,8 +281,11 @@ class Player {
 		);
 		const track = this.#tracks[index];
 		if (!track) return;
-		const offset = Math.min(target - track.start, track.duration) / 1000;
-		if (index !== this.#track) {
+		// There is nothing to convert at the very end, so a jump there plays the last second.
+		const last = this.#converting ? Math.max(track.duration - 1000, 0) : track.duration;
+		const offset = Math.min(target - track.start, last) / 1000;
+		// A converted stream can't be sought in: a new one is asked for from there.
+		if (index !== this.#track || this.#converting) {
 			this.#track = index;
 			this.#load(track, offset);
 		} else if (this.#audio.readyState === 0) this.#pending = offset;
@@ -286,9 +295,16 @@ class Player {
 	}
 
 	#load(track: Track, offset: number) {
-		this.#pending = offset;
 		this.#countedAt = 0;
-		this.#audio.src = `/api/v1/files/${track.id}/stream`;
+		if (this.#converting) {
+			this.#from = Math.round(offset * 1000);
+			this.#pending = null;
+			this.#audio.src = `/api/v1/files/${track.id}/converted?start_ms=${this.#from}`;
+		} else {
+			this.#from = 0;
+			this.#pending = offset;
+			this.#audio.src = `/api/v1/files/${track.id}/stream`;
+		}
 	}
 
 	#start() {
@@ -305,7 +321,8 @@ class Player {
 		const track = this.#tracks[this.#track];
 		if (!track || this.#pending !== null || !this.playing) return;
 		const chapter = this.chapterIndex;
-		this.position = track.start + Math.min(this.#audio.currentTime * 1000, track.duration);
+		const heard = this.#from + this.#audio.currentTime * 1000;
+		this.position = track.start + Math.min(heard, track.duration);
 		this.#count();
 		const slept =
 			this.sleep === 'chapter'
@@ -321,6 +338,18 @@ class Player {
 	}
 
 	#next() {
+		// A converted stream also ends when the server gives up on it: after a long pause, or
+		// when converting fails. That must never count as having heard the rest.
+		const track = this.#tracks[this.#track];
+		const short = track && this.position < track.start + track.duration - 5000;
+		if (this.#converting && short) {
+			// Carry on from here, unless this attempt got nowhere.
+			if (this.#audio.currentTime > 1) {
+				this.#go(this.position);
+				this.#start();
+			} else this.#giveUp(track);
+			return;
+		}
 		const next = this.#tracks[this.#track + 1];
 		if (next) {
 			const stop = this.sleep === 'chapter' && this.chapters.some((c) => c.start_ms === next.start);
@@ -407,18 +436,22 @@ class Player {
 	async #recover() {
 		const track = this.#tracks[this.#track];
 		if (!track || !this.edition) return;
-		const position = this.position;
+		// Waiting below, the person may close the book, open another or jump elsewhere.
+		const opening = this.#opening;
+		const src = this.#audio.src;
+		const moved = () =>
+			opening !== this.#opening || src !== this.#audio.src || track !== this.#tracks[this.#track];
+		const reload = () => {
+			this.#load(track, (this.position - track.start) / 1000);
+			if (this.playing) this.#start();
+		};
 		if (!this.#retried) {
 			this.#retried = true;
 			await session.refresh();
-			if (track !== this.#tracks[this.#track]) return;
-			this.#load(track, (position - track.start) / 1000);
-			if (this.playing) this.#start();
+			if (!moved()) reload();
 			return;
 		}
 		this.#retried = false;
-		this.playing = false;
-		this.loading = false;
 		try {
 			await ok(
 				api.GET('/api/v1/files/{id}/stream', {
@@ -427,11 +460,30 @@ class Player {
 					parseAs: 'blob'
 				})
 			);
-			this.unplayable = track;
-			this.error = `This browser can't play this ${track.format.toUpperCase()} file.`;
 		} catch (error) {
-			this.error = messageOf(error);
+			if (!moved()) this.#stop(messageOf(error));
+			return;
 		}
+		if (moved()) return;
+		if (this.#converting) return this.#giveUp(track);
+		// The file is there, so it is the format: have the server convert it.
+		this.#converting = true;
+		this.loading = this.playing;
+		reload();
+	}
+
+	#giveUp(track: Track) {
+		this.unplayable = track;
+		this.#stop(
+			`This browser can't play this ${track.format.toUpperCase()} file, and the server couldn't convert it just now.`
+		);
+	}
+
+	#stop(why: string) {
+		this.playing = false;
+		this.loading = false;
+		this.#countedAt = 0;
+		this.error = why;
 		this.#track = -1; // Pressing play loads the file again.
 	}
 

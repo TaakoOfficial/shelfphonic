@@ -54,7 +54,10 @@ needs a connection.
 apps. Only you can see it. Time is counted by the clock, so half an hour at double speed is half
 an hour. A break of more than ten minutes starts a new entry, and less than a second isn't kept.
 
-If your browser can't play a format, the player says so and offers the file.
+If your browser can't play a file, the server converts it to MP3 as you listen, from the place
+you're at. Jumping takes a moment longer then. Nothing extra is stored, and the file is never
+changed. If converting fails too, or too many are being converted at once, the player says so and
+offers the file. Apps and downloads always get the original.
 
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,
 but it can't stop a determined listener from saving what their browser plays.

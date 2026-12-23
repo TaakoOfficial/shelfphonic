@@ -58,7 +58,8 @@ Before letting other computers reach it, read
 ## What is missing
 
 - Reading ebooks in the browser
-- Converting audio that a browser can't play. The player says so and offers the file.
+- Converting audio for phone apps. Only the web player gets a converted stream, when the browser
+  can't play a file. Converting has only been tried in Chromium; Safari may refuse the stream.
 - Tested support for Audiobookshelf apps
 - Podcasts and comics
 - S3, WebDAV and other remote storage. Folders your system has mounted do work.

@@ -10,3 +10,4 @@ mod lists;
 mod progress;
 mod recovery;
 mod support;
+mod transcode;
