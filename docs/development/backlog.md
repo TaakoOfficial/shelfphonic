@@ -19,7 +19,7 @@ Ordered by priority within each phase.
 1. Test Lissen and the official app on Android, ShelfPlayer or another on iOS ([steps](../abs-compatibility/README.md#testing-a-client))
 2. ~~Conflict rules: newest action wins, not furthest position~~ (done, [ADR 0006](../decisions/0006-progress.md))
 3. ~~Web player: persistent, chapters, speed, sleep timer, Media Session~~ (done)
-4. ~~Playback sessions~~ (done for apps); report the web player's listening too, and show it
+4. ~~Playback sessions, from apps and the web player, and a history page~~ (done)
 5. ~~ABS routes: handshake, auth, libraries, items, covers, play, sync, local sessions~~ (done, [ADR 0007](../decisions/0007-app-api.md))
 6. ~~Live progress for apps~~ (done)
 7. ~~Bookmarks in the web player~~ (done); ~~collections, playlists~~ (done, [ADR 0009](../decisions/0009-lists.md)), still to do: live updates for apps

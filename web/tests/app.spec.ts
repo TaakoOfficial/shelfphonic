@@ -189,6 +189,41 @@ test('plays a book and remembers the place', async ({ page }) => {
 	await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
 });
 
+test('keeps a history of what was heard', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page
+		.getByRole('list', { name: 'Recently added' })
+		.getByRole('link', { name: /Alice/ })
+		.click();
+	const reported = page.waitForResponse(
+		(r) => r.request().method() === 'PUT' && r.url().includes('/api/v1/listening/')
+	);
+	await page.getByRole('button', { name: 'Listen', exact: true }).click();
+	const bar = page.getByRole('region', { name: 'Player' });
+	const position = bar.getByLabel('Position');
+	await expect.poll(async () => Number(await position.inputValue())).toBeGreaterThanOrEqual(3000);
+	await bar.getByRole('button', { name: 'Pause' }).click();
+	expect((await reported).status()).toBe(204);
+	await bar.getByRole('button', { name: 'Close player' }).click();
+
+	await page.goto('/settings/listening');
+	await expect(page.getByRole('heading', { name: /Today/ })).toBeVisible();
+	await expect(page.getByRole('link', { name: /Alice.*Chrome on/ }).first()).toBeVisible();
+	await accessible(page);
+	await page.setViewportSize({ width: 375, height: 740 });
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+	await accessible(page);
+
+	await page.goto('/');
+	await page.getByRole('link', { name: 'Listening history' }).click();
+	await page.getByRole('link', { name: /Alice/ }).first().click();
+	await page.getByRole('button', { name: 'Mark as not started' }).click();
+	await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
+});
+
 test('keeps bookmarks and returns to them', async ({ page }) => {
 	await signIn(page, 'admin');
 	await page

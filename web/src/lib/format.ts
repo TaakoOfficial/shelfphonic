@@ -43,6 +43,12 @@ export function when(ms: number): string {
 	return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** `YYYY-MM-DD` as the calendar here has it. */
+export function localDay(date: Date): string {
+	const pad = (n: number) => String(n).padStart(2, '0');
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function count(n: number, one: string, many = `${one}s`): string {
 	return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }

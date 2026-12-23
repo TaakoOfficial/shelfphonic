@@ -22,7 +22,7 @@ Server modules:
 | `catalog` | Works, editions, people, series: every read and write, permission-scoped |
 | `scanner` | Listing, grouping, change and move detection, applying results |
 | `progress` | Listening positions and the rule for conflicting reports |
-| `listening` | Playback sessions, so far reported by apps only |
+| `listening` | Listening history: sessions apps play, and stretches reported afterwards |
 | `bookmarks` | Places people marked in a recording |
 | `lists` | Collections and playlists, and who may change them |
 | `import` | Reads an Audiobookshelf backup and matches its people and books to those here |

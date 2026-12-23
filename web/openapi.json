@@ -1529,6 +1529,92 @@
         }
       }
     },
+    "/api/v1/listening": {
+      "get": {
+        "tags": [
+          "listening"
+        ],
+        "summary": "What you have listened to, here and in apps",
+        "operationId": "listening_history",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 0.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/listening/{id}": {
+      "put": {
+        "tags": [
+          "listening"
+        ],
+        "summary": "Report a stretch of listening. Send it again as it goes on; the id keeps it one entry.",
+        "description": "The position is not saved by this: see the progress routes.",
+        "operationId": "listening_report",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListeningReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/lists": {
       "get": {
         "tags": [
@@ -2840,6 +2926,23 @@
         },
         "additionalProperties": false
       },
+      "Day": {
+        "type": "object",
+        "required": [
+          "day",
+          "listened_ms"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, where the listener was."
+          },
+          "listened_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Edition": {
         "type": "object",
         "required": [
@@ -3090,6 +3193,34 @@
           "path": {
             "type": "string",
             "description": "As the other server knew it."
+          }
+        }
+      },
+      "History": {
+        "type": "object",
+        "required": [
+          "days",
+          "sessions",
+          "more"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Day"
+            },
+            "description": "Every day with listening, oldest first."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether there is an older page."
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Stretch"
+            },
+            "description": "Newest first, 50 to a page."
           }
         }
       },
@@ -3433,6 +3564,51 @@
           "collection",
           "playlist"
         ]
+      },
+      "ListeningReport": {
+        "type": "object",
+        "required": [
+          "edition_id",
+          "day",
+          "start_ms",
+          "position_ms",
+          "listened_ms",
+          "began_age_ms",
+          "age_ms"
+        ],
+        "properties": {
+          "age_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "began_age_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long ago it began and was last heard. Ages need no agreement on the time."
+          },
+          "day": {
+            "type": "string",
+            "description": "The listener's calendar day, `YYYY-MM-DD`."
+          },
+          "edition_id": {
+            "type": "string"
+          },
+          "listened_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time spent listening in the whole stretch so far."
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Where in the recording it began and where it has got to."
+          }
+        },
+        "additionalProperties": false
       },
       "Location": {
         "type": "object",
@@ -4173,6 +4349,46 @@
           },
           "needs_setup_token": {
             "type": "boolean"
+          }
+        }
+      },
+      "Stretch": {
+        "type": "object",
+        "required": [
+          "id",
+          "day",
+          "listened_ms",
+          "updated_at",
+          "client",
+          "device",
+          "work"
+        ],
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "The program that played it."
+          },
+          "day": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string",
+            "description": "The device, as that program described it."
+          },
+          "id": {
+            "type": "string"
+          },
+          "listened_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was last heard."
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkSummary"
           }
         }
       },

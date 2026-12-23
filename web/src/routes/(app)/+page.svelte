@@ -64,6 +64,8 @@
 			<Panel
 				title={current ? 'Continue listening' : 'Latest addition'}
 				icon={current ? Headphones : Sparkles}
+				href={current ? '/settings/listening' : undefined}
+				link={current ? 'Listening history' : undefined}
 			>
 				<div class="flex gap-5">
 					<div

@@ -1,6 +1,7 @@
-//! Stretches of listening: what an app is playing now, and what it played while offline.
+//! Stretches of listening: what an app is playing now, and what was played and reported
+//! afterwards, by apps that were offline and by the web player.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{FromRow, QueryBuilder, SqliteConnection};
 
 use crate::auth::{Auth, Viewer};
@@ -30,6 +31,24 @@ pub struct Session {
 
 const COLUMNS: &str = "id, edition_id, device, player, day, start_ms, position_ms, listened_ms,
                        started_at, updated_at";
+
+/// What a player says about itself, reduced to what is worth keeping.
+pub fn device(raw: &Value) -> Value {
+    let text = |key: &str| -> String { raw[key].as_str().unwrap_or_default().chars().take(200).collect() };
+    let sdk = raw["sdkVersion"].as_i64().or_else(|| raw["sdkVersion"].as_str()?.parse().ok());
+    json!({
+        "id": text("deviceId"),
+        "deviceId": text("deviceId"),
+        "clientName": text("clientName"),
+        "clientVersion": text("clientVersion"),
+        "deviceName": text("deviceName"),
+        "manufacturer": text("manufacturer"),
+        "model": text("model"),
+        // A number in text, which is what the original sends. The official Android app
+        // rejects the answer without one.
+        "sdkVersion": sdk.unwrap_or(0).to_string(),
+    })
+}
 
 fn not_found() -> AppError {
     AppError::not_found("listening_session_not_found", "That playback session has ended.")
@@ -137,9 +156,9 @@ pub async fn close(db: &Db, viewer: &Viewer, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Listening that happened without the server.
+/// Listening reported after it happened.
 pub struct Offline<'a> {
-    /// Chosen by the app, so that sending it twice changes nothing.
+    /// Chosen by the player, so that sending it twice changes nothing.
     pub id: &'a str,
     pub edition_id: &'a str,
     pub device: &'a Value,
@@ -161,8 +180,8 @@ fn is_day(text: &str) -> bool {
             .all(|(i, b)| if matches!(i, 4 | 7) { b == b'-' } else { b.is_ascii_digit() })
 }
 
-/// Records a session played offline. Returns whether its position is now the saved one.
-pub async fn import(db: &Db, viewer: &Viewer, offline: Offline<'_>) -> Result<bool> {
+/// Adds a reported session to the history, or brings the copy there up to date.
+pub async fn keep(db: &Db, viewer: &Viewer, offline: &Offline<'_>) -> Result<()> {
     if uuid::Uuid::try_parse(offline.id).is_err() {
         return Err(AppError::invalid("invalid_session", "A session needs a UUID."));
     }
@@ -170,8 +189,7 @@ pub async fn import(db: &Db, viewer: &Viewer, offline: Offline<'_>) -> Result<bo
     if kind != EditionKind::Audiobook {
         return Err(AppError::invalid("not_an_audiobook", "This book has no audio."));
     }
-    let now = now_ms();
-    let updated_at = offline.updated_at.clamp(0, now);
+    let updated_at = offline.updated_at.clamp(0, now_ms());
     let day = offline.day.filter(|d| is_day(d)).map_or_else(|| utc_day(updated_at), str::to_owned);
     // The WHERE keeps one person's id from touching another's row, and an old copy of a
     // session from replacing a newer one.
@@ -180,11 +198,16 @@ pub async fn import(db: &Db, viewer: &Viewer, offline: Offline<'_>) -> Result<bo
             position_ms, listened_ms, started_at, updated_at, closed_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
          ON CONFLICT (id) DO UPDATE SET position_ms = excluded.position_ms,
-            listened_ms = excluded.listened_ms, updated_at = excluded.updated_at, closed_at = excluded.closed_at
+            listened_ms = excluded.listened_ms,
+            updated_at = MAX(listening_sessions.updated_at, excluded.updated_at),
+            closed_at = MAX(listening_sessions.updated_at, excluded.updated_at)
          WHERE listening_sessions.user_id = excluded.user_id
            AND listening_sessions.edition_id = excluded.edition_id
            AND listening_sessions.auth_session_id IS NULL
-           AND listening_sessions.updated_at <= excluded.updated_at",
+           -- Times worked out from an age waver by the time a request takes, so a copy with
+           -- more listening in it is newer whatever its time says.
+           AND (listening_sessions.updated_at <= excluded.updated_at
+                OR listening_sessions.listened_ms < excluded.listened_ms)",
     )
     .bind(offline.id)
     .bind(&viewer.user_id)
@@ -199,7 +222,15 @@ pub async fn import(db: &Db, viewer: &Viewer, offline: Offline<'_>) -> Result<bo
     .bind(updated_at)
     .execute(&db.write)
     .await?;
-    let moment = Moment { position_ms: Some(offline.position_ms), finished: None, at: updated_at };
+    Ok(())
+}
+
+/// Records a session an app played offline, and where it got to. Returns whether that
+/// position is now the saved one.
+pub async fn import(db: &Db, viewer: &Viewer, offline: Offline<'_>) -> Result<bool> {
+    keep(db, viewer, &offline).await?;
+    let at = offline.updated_at.clamp(0, now_ms());
+    let moment = Moment { position_ms: Some(offline.position_ms), finished: None, at };
     Ok(progress::record(db, viewer, offline.edition_id, moment).await?.1)
 }
 
@@ -280,15 +311,21 @@ pub async fn history(db: &Db, viewer: &Viewer, limit: i64, offset: i64) -> Resul
     )?)
 }
 
-/// What the viewer has listened to in apps.
+/// Milliseconds listened on each calendar day, oldest first.
+pub async fn days(db: &Db, viewer: &Viewer) -> Result<Vec<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT day, SUM(listened_ms) FROM listening_sessions
+         WHERE user_id = ? AND listened_ms > 0 GROUP BY day ORDER BY day",
+    )
+    .bind(&viewer.user_id)
+    .fetch_all(&db.read)
+    .await?)
+}
+
+/// What the viewer has listened to.
 pub async fn totals(db: &Db, viewer: &Viewer) -> Result<Totals> {
-    let (days, editions, recent) = tokio::try_join!(
-        sqlx::query_as(
-            "SELECT day, SUM(listened_ms) FROM listening_sessions
-             WHERE user_id = ? AND listened_ms > 0 GROUP BY day ORDER BY day",
-        )
-        .bind(&viewer.user_id)
-        .fetch_all(&db.read),
+    let days = days(db, viewer).await?;
+    let (editions, recent) = tokio::try_join!(
         sqlx::query_as(
             "SELECT edition_id, SUM(listened_ms) AS total FROM listening_sessions
              WHERE user_id = ? AND listened_ms > 0 GROUP BY edition_id ORDER BY total DESC",

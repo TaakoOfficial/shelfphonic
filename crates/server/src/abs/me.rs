@@ -153,7 +153,6 @@ pub async fn listening_sessions(
     })))
 }
 
-/// Only listening in apps is recorded so far; the web player does not report it.
 pub async fn listening_stats(State(app): State<Shared>, viewer: Viewer) -> Reply {
     let totals = listening::totals(&app.db, &viewer).await?;
     let ids: Vec<String> = totals.editions.iter().map(|e| e.0.clone()).collect();

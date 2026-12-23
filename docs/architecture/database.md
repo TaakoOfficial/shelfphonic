@@ -47,8 +47,8 @@ It ignores diacritics and matches prefixes. Typo tolerance is a later phase.
 
 **Progress.** The newest report wins; see [ADR 0006](../decisions/0006-progress.md).
 
-**Apps.** `listening_sessions` has a row for each time an app played a book: how long, from
-where to where, and on which device. `bookmarks` holds a title for a second of an edition.
+**History.** `listening_sessions` has a row for each stretch of listening, in an app or in the
+web player: how long, from where to where, and on which device. `bookmarks` holds a title for a second of an edition.
 
 **Lists.** `lists` holds collections (no owner) and playlists; see
 [ADR 0009](../decisions/0009-lists.md).

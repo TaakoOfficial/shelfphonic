@@ -13,25 +13,7 @@ use crate::auth::Viewer;
 use crate::catalog::{self, items};
 use crate::delivery;
 use crate::error::{AppError, Result};
-use crate::listening::{self, Offline};
-
-/// What the app says about itself, reduced to what is worth keeping.
-fn device(raw: &Value) -> Value {
-    let text = |key: &str| -> String { raw[key].as_str().unwrap_or_default().chars().take(200).collect() };
-    let sdk = raw["sdkVersion"].as_i64().or_else(|| raw["sdkVersion"].as_str()?.parse().ok());
-    json!({
-        "id": text("deviceId"),
-        "deviceId": text("deviceId"),
-        "clientName": text("clientName"),
-        "clientVersion": text("clientVersion"),
-        "deviceName": text("deviceName"),
-        "manufacturer": text("manufacturer"),
-        "model": text("model"),
-        // A number in text, which is what the original sends. The official Android app
-        // rejects the answer without one.
-        "sdkVersion": sdk.unwrap_or(0).to_string(),
-    })
-}
+use crate::listening::{self, Offline, device};
 
 fn player(name: Option<&str>) -> String {
     name.unwrap_or("unknown").chars().take(100).collect()

@@ -5,6 +5,7 @@ mod apps;
 mod bookmarks;
 mod import;
 mod library;
+mod listening;
 mod lists;
 mod progress;
 mod recovery;

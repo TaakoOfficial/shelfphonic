@@ -50,6 +50,10 @@ marked where you were when you opened the panel. Choose a bookmark to go there. 
 yours alone, belong to one recording, and are the same ones phone apps show. Making or seeing them
 needs a connection.
 
+**Settings, Listening history** shows how long you listened each day, and to what, here and in
+apps. Only you can see it. Time is counted by the clock, so half an hour at double speed is half
+an hour. A break of more than ten minutes starts a new entry, and less than a second isn't kept.
+
 If your browser can't play a format, the player says so and offers the file.
 
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,

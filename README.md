@@ -26,6 +26,7 @@ account to run.
 - Accounts for the people you live with, each limited to the libraries you choose
 - Scans that can be paused or cancelled, carry on after a restart, and never empty your
   library because a network drive was offline
+- A private history of what you listened to and for how long
 - Bookmarks you can name, shared with phone apps
 - Playlists of your own and collections for everyone, played through in order
 - [Moving from Audiobookshelf](docs/user-guide.md#moving-from-audiobookshelf): people, their place in

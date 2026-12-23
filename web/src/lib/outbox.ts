@@ -1,4 +1,4 @@
-import { api, ApiError, ok, type Progress } from '#lib/api/client.ts';
+import { api, ApiError, ok, type ListeningReport, type Progress } from '#lib/api/client.ts';
 import { session } from '#lib/session.svelte.ts';
 
 interface Entry {
@@ -7,44 +7,55 @@ interface Entry {
 	/** When it was true, by this device's clock. Only ever compared with that same clock. */
 	at: number;
 }
-type Entries = Record<string, Entry>;
+
+/** A stretch of listening so far. Times are by this device's clock. */
+export type Stretch = Omit<ListeningReport, 'age_ms' | 'began_age_ms'> & {
+	began_at: number;
+	at: number;
+};
 
 /**
- * Positions the server has not confirmed yet. They are kept in the browser, so listening
- * without a connection, or closing the tab, loses nothing.
+ * Positions and listening the server has not confirmed yet. They are kept in the browser, so
+ * listening without a connection, or closing the tab, loses nothing.
  */
 class Outbox {
-	#memory: Entries = {};
+	#memory: Record<string, unknown> = {};
 	#sending: Promise<void> | undefined;
-	/** Called with what the server holds after each report. */
+	/** Called with what the server holds after each report of a position. */
 	onSaved: (editionId: string, progress: Progress) => void = () => {};
 
-	#key = () => `progress:${session.user?.id}`;
-
-	#read(): Entries {
+	#read<T>(kind: string): Record<string, T> {
+		const key = `${kind}:${session.user?.id}`;
 		try {
-			return JSON.parse(localStorage.getItem(this.#key()) ?? '{}') as Entries;
+			return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, T>;
 		} catch {
-			return this.#memory;
+			return (this.#memory[key] ?? {}) as Record<string, T>;
 		}
 	}
 
-	#write(entries: Entries) {
-		this.#memory = entries;
+	#write<T>(kind: string, entries: Record<string, T>) {
+		const key = `${kind}:${session.user?.id}`;
+		this.#memory[key] = entries;
 		try {
-			localStorage.setItem(this.#key(), JSON.stringify(entries));
+			localStorage.setItem(key, JSON.stringify(entries));
 		} catch {
 			/* storage is blocked or full; memory has to do */
 		}
 	}
 
 	has(editionId: string): boolean {
-		return editionId in this.#read();
+		return editionId in this.#read('progress');
 	}
 
 	report(editionId: string, position: number, finished?: boolean): Promise<void> {
 		const entry: Entry = { position_ms: Math.round(position), finished, at: Date.now() };
-		this.#write({ ...this.#read(), [editionId]: entry });
+		this.#write('progress', { ...this.#read('progress'), [editionId]: entry });
+		return this.flush();
+	}
+
+	/** Replaces what was last said about this stretch. */
+	heard(id: string, stretch: Stretch): Promise<void> {
+		this.#write('listening', { ...this.#read('listening'), [id]: stretch });
 		return this.flush();
 	}
 
@@ -55,31 +66,57 @@ class Outbox {
 	}
 
 	async #send() {
-		for (;;) {
-			const next = Object.entries(this.#read())[0];
-			if (!session.user || !next) return;
-			const [id, { position_ms, finished, at }] = next;
-			let saved: Progress | undefined;
-			try {
-				saved = await ok(
-					api.PUT('/api/v1/editions/{id}/progress', {
-						params: { path: { id } },
-						body: { position_ms, finished, age_ms: Math.max(0, Date.now() - at) },
-						keepalive: true // Finishes even if the page is being closed.
-					})
-				);
-			} catch (error) {
-				// Gone or refused for good: forget it. Otherwise keep it for the next attempt.
-				if (!(error instanceof ApiError) || ![403, 404, 422].includes(error.status)) return;
-			}
-			const rest = this.#read();
-			// Something newer may have been added while this was on its way.
-			if (rest[id]?.at === at) {
-				delete rest[id];
-				this.#write(rest);
-			}
-			if (saved) this.onSaved(id, saved);
+		while (session.user) {
+			// Positions first: they are what another device is waiting for.
+			const sent =
+				(await this.#sendNext<Entry>('progress', async (id, { position_ms, finished, at }) => {
+					const saved = await ok(
+						api.PUT('/api/v1/editions/{id}/progress', {
+							params: { path: { id } },
+							body: { position_ms, finished, age_ms: Math.max(0, Date.now() - at) },
+							keepalive: true // Finishes even if the page is being closed.
+						})
+					);
+					this.onSaved(id, saved);
+				})) ??
+				(await this.#sendNext<Stretch>('listening', async (id, { began_at, at, ...stretch }) => {
+					const age = (then: number) => Math.max(0, Date.now() - then);
+					await ok(
+						api.PUT('/api/v1/listening/{id}', {
+							params: { path: { id } },
+							body: { ...stretch, began_age_ms: age(began_at), age_ms: age(at) },
+							keepalive: true
+						})
+					);
+				}));
+			if (!sent) return;
 		}
+	}
+
+	/**
+	 * Sends the oldest entry of one kind. True if there may be more to do, false to try again
+	 * later, and undefined if there was none.
+	 */
+	async #sendNext<T extends { at: number }>(
+		kind: string,
+		send: (id: string, entry: T) => Promise<void>
+	): Promise<boolean | undefined> {
+		const next = Object.entries(this.#read<T>(kind))[0];
+		if (!next) return undefined;
+		const [id, entry] = next;
+		try {
+			await send(id, entry);
+		} catch (error) {
+			// Gone or refused for good: forget it. Otherwise keep it for the next attempt.
+			if (!(error instanceof ApiError) || ![403, 404, 422].includes(error.status)) return false;
+		}
+		const rest = this.#read<T>(kind);
+		// Something newer may have been added while this was on its way.
+		if (rest[id]?.at === entry.at) {
+			delete rest[id];
+			this.#write(kind, rest);
+		}
+		return true;
 	}
 }
 

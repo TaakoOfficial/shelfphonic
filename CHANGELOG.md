@@ -4,6 +4,7 @@
 
 First working version.
 
+- Listening history, counting the web player as well as apps
 - Bookmarks in the web player
 - Collections and playlists, in the browser and in the app API
 - Import of people, listening positions, bookmarks, history, collections and playlists from an Audiobookshelf backup

@@ -67,7 +67,6 @@ they ask again.
 | Tags, publishers, decades as filters | Not offered; asking for one gives an empty list |
 | Author pictures | 404 |
 | Home page | Continue listening and recently added only |
-| Listening statistics | Count only listening in apps, not in the web player |
 | Live updates | Progress only, over a WebSocket. A proxy must allow WebSockets. |
 | Reading ebooks in the official app | Untested. It may need cross-origin permission, which isn't given. |
 

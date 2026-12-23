@@ -544,6 +544,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/listening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What you have listened to, here and in apps */
+        get: operations["listening_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listening/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Report a stretch of listening. Send it again as it goes on; the id keeps it one entry.
+         * @description The position is not saved by this: see the progress routes.
+         */
+        put: operations["listening_report"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lists": {
         parameters: {
             query?: never;
@@ -866,6 +903,12 @@ export interface components {
             library_id: string;
             name: string;
         };
+        Day: {
+            /** @description `YYYY-MM-DD`, where the listener was. */
+            day: string;
+            /** Format: int64 */
+            listened_ms: number;
+        };
         Edition: {
             asin?: string | null;
             chapters: components["schemas"]["Chapter"][];
@@ -934,6 +977,14 @@ export interface components {
             library: string;
             /** @description As the other server knew it. */
             path: string;
+        };
+        History: {
+            /** @description Every day with listening, oldest first. */
+            days: components["schemas"]["Day"][];
+            /** @description Whether there is an older page. */
+            more: boolean;
+            /** @description Newest first, 50 to a page. */
+            sessions: components["schemas"]["Stretch"][];
         };
         /** @description People left out are matched by username, or get a new account. */
         ImportChoices: {
@@ -1032,6 +1083,30 @@ export interface components {
         };
         /** @enum {string} */
         ListKind: "collection" | "playlist";
+        ListeningReport: {
+            /** Format: int64 */
+            age_ms: number;
+            /**
+             * Format: int64
+             * @description How long ago it began and was last heard. Ages need no agreement on the time.
+             */
+            began_age_ms: number;
+            /** @description The listener's calendar day, `YYYY-MM-DD`. */
+            day: string;
+            edition_id: string;
+            /**
+             * Format: int64
+             * @description Time spent listening in the whole stretch so far.
+             */
+            listened_ms: number;
+            /** Format: int64 */
+            position_ms: number;
+            /**
+             * Format: int64
+             * @description Where in the recording it began and where it has got to.
+             */
+            start_ms: number;
+        };
         Location: {
             id: string;
             last_error?: string | null;
@@ -1286,6 +1361,22 @@ export interface components {
             /** @description True until the first administrator exists. */
             needs_setup: boolean;
             needs_setup_token: boolean;
+        };
+        Stretch: {
+            /** @description The program that played it. */
+            client: string;
+            day: string;
+            /** @description The device, as that program described it. */
+            device: string;
+            id: string;
+            /** Format: int64 */
+            listened_ms: number;
+            /**
+             * Format: int64
+             * @description When it was last heard.
+             */
+            updated_at: number;
+            work: components["schemas"]["WorkSummary"];
         };
         SystemInfo: {
             /** Format: int64 */
@@ -2550,6 +2641,67 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    listening_history: {
+        parameters: {
+            query?: {
+                /** @description From 0. */
+                page?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["History"];
+                };
+            };
+        };
+    };
+    listening_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListeningReport"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

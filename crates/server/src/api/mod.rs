@@ -4,6 +4,7 @@ mod bookmarks;
 mod files;
 mod imports;
 mod libraries;
+mod listening;
 mod lists;
 mod progress;
 mod session;
@@ -105,6 +106,8 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(lists::add))
         .routes(routes!(lists::remove))
         .routes(routes!(progress::get, progress::report, progress::forget))
+        .routes(routes!(listening::history))
+        .routes(routes!(listening::report))
         .routes(routes!(bookmarks::all))
         .routes(routes!(bookmarks::save, bookmarks::remove))
 }

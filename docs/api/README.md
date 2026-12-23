@@ -25,6 +25,10 @@ position that was kept while offline, add `age_ms`: how long ago it was heard. T
 the server holds afterwards, which may be a newer position from another device. Play files through
 `/api/v1/files/{id}/stream`.
 
+**Listening history.** `GET /api/v1/listening` gives the time per day and the latest sessions.
+A player reports a stretch of listening with `PUT /api/v1/listening/{id}`, choosing the id and
+sending the totals so far, so that sending it twice changes nothing. It does not save a position.
+
 **Bookmarks.** `GET /api/v1/editions/{id}/bookmarks`, and `PUT` or `DELETE` on
 `…/bookmarks/{seconds}`. There is one to each second of a recording.
 

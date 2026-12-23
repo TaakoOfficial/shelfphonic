@@ -12,6 +12,7 @@ export type Library = Schemas['Library'];
 export type Job = Schemas['Job'];
 export type User = Schemas['User'];
 export type Cover = Schemas['Cover'];
+export type ListeningReport = Schemas['ListeningReport'];
 export type Mark = Schemas['Bookmark'];
 export type List = Schemas['List'];
 export type ListDetail = Schemas['ListDetail'];

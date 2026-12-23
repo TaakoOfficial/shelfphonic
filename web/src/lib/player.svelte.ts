@@ -8,15 +8,28 @@ import {
 	type Progress,
 	type WorkDetail
 } from '#lib/api/client.ts';
-import { names } from '#lib/format.ts';
-import { outbox } from '#lib/outbox.ts';
+import { localDay, names } from '#lib/format.ts';
+import { outbox, type Stretch } from '#lib/outbox.ts';
 import { session } from '#lib/session.svelte.ts';
 
 const SAVE_EVERY = 10_000;
+/** A break this long ends one entry in the listening history and begins another. */
+const NEW_STRETCH_AFTER = 10 * 60_000;
 /** After a pause this long, another device may have moved on. */
 const RECHECK_AFTER = 60_000;
 export const BACK = 15_000;
 export const FORWARD = 30_000;
+
+/** A random UUID. `crypto.randomUUID` is missing on plain HTTP, as on many home networks. */
+export function uuid(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(16));
+	const hex = Array.from(bytes, (byte, i) => {
+		if (i === 6) byte = (byte & 0x0f) | 0x40;
+		if (i === 8) byte = (byte & 0x3f) | 0x80;
+		return byte.toString(16).padStart(2, '0');
+	}).join('');
+	return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+}
 
 interface Track {
 	id: string;
@@ -86,6 +99,10 @@ class Player {
 	#known = 0;
 	#retried = false;
 	#opening = 0;
+	/** The entry in the listening history that playing now adds to. */
+	#stretch: (Stretch & { id: string }) | null = null;
+	/** When time spent listening was last counted. 0 while nothing is heard. */
+	#countedAt = 0;
 	/** What plays after this book. */
 	#queue: Queued[] = [];
 
@@ -109,10 +126,14 @@ class Player {
 			this.#pending = null;
 		});
 		audio.addEventListener('timeupdate', () => this.#tick());
-		audio.addEventListener('waiting', () => (this.loading = true));
+		audio.addEventListener('waiting', () => {
+			this.loading = true;
+			this.#countedAt = 0;
+		});
 		audio.addEventListener('playing', () => {
 			this.loading = false;
 			this.#retried = false;
+			this.#countedAt = Date.now();
 		});
 		audio.addEventListener('ended', () => this.#next());
 		// Also when a headset or another app pauses it.
@@ -155,6 +176,7 @@ class Player {
 			if (!edition) throw new Error('This book has no audio that can be played.');
 			this.work = work;
 			this.edition = edition;
+			this.#stretch = null;
 			this.#tracks = tracksOf(edition.files);
 			this.#track = -1;
 			this.sleep = null;
@@ -185,6 +207,7 @@ class Player {
 	pause() {
 		this.playing = false;
 		this.loading = false;
+		this.#countedAt = 0;
 		this.#pausedAt = Date.now();
 		if (typeof this.sleep === 'number') this.sleep = null;
 		this.#audio.pause();
@@ -238,6 +261,7 @@ class Player {
 		this.#audio.load();
 		this.#queue = [];
 		this.work = this.edition = this.unplayable = null;
+		this.#stretch = null;
 		this.#track = -1;
 		this.error = '';
 		if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
@@ -263,6 +287,7 @@ class Player {
 
 	#load(track: Track, offset: number) {
 		this.#pending = offset;
+		this.#countedAt = 0;
 		this.#audio.src = `/api/v1/files/${track.id}/stream`;
 	}
 
@@ -281,6 +306,7 @@ class Player {
 		if (!track || this.#pending !== null || !this.playing) return;
 		const chapter = this.chapterIndex;
 		this.position = track.start + Math.min(this.#audio.currentTime * 1000, track.duration);
+		this.#count();
 		const slept =
 			this.sleep === 'chapter'
 				? this.chapterIndex === chapter + 1
@@ -322,10 +348,42 @@ class Player {
 		this.sleep = sleep;
 	}
 
+	/** Adds the time since the last tick to the history, by the clock and not by the recording,
+	 * so that speed and jumps make no difference. */
+	#count() {
+		const now = Date.now();
+		// A long gap means the device slept, not that someone listened.
+		const spent = this.#countedAt ? Math.min(now - this.#countedAt, 5000) : 0;
+		this.#countedAt = now;
+		const edition = this.edition?.id;
+		if (!edition || spent <= 0) return;
+		const day = localDay(new Date(now));
+		let stretch = this.#stretch;
+		if (!stretch || stretch.day !== day || now - stretch.at > NEW_STRETCH_AFTER) {
+			stretch = this.#stretch = {
+				id: uuid(),
+				edition_id: edition,
+				day,
+				start_ms: Math.round(this.position),
+				position_ms: 0,
+				listened_ms: 0,
+				began_at: now - spent,
+				at: now
+			};
+		}
+		stretch.listened_ms += spent;
+		stretch.position_ms = Math.round(this.position);
+		stretch.at = now;
+	}
+
 	#save(finished?: boolean) {
 		if (!this.edition) return;
 		this.#savedAt = Date.now();
 		void outbox.report(this.edition.id, this.position, finished);
+		if (this.#stretch && this.#stretch.listened_ms >= 1000) {
+			const { id, ...stretch } = this.#stretch;
+			void outbox.heard(id, stretch);
+		}
 	}
 
 	/** Moves on if this person listened further, or went back, somewhere else. */
