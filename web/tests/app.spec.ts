@@ -189,6 +189,59 @@ test('plays a book and remembers the place', async ({ page }) => {
 	await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
 });
 
+test('keeps bookmarks and returns to them', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page
+		.getByRole('list', { name: 'Recently added' })
+		.getByRole('link', { name: /Alice/ })
+		.click();
+	await page.getByRole('button', { name: 'Listen', exact: true }).click();
+	const bar = page.getByRole('region', { name: 'Player' });
+	const position = bar.getByLabel('Position');
+	const seconds = async () => Number(await position.inputValue()) / 1000;
+	await bar.getByRole('button', { name: 'Pause' }).click();
+	await position.fill('20000');
+
+	await bar.getByRole('button', { name: 'Bookmarks' }).click();
+	const name = page.getByLabel('Name for 0:20');
+	await expect(name).toHaveValue('The Rabbit-Hole');
+	await name.fill('The bottle');
+	await page.getByRole('button', { name: 'Add', exact: true }).click();
+	const marks = page.getByRole('list', { name: 'Saved bookmarks' }).getByRole('listitem');
+	await expect(marks).toHaveText([/The bottle.*0:20/]);
+	await accessible(page);
+
+	await page.getByRole('button', { name: 'Rename The bottle' }).click();
+	await page.getByLabel('New name').fill('Drink me');
+	await page.getByLabel('New name').press('Enter');
+	await expect(page.getByRole('button', { name: 'Rename Drink me' })).toBeFocused();
+	await page.keyboard.press('Escape');
+
+	await position.fill('50000');
+	await bar.getByRole('button', { name: 'Bookmarks' }).click();
+	await page.getByRole('button', { name: /^Drink me/ }).click();
+	await expect(page.getByRole('list', { name: 'Saved bookmarks' })).toBeHidden();
+	await expect.poll(seconds).toBe(20);
+
+	// Also within reach on a phone.
+	await page.setViewportSize({ width: 375, height: 740 });
+	await bar.getByRole('button', { name: 'More controls' }).click();
+	await bar.getByRole('button', { name: 'Bookmarks' }).click();
+	await accessible(page);
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+	const panel = page.getByRole('heading', { name: 'Bookmarks' }).locator('..');
+	expect((await panel.boundingBox())?.x).toBeGreaterThanOrEqual(0);
+	await page.getByRole('button', { name: 'Remove Drink me' }).click();
+	await expect(page.getByText('No bookmarks in this recording yet.')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await bar.getByRole('button', { name: 'Close player' }).click();
+	await page.getByRole('button', { name: 'Mark as not started' }).click();
+	await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
+});
+
 test('follows what another device did while this one was paused', async ({ page }) => {
 	await page.clock.install();
 	await signIn(page, 'admin');

@@ -1,5 +1,6 @@
 //! The native HTTP API. Handlers parse, authorize and delegate; rules live elsewhere.
 
+mod bookmarks;
 mod files;
 mod imports;
 mod libraries;
@@ -104,6 +105,8 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(lists::add))
         .routes(routes!(lists::remove))
         .routes(routes!(progress::get, progress::report, progress::forget))
+        .routes(routes!(bookmarks::all))
+        .routes(routes!(bookmarks::save, bookmarks::remove))
 }
 
 pub fn openapi() -> utoipa::openapi::OpenApi {

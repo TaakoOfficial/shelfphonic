@@ -2,6 +2,7 @@
 
 mod access;
 mod apps;
+mod bookmarks;
 mod import;
 mod library;
 mod lists;

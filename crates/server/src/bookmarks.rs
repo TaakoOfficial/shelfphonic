@@ -1,15 +1,18 @@
 //! Places people marked in a recording. One per second of audio.
 
+use serde::Serialize;
 use sqlx::{FromRow, QueryBuilder, SqliteConnection};
+use utoipa::ToSchema;
 
 use crate::auth::Viewer;
 use crate::catalog;
 use crate::db::{Db, now_ms};
 use crate::error::{AppError, Result};
 
-#[derive(Debug, FromRow)]
+#[derive(Debug, FromRow, Serialize, ToSchema)]
 pub struct Bookmark {
     pub edition_id: String,
+    /// From the start of the recording.
     pub seconds: i64,
     pub title: String,
     pub created_at: i64,

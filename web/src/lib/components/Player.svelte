@@ -19,6 +19,7 @@
 	import { outbox } from '#lib/outbox.ts';
 	import { BACK, FORWARD, player } from '#lib/player.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import Bookmarks from './Bookmarks.svelte';
 	import Cover from './Cover.svelte';
 
 	const RATES = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -197,6 +198,9 @@
 							<List size={20} />
 						</button>
 					{/if}
+					{#key player.edition?.id}
+						{#if player.edition}<Bookmarks edition={player.edition.id} />{/if}
+					{/key}
 					<label class="volume">
 						<Volume2 size={18} class="shrink-0 text-soft" aria-hidden="true" />
 						<input
@@ -317,7 +321,7 @@
 	.chapters {
 		position: fixed;
 		inset: auto 0.5rem 0.5rem auto;
-		width: min(26rem, calc(100vw - 1rem));
+		width: min(26rem, calc(100% - 1rem));
 		max-height: min(32rem, 70dvh);
 		margin: 0;
 		overflow-y: auto;

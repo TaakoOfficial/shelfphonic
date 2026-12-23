@@ -25,6 +25,9 @@ position that was kept while offline, add `age_ms`: how long ago it was heard. T
 the server holds afterwards, which may be a newer position from another device. Play files through
 `/api/v1/files/{id}/stream`.
 
+**Bookmarks.** `GET /api/v1/editions/{id}/bookmarks`, and `PUT` or `DELETE` on
+`…/bookmarks/{seconds}`. There is one to each second of a recording.
+
 **Lists.** `/api/v1/lists` holds collections and playlists; `kind` and `library` filter it. An
 entry is an edition id. To reorder, `PATCH` the list with all its `edition_ids` in the new order.
 

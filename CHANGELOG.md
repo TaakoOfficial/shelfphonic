@@ -4,6 +4,7 @@
 
 First working version.
 
+- Bookmarks in the web player
 - Collections and playlists, in the browser and in the app API
 - Import of people, listening positions, bookmarks, history, collections and playlists from an Audiobookshelf backup
 - Experimental: an API for Audiobookshelf apps. No phone app has been tested yet.

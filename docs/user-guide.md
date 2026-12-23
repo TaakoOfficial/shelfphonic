@@ -45,6 +45,11 @@ Shelfphonic saves your place every ten seconds and whenever you pause or jump. T
 did counts, on whichever device, so going back is never undone. If the connection drops, your
 place is kept in the browser and sent when it returns. The last half minute counts as finished.
 
+To keep a place, choose the bookmark button in the player, name it and choose **Add**. It is
+marked where you were when you opened the panel. Choose a bookmark to go there. Bookmarks are
+yours alone, belong to one recording, and are the same ones phone apps show. Making or seeing them
+needs a connection.
+
 If your browser can't play a format, the player says so and offers the file.
 
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,
