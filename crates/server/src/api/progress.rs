@@ -27,7 +27,9 @@ pub async fn report(
     Path(id): Path<String>,
     Body(body): Body<ProgressReport>,
 ) -> Result<Private<Progress>> {
-    progress::report(&app.db, &viewer, &id, body).await.map(Private)
+    let saved = progress::report(&app.db, &viewer, &id, body).await?;
+    app.progress_changed(&viewer, &id, None);
+    Ok(Private(saved))
 }
 
 /// Forget your position

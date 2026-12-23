@@ -28,6 +28,12 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_SETUP_TOKEN", hide_env_values = true, global = true)]
     pub setup_token: Option<String>,
 
+    /// Lets Audiobookshelf apps connect.
+    #[arg(
+        long, env = "SHELFPHONIC_APP_API", default_value_t = true, action = clap::ArgAction::Set, global = true
+    )]
+    pub app_api: bool,
+
     /// How many books are read at once during a scan.
     #[arg(long, env = "SHELFPHONIC_SCAN_WORKERS", default_value_t = 2, global = true)]
     pub scan_workers: usize,

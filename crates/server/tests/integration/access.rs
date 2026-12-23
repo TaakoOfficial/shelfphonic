@@ -59,7 +59,7 @@ async fn refresh_tokens_rotate_and_replay_ends_the_session() {
     // Later, the same thing means the token was stolen.
     sqlx::query("UPDATE sessions SET rotated_at = ?")
         .bind(now_ms() - 60_000)
-        .execute(&server.app.db.write)
+        .execute(&server.inner.db.write)
         .await
         .unwrap();
     refresh(old).await.fails(401, "unauthorized");

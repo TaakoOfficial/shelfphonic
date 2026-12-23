@@ -40,10 +40,14 @@ pub struct Viewer {
     pub username: String,
     pub role: Role,
     pub session_id: String,
+    /// When the account was made.
+    pub created_at: i64,
     can_download: bool,
     can_edit: bool,
     all_libraries: bool,
     last_used_at: i64,
+    rotated_at: i64,
+    rotation_seen: bool,
 }
 
 impl Viewer {
@@ -73,6 +77,7 @@ struct Claims {
 
 pub struct IssuedTokens {
     pub user_id: String,
+    pub session_id: String,
     pub access: String,
     pub refresh: String,
 }
@@ -211,7 +216,7 @@ impl Auth {
             Claims { sub: user_id.to_owned(), sid: session_id.to_owned(), iat, exp: iat + ACCESS_TOKEN_SECS };
         let access =
             jsonwebtoken::encode(&Header::default(), &claims, &self.encoding).map_err(AppError::internal)?;
-        Ok(IssuedTokens { user_id: user_id.to_owned(), access, refresh })
+        Ok(IssuedTokens { user_id: user_id.to_owned(), session_id: session_id.to_owned(), access, refresh })
     }
 
     /// Exchanges a refresh token for a new pair. See ADR 0003 for the reuse rules.
@@ -222,11 +227,12 @@ impl Auth {
             user_id: String,
             refresh_hash: String,
             rotated_at: i64,
+            rotation_seen: bool,
         }
         let (presented, now) = (token_hash(token), now_ms());
         let mut tx = self.db.write.begin().await?;
         let row: Row = sqlx::query_as(
-            "SELECT s.id, s.user_id, s.refresh_hash, s.rotated_at
+            "SELECT s.id, s.user_id, s.refresh_hash, s.rotated_at, s.rotation_seen
              FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE (s.refresh_hash = ?1 OR s.previous_refresh_hash = ?1)
                AND s.revoked_at IS NULL AND s.expires_at > ?2 AND u.is_active = 1",
@@ -238,7 +244,8 @@ impl Auth {
         .ok_or_else(AppError::unauthorized)?;
 
         let is_current = row.refresh_hash == presented;
-        if !is_current && now - row.rotated_at > ROTATION_GRACE_MS {
+        // If nobody has used the replacement, its reply was lost on the way.
+        if !is_current && row.rotation_seen && now - row.rotated_at > ROTATION_GRACE_MS {
             sqlx::query("UPDATE sessions SET revoked_at = ? WHERE id = ?")
                 .bind(now)
                 .bind(&row.id)
@@ -255,7 +262,7 @@ impl Auth {
         sqlx::query(
             "UPDATE sessions SET refresh_hash = ?2, previous_refresh_hash = ?3,
                     rotated_at = CASE WHEN ?4 THEN ?5 ELSE rotated_at END,
-                    last_used_at = ?5, expires_at = ?6, ip = ?7
+                    last_used_at = ?5, expires_at = ?6, ip = ?7, rotation_seen = 0
              WHERE id = ?1",
         )
         .bind(&row.id)
@@ -277,19 +284,18 @@ impl Auth {
             .map_err(|_| AppError::unauthorized())?
             .claims;
         let now = now_ms();
-        let viewer: Viewer = sqlx::query_as(
-            "SELECT u.id AS user_id, u.username, u.role, s.id AS session_id, u.can_download,
-                    u.can_edit, u.all_libraries, s.last_used_at
-             FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.id = ? AND u.id = ? AND s.revoked_at IS NULL AND s.expires_at > ?
-               AND u.is_active = 1",
-        )
-        .bind(&claims.sid)
-        .bind(&claims.sub)
-        .bind(now)
-        .fetch_optional(&self.db.read)
-        .await?
-        .ok_or_else(AppError::unauthorized)?;
+        let viewer = self
+            .viewer_of(&claims.sid)
+            .await?
+            .filter(|v| v.user_id == claims.sub)
+            .ok_or_else(AppError::unauthorized)?;
+        if !viewer.rotation_seen && claims.iat >= viewer.rotated_at / 1000 {
+            sqlx::query("UPDATE sessions SET rotation_seen = 1 WHERE id = ? AND rotated_at = ?")
+                .bind(&viewer.session_id)
+                .bind(viewer.rotated_at)
+                .execute(&self.db.write)
+                .await?;
+        }
         if now - viewer.last_used_at > 5 * 60 * 1000 {
             sqlx::query("UPDATE sessions SET last_used_at = ? WHERE id = ?")
                 .bind(now)
@@ -298,6 +304,20 @@ impl Auth {
                 .await?;
         }
         Ok(viewer)
+    }
+
+    /// The person behind a sign-in, with permissions as they are now. None once it has ended.
+    pub async fn viewer_of(&self, session_id: &str) -> Result<Option<Viewer>> {
+        Ok(sqlx::query_as(
+            "SELECT u.id AS user_id, u.username, u.role, s.id AS session_id, u.created_at, u.can_download,
+                    u.can_edit, u.all_libraries, s.last_used_at, s.rotated_at, s.rotation_seen
+             FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND u.is_active = 1",
+        )
+        .bind(session_id)
+        .bind(now_ms())
+        .fetch_optional(&self.db.read)
+        .await?)
     }
 
     /// Ends the session a refresh token belongs to. Unknown tokens are not an error.

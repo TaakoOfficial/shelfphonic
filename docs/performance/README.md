@@ -38,6 +38,25 @@ One at a time, including Docker's network and reading the reply:
 | Search, first letters | 40 ms | 63 ms | 136 ms |
 | All authors | 80 ms | 97 ms | 111 ms |
 
+## API for Audiobookshelf apps
+
+A different test: 100,000 audiobooks of ten files, half of them in 12,000 series, written straight
+into the database. The server ran on Windows without a container. Median of eight requests:
+
+| Request | Median |
+| --- | --- |
+| A page of 50 books | 120 to 140 ms |
+| The same with series collapsed | 500 ms |
+| The last page | 950 ms, collapsed 1,060 ms |
+| Series or authors, one page | 490 to 540 ms |
+| Home | 610 ms |
+| Search | 820 ms |
+| Library with all its filters | 840 ms, 1.5 MB |
+| One book | 3 ms |
+
+Lists count everything that matches on each request, which is what takes the time. A library
+of a few thousand books needs a small part of it.
+
 ## Scanning
 
 | | Time |

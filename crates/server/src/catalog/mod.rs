@@ -2,6 +2,7 @@
 //! what that viewer may see.
 
 pub mod edit;
+pub mod items;
 pub mod write;
 
 use serde::{Deserialize, Serialize};
@@ -227,7 +228,7 @@ pub struct SeriesCover {
 }
 
 /// Restricts a query to the viewer's libraries. `column` is always a literal.
-fn push_scope(query: &mut Builder, viewer: &Viewer, column: &'static str) {
+pub fn push_scope(query: &mut Builder, viewer: &Viewer, column: &'static str) {
     if !viewer.sees_all_libraries() {
         query
             .push(" AND ")
@@ -240,7 +241,7 @@ fn push_scope(query: &mut Builder, viewer: &Viewer, column: &'static str) {
 
 /// Turns free text into an FTS5 expression. Each word is quoted, so nothing the user
 /// types is read as query syntax.
-fn fts_expression(input: &str) -> Option<String> {
+pub(crate) fn fts_expression(input: &str) -> Option<String> {
     let words: Vec<String> = input
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())

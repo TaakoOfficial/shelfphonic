@@ -1,13 +1,17 @@
 //! The Shelfphonic server. See docs/architecture for how the modules fit together.
 
+mod abs;
 mod api;
 mod audit;
 pub mod auth;
+mod bookmarks;
 pub mod catalog;
 pub mod config;
 pub mod db;
+mod delivery;
 pub mod error;
 pub mod jobs;
+mod listening;
 mod progress;
 pub mod scanner;
 mod web;
@@ -16,8 +20,9 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use axum::Router;
+use tokio::sync::broadcast;
 
-use auth::Auth;
+use auth::{Auth, Viewer};
 use config::Config;
 use db::Db;
 use jobs::Jobs;
@@ -28,6 +33,15 @@ pub struct App {
     pub auth: Auth,
     pub jobs: Jobs,
     started_at: i64,
+    changes: broadcast::Sender<ProgressChanged>,
+}
+
+/// Someone's position moved. Open apps of the same person want to know.
+#[derive(Debug, Clone)]
+struct ProgressChanged {
+    user_id: String,
+    edition_id: String,
+    listening_session: Option<String>,
 }
 
 impl App {
@@ -41,6 +55,7 @@ impl App {
             auth: Auth::new(db.clone(), &config.key_path())?,
             jobs: Jobs::new(db.clone()),
             started_at: db::now_ms(),
+            changes: broadcast::channel(256).0,
             config,
             db,
         });
@@ -50,6 +65,19 @@ impl App {
         }
         tokio::spawn(jobs::work(Arc::downgrade(&app)));
         Ok(app)
+    }
+
+    fn progress_changed(&self, viewer: &Viewer, edition_id: &str, listening_session: Option<&str>) {
+        // Fails only when no app is connected.
+        let _ = self.changes.send(ProgressChanged {
+            user_id: viewer.user_id.clone(),
+            edition_id: edition_id.to_owned(),
+            listening_session: listening_session.map(str::to_owned),
+        });
+    }
+
+    fn changes(&self) -> broadcast::Receiver<ProgressChanged> {
+        self.changes.subscribe()
     }
 
     pub fn router(self: &Arc<Self>) -> Router {

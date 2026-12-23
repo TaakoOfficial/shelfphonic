@@ -15,7 +15,8 @@ shelfphonic-media.workspace = true
 shelfphonic-storage.workspace = true
 anyhow = "1"
 argon2 = "0.6"
-axum = { version = "0.8.9", features = ["macros"] }
+axum = { version = "0.8.9", features = ["macros", "ws"] }
+base64 = "0.22"
 blake3.workspace = true
 bytes.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
@@ -28,7 +29,7 @@ mime_guess = "2"
 rust-embed = "8.14"
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "derive"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "derive", "json"] }
 subtle = "2"
 thiserror.workspace = true
 tokio.workspace = true
@@ -40,6 +41,8 @@ utoipa-axum = "0.3"
 uuid = { version = "1", features = ["v7"] }
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false }
+tokio-tungstenite = "0.29"
 http-body-util = "0.1"
 tempfile.workspace = true
 tower = { version = "0.5", features = ["util"] }

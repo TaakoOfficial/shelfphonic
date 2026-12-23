@@ -4,6 +4,8 @@
 
 First working version.
 
+- Experimental: an API for Audiobookshelf apps. No phone app has been tested yet.
+- A phone that loses the reply to a token refresh stays signed in
 - Audiobook player with chapters, speed, sleep timer and media keys
 - Listening progress shared between devices, and a Continue listening panel
 - Audiobook and ebook libraries, scanned from local folders on demand or on a schedule

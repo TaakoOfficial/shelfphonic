@@ -1,0 +1,293 @@
+//! Stretches of listening: what an app is playing now, and what it played while offline.
+
+use serde_json::Value;
+use sqlx::FromRow;
+
+use crate::auth::{Auth, Viewer};
+use crate::catalog::{self, EditionKind, FileLocation};
+use crate::db::{Db, now_ms};
+use crate::error::{AppError, Result};
+use crate::progress::{self, Moment};
+
+/// An open session that nothing has been heard from for this long no longer streams.
+const IDLE_MS: i64 = 24 * 60 * 60 * 1000;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+#[derive(Debug, Clone, FromRow)]
+pub struct Session {
+    pub id: String,
+    pub edition_id: String,
+    #[sqlx(json)]
+    pub device: Value,
+    pub player: String,
+    pub day: String,
+    pub start_ms: i64,
+    pub position_ms: i64,
+    pub listened_ms: i64,
+    pub started_at: i64,
+    pub updated_at: i64,
+}
+
+const COLUMNS: &str = "id, edition_id, device, player, day, start_ms, position_ms, listened_ms,
+                       started_at, updated_at";
+
+fn not_found() -> AppError {
+    AppError::not_found("listening_session_not_found", "That playback session has ended.")
+}
+
+fn random_id() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(AppError::internal)?;
+    Ok(uuid::Builder::from_random_bytes(bytes).into_uuid().to_string())
+}
+
+/// `YYYY-MM-DD` in UTC.
+pub fn utc_day(ms: i64) -> String {
+    // Howard Hinnant's civil-from-days.
+    let z = ms.div_euclid(DAY_MS) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Starts playing from the saved position, or from the beginning of a finished book.
+pub async fn start(
+    db: &Db,
+    viewer: &Viewer,
+    edition_id: &str,
+    device: &Value,
+    player: &str,
+) -> Result<Session> {
+    let (kind, _) = catalog::edition_length(&db.read, viewer, edition_id).await?;
+    if kind != EditionKind::Audiobook {
+        return Err(AppError::not_found("not_an_audiobook", "This book has no audio."));
+    }
+    let position =
+        progress::get(db, viewer, edition_id).await?.filter(|p| !p.finished).map_or(0, |p| p.position_ms);
+    let now = now_ms();
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO listening_sessions (id, user_id, edition_id, auth_session_id, device, player,
+            day, start_ms, position_ms, listened_ms, started_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, 0, ?9, ?9) RETURNING {COLUMNS}"
+    )))
+    .bind(random_id()?)
+    .bind(&viewer.user_id)
+    .bind(edition_id)
+    .bind(&viewer.session_id)
+    .bind(device.to_string())
+    .bind(player)
+    .bind(utc_day(now))
+    .bind(position)
+    .bind(now)
+    .fetch_one(&db.write)
+    .await?)
+}
+
+/// One of the viewer's open sessions.
+pub async fn get(db: &Db, viewer: &Viewer, id: &str) -> Result<Session> {
+    let session: Session = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM listening_sessions
+         WHERE id = ? AND user_id = ? AND closed_at IS NULL AND auth_session_id IS NOT NULL"
+    )))
+    .bind(id)
+    .bind(&viewer.user_id)
+    .fetch_optional(&db.read)
+    .await?
+    .ok_or_else(not_found)?;
+    // Access to the library may have been withdrawn since.
+    catalog::edition_length(&db.read, viewer, &session.edition_id).await?;
+    Ok(session)
+}
+
+/// Adds listening time to an open session and saves the position. Returns its edition.
+pub async fn sync(db: &Db, viewer: &Viewer, id: &str, position_ms: i64, listened_ms: i64) -> Result<String> {
+    let session = get(db, viewer, id).await?;
+    let now = now_ms();
+    sqlx::query(
+        "UPDATE listening_sessions
+         SET position_ms = ?2, listened_ms = listened_ms + ?3, updated_at = ?4 WHERE id = ?1",
+    )
+    .bind(id)
+    .bind(position_ms.max(0))
+    .bind(listened_ms.clamp(0, DAY_MS))
+    .bind(now)
+    .execute(&db.write)
+    .await?;
+    let moment = Moment { position_ms: Some(position_ms), finished: None, at: now };
+    progress::record(db, viewer, &session.edition_id, moment).await?;
+    Ok(session.edition_id)
+}
+
+/// Ends a session. Its address stops working.
+pub async fn close(db: &Db, viewer: &Viewer, id: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE listening_sessions SET closed_at = ? WHERE id = ? AND user_id = ? AND closed_at IS NULL",
+    )
+    .bind(now_ms())
+    .bind(id)
+    .bind(&viewer.user_id)
+    .execute(&db.write)
+    .await?;
+    Ok(())
+}
+
+/// Listening that happened without the server.
+pub struct Offline<'a> {
+    /// Chosen by the app, so that sending it twice changes nothing.
+    pub id: &'a str,
+    pub edition_id: &'a str,
+    pub device: &'a Value,
+    pub player: &'a str,
+    pub day: Option<&'a str>,
+    pub start_ms: i64,
+    pub position_ms: i64,
+    /// The whole session so far, not the time since the last report.
+    pub listened_ms: i64,
+    pub started_at: i64,
+    pub updated_at: i64,
+}
+
+fn is_day(text: &str) -> bool {
+    text.len() == 10
+        && text
+            .bytes()
+            .enumerate()
+            .all(|(i, b)| if matches!(i, 4 | 7) { b == b'-' } else { b.is_ascii_digit() })
+}
+
+/// Records a session played offline. Returns whether its position is now the saved one.
+pub async fn import(db: &Db, viewer: &Viewer, offline: Offline<'_>) -> Result<bool> {
+    if uuid::Uuid::try_parse(offline.id).is_err() {
+        return Err(AppError::invalid("invalid_session", "A session needs a UUID."));
+    }
+    let (kind, _) = catalog::edition_length(&db.read, viewer, offline.edition_id).await?;
+    if kind != EditionKind::Audiobook {
+        return Err(AppError::invalid("not_an_audiobook", "This book has no audio."));
+    }
+    let now = now_ms();
+    let updated_at = offline.updated_at.clamp(0, now);
+    let day = offline.day.filter(|d| is_day(d)).map_or_else(|| utc_day(updated_at), str::to_owned);
+    // The WHERE keeps one person's id from touching another's row, and an old copy of a
+    // session from replacing a newer one.
+    sqlx::query(
+        "INSERT INTO listening_sessions (id, user_id, edition_id, device, player, day, start_ms,
+            position_ms, listened_ms, started_at, updated_at, closed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
+         ON CONFLICT (id) DO UPDATE SET position_ms = excluded.position_ms,
+            listened_ms = excluded.listened_ms, updated_at = excluded.updated_at, closed_at = excluded.closed_at
+         WHERE listening_sessions.user_id = excluded.user_id
+           AND listening_sessions.edition_id = excluded.edition_id
+           AND listening_sessions.auth_session_id IS NULL
+           AND listening_sessions.updated_at <= excluded.updated_at",
+    )
+    .bind(offline.id)
+    .bind(&viewer.user_id)
+    .bind(offline.edition_id)
+    .bind(offline.device.to_string())
+    .bind(offline.player)
+    .bind(day)
+    .bind(offline.start_ms.max(0))
+    .bind(offline.position_ms.max(0))
+    .bind(offline.listened_ms.clamp(0, 7 * DAY_MS))
+    .bind(offline.started_at.clamp(0, updated_at))
+    .bind(updated_at)
+    .execute(&db.write)
+    .await?;
+    let moment = Moment { position_ms: Some(offline.position_ms), finished: None, at: updated_at };
+    Ok(progress::record(db, viewer, offline.edition_id, moment).await?.1)
+}
+
+/// The nth audio file (from 1) of what an open session plays. The id is the only
+/// credential, because players cannot send headers; so this checks that the sign-in behind
+/// it is still good and may still see the book.
+pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<FileLocation> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT auth_session_id, edition_id FROM listening_sessions
+         WHERE id = ? AND auth_session_id IS NOT NULL AND closed_at IS NULL AND updated_at > ?",
+    )
+    .bind(id)
+    .bind(now_ms() - IDLE_MS)
+    .fetch_optional(&db.read)
+    .await?;
+    let (sign_in, edition_id) = row.ok_or_else(not_found)?;
+    let viewer = auth.viewer_of(&sign_in).await?.ok_or_else(not_found)?;
+    let file: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM media_files WHERE edition_id = ? ORDER BY position LIMIT 1 OFFSET ?",
+    )
+    .bind(edition_id)
+    .bind(index.max(1) - 1)
+    .fetch_optional(&db.read)
+    .await?;
+    catalog::file_location(&db.read, &viewer, &file.ok_or_else(not_found)?).await
+}
+
+pub struct Totals {
+    /// Milliseconds listened on each calendar day, oldest first.
+    pub days: Vec<(String, i64)>,
+    /// Milliseconds listened to each edition, most first.
+    pub editions: Vec<(String, i64)>,
+    pub recent: Vec<Session>,
+}
+
+/// The viewer's playback sessions, newest first, and how many there are.
+pub async fn history(db: &Db, viewer: &Viewer, limit: i64, offset: i64) -> Result<(Vec<Session>, i64)> {
+    Ok(tokio::try_join!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {COLUMNS} FROM listening_sessions WHERE user_id = ? AND listened_ms > 0
+             ORDER BY updated_at DESC, id LIMIT ? OFFSET ?"
+        )))
+        .bind(&viewer.user_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&db.read),
+        sqlx::query_scalar("SELECT COUNT(*) FROM listening_sessions WHERE user_id = ? AND listened_ms > 0")
+            .bind(&viewer.user_id)
+            .fetch_one(&db.read),
+    )?)
+}
+
+/// What the viewer has listened to in apps.
+pub async fn totals(db: &Db, viewer: &Viewer) -> Result<Totals> {
+    let (days, editions, recent) = tokio::try_join!(
+        sqlx::query_as(
+            "SELECT day, SUM(listened_ms) FROM listening_sessions
+             WHERE user_id = ? AND listened_ms > 0 GROUP BY day ORDER BY day",
+        )
+        .bind(&viewer.user_id)
+        .fetch_all(&db.read),
+        sqlx::query_as(
+            "SELECT edition_id, SUM(listened_ms) AS total FROM listening_sessions
+             WHERE user_id = ? AND listened_ms > 0 GROUP BY edition_id ORDER BY total DESC",
+        )
+        .bind(&viewer.user_id)
+        .fetch_all(&db.read),
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {COLUMNS} FROM listening_sessions WHERE user_id = ? AND listened_ms > 0
+             ORDER BY updated_at DESC LIMIT 10"
+        )))
+        .bind(&viewer.user_id)
+        .fetch_all(&db.read),
+    )?;
+    Ok(Totals { days, editions, recent })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days() {
+        assert_eq!(utc_day(0), "1970-01-01");
+        assert_eq!(utc_day(951_782_400_000), "2000-02-29");
+        assert_eq!(utc_day(1_798_006_178_661), "2026-12-23");
+        assert_eq!(utc_day(1_767_225_599_999), "2025-12-31");
+        assert!(is_day("2026-12-23"));
+        assert!(!is_day("2026-12-2x") && !is_day("23/12/2026") && !is_day(""));
+    }
+}

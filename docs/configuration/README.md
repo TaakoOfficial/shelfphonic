@@ -11,6 +11,7 @@ the browser.
 | `SHELFPHONIC_TRUSTED_PROXIES` | none | Addresses or networks, separated by commas, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. See [Installation](../installation/README.md#tell-shelfphonic-about-the-proxy). |
 | `SHELFPHONIC_MEDIA_ROOTS` | none | Folders, separated by commas. When set, libraries must be inside one of them. |
 | `SHELFPHONIC_SETUP_TOKEN` | none | When set, creating the first account requires this value |
+| `SHELFPHONIC_APP_API` | `true` | `false` turns off the [API for Audiobookshelf apps](../abs-compatibility/README.md) |
 | `SHELFPHONIC_SCAN_WORKERS` | `2` | Books read at once during a scan, 1 to 32. Raise it for fast disks. |
 | `SHELFPHONIC_FFPROBE`, `SHELFPHONIC_FFMPEG` | `ffprobe`, `ffmpeg` | Where to find FFmpeg |
 | `SHELFPHONIC_LOG` | `info` | Level, or a filter such as `info,shelfphonic_server=debug` |

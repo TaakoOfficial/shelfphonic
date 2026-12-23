@@ -34,7 +34,7 @@ pub fn with_client(api: Router) -> Router {
         ))
 }
 
-async fn client(uri: Uri) -> Response {
+pub async fn client(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     if let Some(file) = Client::get(path) {
         // Files under _app/immutable have content hashes in their names.

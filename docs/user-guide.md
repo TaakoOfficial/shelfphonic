@@ -50,6 +50,12 @@ If your browser can't play a format, the player says so and offers the file.
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,
 but it can't stop a determined listener from saving what their browser plays.
 
+## Phone apps
+
+Support for Audiobookshelf apps is experimental, and none has been tested on a phone yet. To try
+one, enter Shelfphonic's address as the server and sign in with your Shelfphonic account.
+[What works and what doesn't](abs-compatibility/README.md).
+
 ## Libraries
 
 Under **Settings, Libraries**, a library is a name and one or more folders. *Look for changes*

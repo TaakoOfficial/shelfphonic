@@ -22,12 +22,14 @@ Server modules:
 | `catalog` | Works, editions, people, series: every read and write, permission-scoped |
 | `scanner` | Listing, grouping, change and move detection, applying results |
 | `progress` | Listening positions and the rule for conflicting reports |
+| `listening`, `bookmarks` | Playback sessions and bookmarks, so far used by apps |
 | `jobs` | Durable queue, cancel, pause, resume, crash recovery |
 | `api` | Native `/api/v1` handlers. Thin: parse, authorize, call a module |
 | `web` | Embedded web client and security headers |
 
-The Audiobookshelf layer (Phase 2) will be a sibling of `api` that calls `auth` and
-`catalog`. It may translate shapes. It may not contain its own queries or rules.
+The Audiobookshelf layer, `abs`, is a sibling of `api` and calls the same modules. It may
+translate shapes. It may not contain its own queries or rules. See
+[ADR 0007](../decisions/0007-app-api.md).
 
 ## Scan pipeline
 

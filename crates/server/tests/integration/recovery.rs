@@ -72,9 +72,9 @@ async fn an_interrupted_scan_finishes_after_a_restart() {
     let job = server.jobs().await[0]["id"].as_str().unwrap().to_owned();
     // Simulates a crash: the row still says "running" and no worker remembers it.
     let server = server.restart(|_| {}).await;
-    server.app.jobs.shutdown().await;
+    server.inner.jobs.shutdown().await;
     sqlx::query("UPDATE jobs SET state = 'running', finished_at = NULL")
-        .execute(&server.app.db.write)
+        .execute(&server.inner.db.write)
         .await
         .unwrap();
     let server = server.restart(|_| {}).await;
@@ -114,7 +114,7 @@ async fn a_backup_restores_into_a_working_server() {
     server.library("Books", "lib").await;
     let outside = tempfile::tempdir().unwrap();
     let copy = outside.path().join("backup.db");
-    server.app.db.backup(&copy).await.unwrap();
+    server.inner.db.backup(&copy).await.unwrap();
     db::check(&copy).await.unwrap();
 
     let database = server.data().join("shelfphonic.db");

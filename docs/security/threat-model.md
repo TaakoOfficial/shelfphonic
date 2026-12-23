@@ -21,7 +21,7 @@ shell access to the host is out of scope.
 |---|---|---|
 | Password guessing | Argon2id; attempts limited per client address and per account; same work done for unknown users | Done |
 | Password hashing used to exhaust CPU or RAM | Concurrent hashes capped; password length capped | Done |
-| Stolen refresh token | Single use, stored hashed; replaying an old one revokes the session | Done |
+| Stolen refresh token | Single use, stored hashed; replaying an old one revokes the session once its successor has been used | Done |
 | Stolen access token | 15 minutes, and the session is checked on every request, so revocation is immediate | Done |
 | Someone else completes first-run setup | Optional `SHELFPHONIC_SETUP_TOKEN`; setup is atomic and closes for good | Done, opt-in |
 | CSRF | Changes need a bearer header; cookies count only for `GET`/`HEAD`; `SameSite=Strict` | Done |
@@ -34,7 +34,9 @@ shell access to the host is out of scope.
 | Image bomb | Dimension and allocation limits before decode | Done |
 | Hostile audio container | FFprobe in its own process with timeout, output cap, demuxer allow-list, `file` protocol only | Done |
 | Spoofed `X-Forwarded-For` | Ignored unless the peer is in `SHELFPHONIC_TRUSTED_PROXIES` | Done |
-| Secrets in logs | Tokens, passwords and query strings are never logged | Done |
+| Leaked playback address | Random, opens one book's audio, dies with the sign-in, on close or after 24 idle hours; see [ADR 0007](../decisions/0007-app-api.md) | Done |
+| Access token in an address | Accepted only for files; 15 minutes | Done |
+| Secrets in logs | Tokens, passwords, playback addresses and query strings are never logged | Done |
 | Vulnerable dependency | `cargo deny` and `pnpm audit` in CI | Done |
 | SSRF through feeds, covers, remote sources | One guarded HTTP client, required before any outbound feature | Phase 3 |
 | Provider credentials at rest | Encrypted with a key kept outside the database | Phase 3 |
@@ -46,4 +48,7 @@ shell access to the host is out of scope.
   read-only media mount limit the damage. A stronger sandbox is in the backlog.
 - Without HTTPS, everything including passwords is readable on the network. The server
   does not terminate TLS; the installation guide requires a proxy for remote access.
+- With the API for apps switched on, a cover can be fetched without signing in by anyone who
+  knows the book's id.
+- A proxy may log playback addresses and `?token=`. Both expire, but keep such logs private.
 - Rate-limit counters live in memory and reset on restart.

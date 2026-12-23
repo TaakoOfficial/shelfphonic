@@ -119,7 +119,9 @@ pub fn router(app: Shared) -> Router {
         .route("/openapi.json", get(|| async move { Json(document) }))
         .fallback(|| async { AppError::not_found("unknown_endpoint", "There is no such endpoint.") })
         .method_not_allowed_fallback(|| async { StatusCode::METHOD_NOT_ALLOWED });
+    let apps = if app.config.app_api { crate::abs::routes() } else { Router::new() };
     Router::new()
+        .merge(apps)
         .nest("/api/v1", api)
         .route("/health/live", get(|| async { "ok" }))
         .route("/health/ready", get(system::ready))
@@ -128,7 +130,7 @@ pub fn router(app: Shared) -> Router {
             TraceLayer::new_for_http()
                 // The path only: a query string may hold what someone searched for.
                 .make_span_with(|request: &Request| {
-                    tracing::info_span!("request", method = %request.method(), path = request.uri().path())
+                    tracing::info_span!("request", method = %request.method(), path = crate::abs::loggable(request.uri().path()))
                 })
                 .on_response(|response: &Response, latency: Duration, _: &tracing::Span| {
                     tracing::debug!(status = response.status().as_u16(), ms = latency.as_millis(), "done");

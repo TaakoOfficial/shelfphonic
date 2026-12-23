@@ -1,11 +1,11 @@
 # External dependencies and unverified assumptions
 
-Checked 2026-12-22.
+Checked 2026-12-23.
 
 | Dependency | Finding | Effect |
 |---|---|---|
-| Audiobookshelf API reference | Public, but self-described as unmaintained; omits the JWT flow | Needs captured client traffic before Phase 2 is called compatible |
-| Audiobookshelf legacy tokens | Removal announced for no earlier than 2025-09-30; current state unverified | Open question 1 in the compatibility document |
+| Audiobookshelf API reference | Public, but self-described as unmaintained; omits the JWT flow | Checked against a recorded 3.0.1 server; each app still needs its own test |
+| Audiobookshelf legacy tokens | 3.0.1 works without them, as do the clients read so far | Not issued here |
 | ShelfPlayer, Plappa, Prologue and others | Behaviour unverified | Each needs a device or simulator test |
 | BookWarehouse | API documented; content sources not authorized | [ADR 0005](../decisions/0005-bookwarehouse.md) |
 | BookOrbit | AGPL-3.0, PostgreSQL through Drizzle; no export path verified | Migration would read its database, pinned to a schema version |

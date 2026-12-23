@@ -17,7 +17,7 @@ libraries --< storage_locations --< editions --< media_files
            |--< work_genres  >-- genres
            \--- works_fts (search)
 
-progress: one row for each user and edition
+progress, bookmarks, listening_sessions: for a user and an edition
 
 users --< sessions        users >--< libraries (user_libraries)
 jobs                      audit_log
@@ -46,5 +46,8 @@ It ignores diacritics and matches prefixes. Typo tolerance is a later phase.
 
 **Progress.** The newest report wins; see [ADR 0006](../decisions/0006-progress.md).
 
-Planned tables, not present: `bookmarks`, `playback_sessions`, listening history, `collections` (Phase 2); `provider_credentials`, `cache_entries`
+**Apps.** `listening_sessions` has a row for each time an app played a book: how long, from
+where to where, and on which device. `bookmarks` holds a title for a second of an edition.
+
+Planned tables, not present: `collections` (Phase 2); `provider_credentials`, `cache_entries`
 (Phase 3); `podcasts`, `episodes`, `annotations`, `requests` (Phase 4).

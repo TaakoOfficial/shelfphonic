@@ -41,8 +41,8 @@ impl Reply {
 }
 
 pub struct Server {
-    pub app: Arc<App>,
-    router: Router,
+    pub inner: Arc<App>,
+    pub router: Router,
     data: Arc<tempfile::TempDir>,
     media: Arc<tempfile::TempDir>,
     pub admin: String,
@@ -71,7 +71,7 @@ impl Server {
         let mut config = config(data.path());
         change(&mut config);
         let app = App::start(config).await.unwrap();
-        Self { router: app.router(), app, data, media, admin: String::new() }
+        Self { router: app.router(), inner: app, data, media, admin: String::new() }
     }
 
     /// A server with an administrator named "admin".
@@ -85,7 +85,7 @@ impl Server {
 
     /// Stops this server and starts another on the same data, as a restart would.
     pub async fn restart(self, change: impl FnOnce(&mut Config)) -> Self {
-        self.app.jobs.shutdown().await;
+        self.inner.jobs.shutdown().await;
         for _ in 0..200 {
             let running = self.jobs().await.iter().any(|j| j["state"] == "running");
             if !running {
@@ -114,7 +114,12 @@ impl Server {
     }
 
     pub async fn send(&self, method: Method, path: &str, token: &str, body: Option<Value>) -> Reply {
-        let mut request = Request::builder().method(method).uri(format!("/api/v1{path}"));
+        self.app(method, &format!("/api/v1{path}"), token, body).await
+    }
+
+    /// A request to any address, as apps make them.
+    pub async fn app(&self, method: Method, path: &str, token: &str, body: Option<Value>) -> Reply {
+        let mut request = Request::builder().method(method).uri(path);
         if !token.is_empty() {
             request = request.header("authorization", format!("Bearer {token}"));
         }

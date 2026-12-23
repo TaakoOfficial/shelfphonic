@@ -11,8 +11,8 @@ account to run.
 
 > [!IMPORTANT]
 > This is an early version (0.1.0). It organises a library and plays audiobooks in the browser.
-> **It cannot open ebooks yet**, only download them, and Audiobookshelf apps cannot connect to
-> it. See [what is missing](#what-is-missing).
+> **It cannot open ebooks yet**, only download them. Support for Audiobookshelf apps is
+> [experimental](docs/abs-compatibility/README.md): no phone app has been tested. See [what is missing](#what-is-missing).
 
 ## What works
 
@@ -54,7 +54,7 @@ Before letting other computers reach it, read
 
 - Reading ebooks in the browser
 - Converting audio that a browser can't play. The player says so and offers the file.
-- The Audiobookshelf-compatible API, and importing from Audiobookshelf
+- Tested support for Audiobookshelf apps, and importing from Audiobookshelf
 - Podcasts and comics
 - S3, WebDAV and other remote storage. Folders your system has mounted do work.
 - Looking up details online

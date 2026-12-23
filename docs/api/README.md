@@ -31,4 +31,5 @@ the changelog.
 
 ## Audiobookshelf-compatible API
 
-Phase 2. See [abs-compatibility](../abs-compatibility/README.md).
+Experimental, at the addresses Audiobookshelf uses, outside `/api/v1`. It is not in the OpenAPI
+document. See [abs-compatibility](../abs-compatibility/README.md).
