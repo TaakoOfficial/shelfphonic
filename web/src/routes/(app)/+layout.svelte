@@ -14,6 +14,9 @@
 		Settings,
 		Users
 	} from '@lucide/svelte';
+	import Player from '#lib/components/Player.svelte';
+	import { outbox } from '#lib/outbox.ts';
+	import { player } from '#lib/player.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 
 	let { data, children } = $props();
@@ -62,7 +65,9 @@
 
 	// The session can end while a page is open, for example from another device.
 	$effect(() => {
-		if (!session.user) {
+		if (session.user) void outbox.flush();
+		else {
+			player.close();
 			void goto(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
 		}
 	});
@@ -77,7 +82,7 @@
 	Skip to content
 </a>
 
-<div class={['frame', { folded }]}>
+<div class={['frame', { folded, listening: player.work }]}>
 	<aside class="sidebar">
 		<a
 			href="/"
@@ -166,11 +171,20 @@
 			</div>
 		</header>
 
-		<main id="content" tabindex="-1" class="px-1 pt-6 pb-28 outline-none md:px-2 md:pb-12">
+		<main
+			id="content"
+			tabindex="-1"
+			class={[
+				'px-1 pt-6 outline-none md:px-2',
+				player.work || player.error ? 'pb-56 md:pb-40' : 'pb-28 md:pb-12'
+			]}
+		>
 			{@render children()}
 		</main>
 	</div>
 </div>
+
+<Player />
 
 <nav aria-label="Main" class="tabs">
 	{#each links as { href, label, icon: Icon } (href)}
@@ -297,6 +311,9 @@
 			padding: 0.75rem;
 			scrollbar-width: thin;
 			scrollbar-color: var(--line) transparent;
+		}
+		.listening .sidebar {
+			height: calc(100dvh - 7.75rem);
 		}
 		.folded .sidebar {
 			display: none;

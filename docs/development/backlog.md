@@ -17,9 +17,9 @@ Ordered by priority within each phase.
 ## Phase 2: Audiobookshelf replacement
 
 1. Capture traffic from real clients; settle the open compatibility questions
-2. Playback sessions and an append-only progress log with revisions
-3. Conflict rules: newest *intent* wins, not furthest position; clock-skew correction
-4. Web player: persistent, chapters, speed, sleep timer, Media Session
+2. ~~Conflict rules: newest action wins, not furthest position~~ (done, [ADR 0006](../decisions/0006-progress.md))
+3. ~~Web player: persistent, chapters, speed, sleep timer, Media Session~~ (done)
+4. Playback sessions and listening history, for the ABS layer and for statistics
 5. ABS routes: handshake, auth, libraries, items, covers, play, sync, local sessions
 6. Socket.IO events
 7. Bookmarks, collections, playlists, listening history

@@ -10,12 +10,14 @@ It is one program with one data folder. There is no separate database, cache or 
 account to run.
 
 > [!IMPORTANT]
-> This is an early version (0.1.0). It organises a library and lets you download from it.
-> **It cannot play or read books in the browser yet**, and Audiobookshelf apps cannot
-> connect to it. See [what is missing](#what-is-missing).
+> This is an early version (0.1.0). It organises a library and plays audiobooks in the browser.
+> **It cannot open ebooks yet**, only download them, and Audiobookshelf apps cannot connect to
+> it. See [what is missing](#what-is-missing).
 
 ## What works
 
+- An audiobook player with chapters, speed, a sleep timer and media keys. It remembers your place
+  on every device, and saves what you heard without a connection once you are back online
 - Audiobooks as single files or folders of tracks, with chapters, covers, series and
   narrators taken from tags, EPUB details or [folder names](docs/user-guide.md#organising-your-files)
 - One entry per book, holding its audiobook and ebook editions together
@@ -50,14 +52,15 @@ Before letting other computers reach it, read
 
 ## What is missing
 
-- Playing and reading in the browser, and keeping your place
+- Reading ebooks in the browser
+- Converting audio that a browser can't play. The player says so and offers the file.
 - The Audiobookshelf-compatible API, and importing from Audiobookshelf
 - Podcasts and comics
 - S3, WebDAV and other remote storage. Folders your system has mounted do work.
 - Looking up details online
 - Watching folders for changes. Libraries are scanned on a schedule or when you ask.
 - PostgreSQL. SQLite is the only database.
-- An offline mode for the web app
+- Opening the web app or playing without a connection
 
 The [backlog](docs/development/backlog.md) says what comes next.
 

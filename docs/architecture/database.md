@@ -17,6 +17,8 @@ libraries --< storage_locations --< editions --< media_files
            |--< work_genres  >-- genres
            \--- works_fts (search)
 
+progress: one row for each user and edition
+
 users --< sessions        users >--< libraries (user_libraries)
 jobs                      audit_log
 ```
@@ -36,12 +38,13 @@ a person has edited. Scans and future metadata providers skip them.
 
 **Identity across moves.** Each file has a fingerprint: BLAKE3 over its size, first
 64 KiB and last 64 KiB. An edition's fingerprint combines its files'. A new edition
-matching a vanished one takes over the old record, keeping ids, edits and (from
-Phase 2) progress.
+matching a vanished one takes over the old record, keeping ids, edits and
+progress.
 
 **Search.** `works_fts` is an FTS5 table rewritten in the same transaction as the work.
 It ignores diacritics and matches prefixes. Typo tolerance is a later phase.
 
-Planned tables, not present: `progress_events`, `progress`, `bookmarks`,
-`playback_sessions`, `collections` (Phase 2); `provider_credentials`, `cache_entries`
+**Progress.** The newest report wins; see [ADR 0006](../decisions/0006-progress.md).
+
+Planned tables, not present: `bookmarks`, `playback_sessions`, listening history, `collections` (Phase 2); `provider_credentials`, `cache_entries`
 (Phase 3); `podcasts`, `episodes`, `annotations`, `requests` (Phase 4).

@@ -7,8 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 const root = mkdtempSync(join(tmpdir(), 'shelfphonic-e2e-'));
 const media = join(root, 'media');
 
-/** @param {string} file @param {Record<string, string>} tags @param {string} [art] */
-function audiobook(file, tags, art) {
+/** @param {string} file @param {Record<string, string>} tags @param {string} [art] @param {number} [seconds] */
+function audiobook(file, tags, art, seconds = 1) {
 	const path = join(media, file);
 	mkdirSync(dirname(path), { recursive: true });
 	const metadata = Object.entries(tags).flatMap(([k, v]) => ['-metadata', `${k}=${v}`]);
@@ -37,13 +37,18 @@ function audiobook(file, tags, art) {
 		'-f',
 		'lavfi',
 		'-i',
-		'sine=duration=1',
+		`sine=duration=${seconds}`,
 		...picture,
 		...metadata,
 		'-b:a',
 		'32k',
 		path
 	]);
+}
+// Long enough to play, and in a format every browser knows.
+for (const [track, title] of ['The Rabbit-Hole', 'The Pool of Tears'].entries()) {
+	const tags = { album: 'Alice', artist: 'Lewis Carroll', title, track: `${track + 1}` };
+	audiobook(`Lewis Carroll/Alice/${track + 1}.mp3`, tags, undefined, 40);
 }
 audiobook(
 	'Mary Shelley/Frankenstein.m4b',

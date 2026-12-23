@@ -1,13 +1,52 @@
 <script lang="ts">
-	import { Download, Pencil } from '@lucide/svelte';
-	import type { Edition } from '#lib/api/client.ts';
+	import { Download, Pause, Pencil, Play } from '@lucide/svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { api, ok, type Edition } from '#lib/api/client.ts';
 	import Cover from '#lib/components/Cover.svelte';
-	import { bytes, count, duration, names, timestamp } from '#lib/format.ts';
+	import { bytes, count, duration, fraction, names, timestamp } from '#lib/format.ts';
+	import Notice from '#lib/components/Notice.svelte';
+	import { player, tracksOf } from '#lib/player.svelte.ts';
+	import { Task } from '#lib/task.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 
 	let { data } = $props();
 	const work = $derived(data.work);
 	const square = $derived(!work.cover && work.kinds.includes('audiobook'));
+
+	const task = new Task();
+	const canListen = (edition: Edition) =>
+		edition.kind === 'audiobook' &&
+		edition.status === 'present' &&
+		tracksOf(edition.files).length > 0;
+	/** What the player knows is newer than what this page loaded. */
+	const progressOf = (edition: Edition) =>
+		player.edition?.id === edition.id
+			? {
+					position_ms: player.position,
+					finished: player.position >= player.duration,
+					duration_ms: edition.duration_ms
+				}
+			: edition.progress && { ...edition.progress, duration_ms: edition.duration_ms };
+
+	function listen(edition: Edition) {
+		if (player.edition?.id === edition.id) player.toggle();
+		else void player.open(work.id, edition.id);
+	}
+	function listenFrom(edition: Edition, position: number) {
+		if (player.edition?.id !== edition.id) return void player.open(work.id, edition.id, position);
+		player.seek(position);
+		if (!player.playing) player.play();
+	}
+	const mark = (edition: Edition, finished: boolean) =>
+		task.run(async () => {
+			if (player.edition?.id === edition.id) player.close();
+			const params = { path: { id: edition.id } };
+			if (finished) {
+				const body = { position_ms: edition.duration_ms ?? 0, finished };
+				await ok(api.PUT('/api/v1/editions/{id}/progress', { params, body }));
+			} else await ok(api.DELETE('/api/v1/editions/{id}/progress', { params }));
+			await invalidateAll();
+		});
 
 	function heading(edition: Edition): string {
 		if (edition.kind === 'audiobook') return 'Audiobook';
@@ -123,6 +162,43 @@
 						These files are no longer where they were. The book returns by itself if they do.
 					</p>
 				{/if}
+				{#if canListen(edition)}
+					{const progress = $derived(progressOf(edition))}
+					{const playing = $derived(player.playing && player.edition?.id === edition.id)}
+					{#if progress}
+						<div class="mt-4 max-w-md">
+							<div class="progress-line">
+								<span style:width="{fraction(progress) * 100}%"></span>
+							</div>
+							<p class="mt-1.5 text-sm text-soft">
+								{progress.finished
+									? 'Finished'
+									: `${duration((edition.duration_ms ?? 0) - progress.position_ms)} left`}
+							</p>
+						</div>
+					{/if}
+					<div class="mt-4 flex flex-wrap gap-3">
+						<button class="button button-main" onclick={() => listen(edition)}>
+							{#if playing}
+								<Pause size={16} fill="currentColor" aria-hidden="true" />Pause
+							{:else}
+								<Play size={16} fill="currentColor" aria-hidden="true" />
+								{!progress ? 'Listen' : progress.finished ? 'Listen again' : 'Continue'}
+							{/if}
+						</button>
+						{#if !progress?.finished}
+							<button class="button" onclick={() => mark(edition, true)} disabled={task.busy}>
+								Mark as finished
+							</button>
+						{/if}
+						{#if progress}
+							<button class="button" onclick={() => mark(edition, false)} disabled={task.busy}>
+								Mark as not started
+							</button>
+						{/if}
+					</div>
+					{#if task.error}<div class="mt-3"><Notice>{task.error}</Notice></div>{/if}
+				{/if}
 				<dl class="mt-4 flex flex-wrap gap-x-10 gap-y-3">
 					{#each facts(edition) as [name, value] (name)}
 						<div>
@@ -140,7 +216,16 @@
 						<ol class="mt-1 max-w-2xl">
 							{#each edition.chapters as chapter, i (i)}
 								<li class="flex justify-between gap-4 border-b border-line py-2">
-									<span>{chapter.title}</span>
+									{#if canListen(edition)}
+										<button
+											class="link text-left"
+											onclick={() => listenFrom(edition, chapter.start_ms)}
+										>
+											{chapter.title}
+										</button>
+									{:else}
+										<span>{chapter.title}</span>
+									{/if}
 									<span class="text-soft tabular-nums">
 										{timestamp(chapter.end_ms - chapter.start_ms)}
 									</span>

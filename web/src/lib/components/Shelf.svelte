@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { WorkSummary } from '#lib/api/client.ts';
-	import { names } from '#lib/format.ts';
+	import { fraction, names } from '#lib/format.ts';
 	import { BookOpen, Headphones } from '@lucide/svelte';
 	import Cover from './Cover.svelte';
 
@@ -45,6 +45,11 @@
 							{/if}
 						{/each}
 					</span>
+					{#if work.progress}
+						<span class="heard" aria-hidden="true">
+							<span style:width="{fraction(work.progress) * 100}%"></span>
+						</span>
+					{/if}
 					{#if work.series[0]?.sequence}
 						<span class="tag right-1.5" aria-hidden="true">#{work.series[0].sequence}</span>
 					{/if}
@@ -56,6 +61,13 @@
 					{/if}
 					{#if place(work)}
 						<span class="text-sm text-soft">{place(work)}</span>
+					{/if}
+					{#if work.progress}
+						<span class="text-sm text-soft">
+							{work.progress.finished
+								? 'Finished'
+								: `${Math.round(fraction(work.progress) * 100)}% heard`}
+						</span>
 					{/if}
 					{#if !work.available}
 						<span class="text-sm text-warn">Files missing</span>
@@ -118,6 +130,17 @@
 		color: #fff;
 		font-size: 0.75rem;
 		font-weight: 600;
+	}
+	.heard {
+		position: absolute;
+		inset: auto 0 0;
+		height: 0.25rem;
+		background: rgb(10 12 20 / 0.7);
+	}
+	.heard > span {
+		display: block;
+		height: 100%;
+		background: #ada1ff;
 	}
 	.caption {
 		display: flex;

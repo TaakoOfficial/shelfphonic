@@ -20,6 +20,11 @@ token works once. Browsers receive theirs in an HttpOnly cookie. Other clients p
 
 Something the caller may not see answers 404, not 403, so ids cannot be probed.
 
+**Listening progress.** `PUT /api/v1/editions/{id}/progress` with `position_ms`. When sending a
+position that was kept while offline, add `age_ms`: how long ago it was heard. The answer is what
+the server holds afterwards, which may be a newer position from another device. Play files through
+`/api/v1/files/{id}/stream`.
+
 **Versioning.** Within `v1`, fields and endpoints may be added, never removed or
 repurposed. Until 1.0.0 of the server, breaking changes are possible and are listed in
 the changelog.

@@ -10,7 +10,20 @@ export async function load({ parent }) {
 				params: { query: { ...filter, sort: 'added', order: 'desc', page_size: 18 } }
 			})
 		);
-	const [all, audiobooks, ebooks, ...each] = await Promise.all([
+	const [started, all, audiobooks, ebooks, ...each] = await Promise.all([
+		ok(
+			api.GET('/api/v1/works', {
+				params: {
+					query: {
+						progress: 'started',
+						available: true,
+						sort: 'listened',
+						order: 'desc',
+						page_size: 18
+					}
+				}
+			})
+		),
 		newest(),
 		newest({ kind: 'audiobook' }),
 		newest({ kind: 'ebook' }),
@@ -30,5 +43,5 @@ export async function load({ parent }) {
 						{ name: 'Ebooks', href: '/library?kind=ebook', page: ebooks }
 					]
 				: [];
-	return { all, audiobooks: audiobooks.total, ebooks: ebooks.total, rows };
+	return { started: started.items, all, audiobooks: audiobooks.total, ebooks: ebooks.total, rows };
 }

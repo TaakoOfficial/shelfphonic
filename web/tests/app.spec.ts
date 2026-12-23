@@ -60,7 +60,7 @@ test('sets up the server and scans a library', async ({ page }) => {
 	await page.getByRole('button', { name: 'Add and scan' }).click();
 
 	await expect(page).toHaveURL('/activity');
-	await expect(page.getByText('6 books added.')).toBeVisible({ timeout: 20_000 });
+	await expect(page.getByText('7 books added.')).toBeVisible({ timeout: 20_000 });
 	await accessible(page);
 });
 
@@ -69,7 +69,7 @@ test('browses, searches and filters', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
 	const recent = page.getByRole('list', { name: 'Recently added' });
 	await expect(recent.getByRole('link', { name: /Frankenstein/ })).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Classics 6' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Classics 7' })).toBeVisible();
 	await accessible(page);
 
 	await page.keyboard.press('Control+k');
@@ -90,7 +90,7 @@ test('browses, searches and filters', async ({ page }) => {
 	await page.getByLabel('Format').selectOption('ebook');
 	await expect(page.getByRole('status')).toHaveText('3 books');
 	await page.goBack();
-	await expect(page.getByRole('status')).toHaveText('6 books');
+	await expect(page.getByRole('status')).toHaveText('7 books');
 	await accessible(page);
 
 	await page.getByRole('link', { name: 'Series' }).click();
@@ -132,6 +132,111 @@ test('shows and corrects a book', async ({ page }) => {
 	await expect(page.getByText('Scans leave these alone: series, subtitle.')).toBeVisible();
 });
 
+test('plays a book and remembers the place', async ({ page }) => {
+	await signIn(page, 'admin');
+	const recent = page.getByRole('list', { name: 'Recently added' });
+	await recent.getByRole('link', { name: /Alice/ }).click();
+	await page.getByRole('button', { name: 'Listen', exact: true }).click();
+	const bar = page.getByRole('region', { name: 'Player' });
+	const position = bar.getByLabel('Position');
+	const seconds = async () => Number(await position.inputValue()) / 1000;
+	await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
+	await expect.poll(seconds).toBeGreaterThanOrEqual(1);
+	await expect(bar).toContainText('The Rabbit-Hole');
+	await accessible(page);
+
+	// Playback carries on across files and across pages.
+	await position.fill('38000');
+	await expect(bar).toContainText('The Pool of Tears', { timeout: 10_000 });
+	await expect.poll(seconds).toBeGreaterThanOrEqual(41);
+	await page.getByRole('link', { name: 'Series' }).click();
+	const before = await seconds();
+	await expect.poll(seconds).toBeGreaterThan(before);
+
+	await bar.getByRole('button', { name: 'Chapters', exact: true }).click();
+	await accessible(page);
+	await bar.getByRole('button', { name: /^The Rabbit-Hole/ }).click();
+	await expect.poll(seconds).toBeLessThan(5);
+
+	// The end of a chapter is somewhere to stop.
+	await bar.getByLabel('Sleep timer').selectOption('chapter');
+	await position.fill('38000');
+	await expect(bar.getByRole('button', { name: 'Play', exact: true })).toBeVisible({
+		timeout: 10_000
+	});
+	expect(await seconds()).toBeLessThanOrEqual(41);
+
+	// Without a connection nothing is lost; it is sent once the server is back.
+	const saves = '**/api/v1/editions/*/progress';
+	await page.route(saves, (route) => route.abort());
+	await position.fill('20000');
+	await page.unroute(saves);
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'Continue listening' })).toBeVisible();
+	await page.reload();
+	await expect(page.getByText('25% heard').first()).toBeVisible();
+	await accessible(page);
+	await page.getByRole('button', { name: 'Continue' }).click();
+	await expect.poll(seconds).toBeGreaterThanOrEqual(20);
+	expect(await seconds()).toBeLessThan(30);
+
+	await bar.getByRole('button', { name: 'Close player' }).click();
+	await expect(bar).toBeHidden();
+	await page.getByRole('link', { name: 'Open book' }).click();
+	await page.getByRole('button', { name: 'Mark as finished' }).click();
+	await expect(page.getByRole('button', { name: 'Listen again' })).toBeVisible();
+	await page.getByRole('button', { name: 'Mark as not started' }).click();
+	await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
+});
+
+test('follows what another device did while this one was paused', async ({ page }) => {
+	await page.clock.install();
+	await signIn(page, 'admin');
+	await page
+		.getByRole('list', { name: 'Recently added' })
+		.getByRole('link', { name: /Alice/ })
+		.click();
+	const saved = page.waitForResponse(
+		(r) => r.request().method() === 'PUT' && r.url().endsWith('/progress')
+	);
+	await page.getByRole('button', { name: 'Listen', exact: true }).click();
+	const bar = page.getByRole('region', { name: 'Player' });
+	await bar.getByRole('button', { name: 'Pause' }).click();
+	const request = (await saved).request();
+	await page.request.put(request.url(), {
+		headers: { authorization: (await request.allHeaders())['authorization'] ?? '' },
+		data: { position_ms: 60_000 }
+	});
+	await page.clock.fastForward('02:00');
+	await bar.getByRole('button', { name: 'Play', exact: true }).click();
+	const position = bar.getByLabel('Position');
+	await expect.poll(async () => Number(await position.inputValue())).toBeGreaterThanOrEqual(60_000);
+	await bar.getByRole('button', { name: 'Close player' }).click();
+	await page.getByRole('button', { name: 'Mark as not started' }).click();
+	await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
+});
+
+test('plays M4B, and says so when a file cannot be played', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page
+		.getByRole('list', { name: 'Recently added' })
+		.getByRole('link', { name: /Frankenstein/ })
+		.click();
+	await page.getByRole('button', { name: 'Listen', exact: true }).click();
+	const again = page.getByRole('button', { name: 'Listen again' });
+	await expect(again).toBeVisible(); // It lasts one second.
+	await page.getByRole('button', { name: 'Close player' }).click();
+
+	await page.route('**/stream', (route) =>
+		route.fulfill({ contentType: 'audio/mp4', body: 'not really audio' })
+	);
+	await again.click();
+	const bar = page.getByRole('region', { name: 'Player' });
+	await expect(bar.getByRole('alert')).toContainText("This browser can't play this M4B file.");
+	await expect(bar.getByRole('link', { name: 'Download it instead' })).toBeVisible();
+	await accessible(page);
+});
+
 test('gives people only what they are allowed', async ({ page }) => {
 	await signIn(page, 'admin');
 	await page.goto('/settings/people');
@@ -165,6 +270,16 @@ test('works on a phone and by keyboard', async ({ page }) => {
 		expect(overflow, `${path} scrolls sideways`).toBeLessThanOrEqual(0);
 		await accessible(page);
 	}
+	await page.goto('/');
+	await page
+		.getByRole('list', { name: 'Recently added' })
+		.getByRole('link', { name: /Alice/ })
+		.click();
+	await page.getByRole('button', { name: 'Listen', exact: true }).click();
+	await page.getByRole('button', { name: 'More controls' }).click();
+	await expect(page.getByLabel('Speed')).toBeVisible();
+	await accessible(page);
+
 	await page.goto('/');
 	await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Sidebar' })).toBeHidden();

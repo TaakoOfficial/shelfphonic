@@ -314,6 +314,137 @@
         }
       }
     },
+    "/api/v1/editions/{id}/progress": {
+      "get": {
+        "tags": [
+          "progress"
+        ],
+        "summary": "Your position in a recording, or null if you have not started it",
+        "operationId": "progress_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Progress"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "progress"
+        ],
+        "summary": "Save your position. The answer is a newer position if the server already has one.",
+        "operationId": "progress_report",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgressReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Progress"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "progress"
+        ],
+        "summary": "Forget your position",
+        "operationId": "progress_forget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/editions/{id}/split": {
       "post": {
         "tags": [
@@ -409,6 +540,65 @@
             }
           },
           "416": {},
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}/stream": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Play an audio file. Needs no download permission. Supports byte ranges.",
+        "operationId": "files_stream",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "206": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -1395,6 +1585,26 @@
             }
           },
           {
+            "name": "progress",
+            "in": "query",
+            "description": "Books you are in the middle of, or have finished.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "started",
+                    "finished"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -1408,7 +1618,8 @@
                     "added",
                     "year",
                     "sequence",
-                    "relevance"
+                    "relevance",
+                    "listened"
                   ]
                 },
                 {
@@ -1864,6 +2075,17 @@
             "items": {
               "$ref": "#/components/schemas/NamedRef"
             }
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Progress",
+                "description": "Your place in it, if you have started."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "published_year": {
             "type": [
@@ -2387,6 +2609,55 @@
             "format": "int64"
           }
         }
+      },
+      "Progress": {
+        "type": "object",
+        "required": [
+          "position_ms",
+          "finished",
+          "updated_at"
+        ],
+        "properties": {
+          "finished": {
+            "type": "boolean"
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the person was at this position."
+          }
+        }
+      },
+      "ProgressReport": {
+        "type": "object",
+        "required": [
+          "position_ms"
+        ],
+        "properties": {
+          "age_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long ago the person was at this position. Reports kept while offline set this,\nso that they cannot replace anything newer. An age needs no agreement on the time.",
+            "minimum": 0
+          },
+          "finished": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Leave out to let the server decide: the last moments of a book count as finished."
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Position in the whole recording, across its files."
+          }
+        },
+        "additionalProperties": false
       },
       "Purged": {
         "type": "object",
@@ -2960,6 +3231,31 @@
         },
         "additionalProperties": false
       },
+      "WorkProgress": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Progress"
+          },
+          {
+            "type": "object",
+            "required": [
+              "edition_id"
+            ],
+            "properties": {
+              "duration_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "edition_id": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
       "WorkSummary": {
         "type": "object",
         "required": [
@@ -3008,6 +3304,17 @@
           },
           "library_id": {
             "type": "string"
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkProgress",
+                "description": "Your place in the edition you listened to last."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "published_year": {
             "type": [

@@ -1,0 +1,389 @@
+import {
+	api,
+	messageOf,
+	ok,
+	type Chapter,
+	type Edition,
+	type Progress,
+	type WorkDetail
+} from '#lib/api/client.ts';
+import { names } from '#lib/format.ts';
+import { outbox } from '#lib/outbox.ts';
+import { session } from '#lib/session.svelte.ts';
+
+const SAVE_EVERY = 10_000;
+/** After a pause this long, another device may have moved on. */
+const RECHECK_AFTER = 60_000;
+export const BACK = 15_000;
+export const FORWARD = 30_000;
+
+interface Track {
+	id: string;
+	name: string;
+	format: string;
+	start: number;
+	duration: number;
+}
+
+/** The files that can be played, and where each begins in the whole recording. */
+export function tracksOf(files: Edition['files']): Track[] {
+	let start = 0;
+	return files.flatMap(({ id, name, format, duration_ms: duration }) => {
+		if (!duration) return [];
+		start += duration;
+		return [{ id, name, format, start: start - duration, duration }];
+	});
+}
+
+/** The index of the last entry that begins at or before the position. */
+export function indexAt(starts: number[], position: number): number {
+	return Math.max(
+		0,
+		starts.findLastIndex((start) => start <= position)
+	);
+}
+
+function setting(name: string, fallback: number): number {
+	return Number(localStorage.getItem(name)) || fallback;
+}
+
+/** The one thing playing in this tab. All times are milliseconds in the whole recording. */
+class Player {
+	work = $state.raw<WorkDetail | null>(null);
+	edition = $state.raw<Edition | null>(null);
+	position = $state(0);
+	playing = $state(false);
+	loading = $state(false);
+	error = $state('');
+	/** The file to offer instead, when the browser cannot play it. */
+	unplayable = $state.raw<Track | null>(null);
+	rate = $state(setting('rate', 1));
+	volume = $state(setting('volume', 1));
+	/** A time to stop at, or the end of the chapter. */
+	sleep = $state<number | 'chapter' | null>(null);
+
+	#audio = new Audio();
+	#tracks: Track[] = [];
+	#track = -1;
+	/** Where to go once the browser knows the file, in seconds. */
+	#pending: number | null = null;
+	#savedAt = 0;
+	#pausedAt = 0;
+	#known = 0;
+	#retried = false;
+	#opening = 0;
+
+	duration = $derived(this.edition?.duration_ms ?? 0);
+	chapters = $derived<Chapter[]>(this.edition?.chapters ?? []);
+	chapterIndex = $derived(
+		indexAt(
+			this.chapters.map((c) => c.start_ms),
+			this.position
+		)
+	);
+	chapter = $derived(this.chapters[this.chapterIndex]);
+
+	constructor() {
+		const audio = this.#audio;
+		audio.preload = 'auto';
+		audio.volume = this.volume;
+		audio.defaultPlaybackRate = this.rate;
+		audio.addEventListener('loadedmetadata', () => {
+			if (this.#pending !== null) audio.currentTime = this.#pending;
+			this.#pending = null;
+		});
+		audio.addEventListener('timeupdate', () => this.#tick());
+		audio.addEventListener('waiting', () => (this.loading = true));
+		audio.addEventListener('playing', () => {
+			this.loading = false;
+			this.#retried = false;
+		});
+		audio.addEventListener('ended', () => this.#next());
+		// Also when a headset or another app pauses it.
+		audio.addEventListener('pause', () => {
+			if (!audio.ended && this.playing) this.pause();
+		});
+		audio.addEventListener('error', () => void this.#recover());
+
+		outbox.onSaved = (id, progress) => {
+			if (id === this.edition?.id) this.#known = progress.updated_at;
+		};
+		addEventListener('online', () => void outbox.flush());
+		addEventListener('pagehide', () => this.playing && this.#save());
+		document.addEventListener('visibilitychange', () => {
+			if (document.visibilityState === 'hidden' && this.playing) this.#save();
+		});
+		this.#mediaKeys();
+	}
+
+	/** Starts a book where the person left it, or at a given position. */
+	async open(workId: string, editionId?: string, at?: number) {
+		if (this.edition && this.playing) this.pause();
+		const turn = ++this.#opening;
+		this.error = '';
+		this.unplayable = null;
+		this.loading = true;
+		try {
+			await outbox.flush();
+			const work = await ok(api.GET('/api/v1/works/{id}', { params: { path: { id: workId } } }));
+			if (turn !== this.#opening) return;
+			const wanted = editionId ?? work.progress?.edition_id;
+			const playable = work.editions.filter(
+				(e) => e.kind === 'audiobook' && e.status === 'present' && tracksOf(e.files).length > 0
+			);
+			const edition = playable.find((e) => e.id === wanted) ?? playable[0];
+			if (!edition) throw new Error('This book has no audio that can be played.');
+			this.work = work;
+			this.edition = edition;
+			this.#tracks = tracksOf(edition.files);
+			this.#track = -1;
+			this.sleep = null;
+			const progress = edition.progress;
+			this.#known = progress?.updated_at ?? 0;
+			this.#pausedAt = 0;
+			this.#describe();
+			this.#go(at ?? (progress && !progress.finished ? progress.position_ms : 0));
+			this.play();
+		} catch (error) {
+			if (turn !== this.#opening) return;
+			this.loading = false;
+			this.error = messageOf(error);
+		}
+	}
+
+	play() {
+		if (!this.edition) return;
+		this.error = '';
+		this.unplayable = null;
+		const ended = this.position >= this.duration;
+		if (ended || this.#track < 0) this.#go(ended ? 0 : this.position);
+		if (this.#pausedAt && Date.now() - this.#pausedAt > RECHECK_AFTER) void this.#catchUp();
+		this.playing = true;
+		this.#start();
+	}
+
+	pause() {
+		this.playing = false;
+		this.loading = false;
+		this.#pausedAt = Date.now();
+		if (typeof this.sleep === 'number') this.sleep = null;
+		this.#audio.pause();
+		this.#save();
+	}
+
+	toggle() {
+		if (this.playing) this.pause();
+		else this.play();
+	}
+
+	seek(position: number) {
+		this.#go(position);
+		if (this.playing) this.#start();
+		this.#save();
+	}
+
+	skip(by: number) {
+		this.seek(this.position + by);
+	}
+
+	nextChapter() {
+		const next = this.chapters[this.chapterIndex + 1];
+		if (next) this.seek(next.start_ms);
+	}
+
+	/** Back to the start of this chapter, or to the previous one if it has just begun. */
+	previousChapter() {
+		const begun = this.position - (this.chapter?.start_ms ?? 0) < 3000;
+		const target = begun ? this.chapters[this.chapterIndex - 1] : this.chapter;
+		this.seek(target?.start_ms ?? 0);
+	}
+
+	setRate(rate: number) {
+		this.rate = rate;
+		this.#audio.defaultPlaybackRate = this.#audio.playbackRate = rate;
+		localStorage.setItem('rate', String(rate));
+		this.#tellPosition();
+	}
+
+	setVolume(volume: number) {
+		this.volume = this.#audio.volume = volume;
+		localStorage.setItem('volume', String(volume));
+	}
+
+	/** Puts the player away. */
+	close() {
+		if (this.playing) this.pause();
+		this.#opening++;
+		this.#audio.removeAttribute('src');
+		this.#audio.load();
+		this.work = this.edition = this.unplayable = null;
+		this.#track = -1;
+		this.error = '';
+		if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+	}
+
+	#go(position: number) {
+		const target = Math.min(Math.max(position, 0), this.duration);
+		const index = indexAt(
+			this.#tracks.map((t) => t.start),
+			target
+		);
+		const track = this.#tracks[index];
+		if (!track) return;
+		const offset = Math.min(target - track.start, track.duration) / 1000;
+		if (index !== this.#track) {
+			this.#track = index;
+			this.#load(track, offset);
+		} else if (this.#audio.readyState === 0) this.#pending = offset;
+		else this.#audio.currentTime = offset;
+		this.position = target;
+		this.#tellPosition();
+	}
+
+	#load(track: Track, offset: number) {
+		this.#pending = offset;
+		this.#audio.src = `/api/v1/files/${track.id}/stream`;
+	}
+
+	#start() {
+		this.#audio.play().catch((error: unknown) => {
+			// Some browsers want a second press, because opening the book took a moment.
+			if (error instanceof DOMException && error.name === 'NotAllowedError') {
+				this.playing = false;
+				this.loading = false;
+			}
+		});
+	}
+
+	#tick() {
+		const track = this.#tracks[this.#track];
+		if (!track || this.#pending !== null || !this.playing) return;
+		const chapter = this.chapterIndex;
+		this.position = track.start + Math.min(this.#audio.currentTime * 1000, track.duration);
+		const slept =
+			this.sleep === 'chapter'
+				? this.chapterIndex === chapter + 1
+				: this.sleep !== null && Date.now() >= this.sleep;
+		if (slept) {
+			this.sleep = null;
+			this.pause();
+		} else if (Date.now() - this.#savedAt > SAVE_EVERY) {
+			this.#save();
+			this.#tellPosition();
+		}
+	}
+
+	#next() {
+		const next = this.#tracks[this.#track + 1];
+		if (next) {
+			const stop = this.sleep === 'chapter' && this.chapters.some((c) => c.start_ms === next.start);
+			this.#go(next.start);
+			if (stop) {
+				this.sleep = null;
+				this.pause();
+			} else this.#start();
+			return;
+		}
+		this.playing = false;
+		this.position = this.duration;
+		this.#save(true);
+	}
+
+	#save(finished?: boolean) {
+		if (!this.edition) return;
+		this.#savedAt = Date.now();
+		void outbox.report(this.edition.id, this.position, finished);
+	}
+
+	/** Moves on if this person listened further, or went back, somewhere else. */
+	async #catchUp() {
+		const id = this.edition?.id;
+		if (!id || outbox.has(id)) return;
+		let latest: Progress | null;
+		try {
+			latest = await ok(api.GET('/api/v1/editions/{id}/progress', { params: { path: { id } } }));
+		} catch {
+			return; // Offline: carry on from here.
+		}
+		if (id === this.edition?.id && latest && latest.updated_at > this.#known) {
+			this.#known = latest.updated_at;
+			this.#go(latest.position_ms);
+			if (this.playing) this.#start();
+		}
+	}
+
+	/** Playback uses a cookie that may have expired. Renew it once, then say what is wrong. */
+	async #recover() {
+		const track = this.#tracks[this.#track];
+		if (!track || !this.edition) return;
+		const position = this.position;
+		if (!this.#retried) {
+			this.#retried = true;
+			await session.refresh();
+			if (track !== this.#tracks[this.#track]) return;
+			this.#load(track, (position - track.start) / 1000);
+			if (this.playing) this.#start();
+			return;
+		}
+		this.#retried = false;
+		this.playing = false;
+		this.loading = false;
+		try {
+			await ok(
+				api.GET('/api/v1/files/{id}/stream', {
+					params: { path: { id: track.id } },
+					headers: { range: 'bytes=0-0' },
+					parseAs: 'blob'
+				})
+			);
+			this.unplayable = track;
+			this.error = `This browser can't play this ${track.format.toUpperCase()} file.`;
+		} catch (error) {
+			this.error = messageOf(error);
+		}
+		this.#track = -1; // Pressing play loads the file again.
+	}
+
+	#mediaKeys() {
+		if (!('mediaSession' in navigator)) return;
+		const actions: [MediaSessionAction, MediaSessionActionHandler][] = [
+			['play', () => this.play()],
+			['pause', () => this.pause()],
+			['stop', () => this.close()],
+			['seekbackward', (d) => this.skip(-(d.seekOffset ?? BACK / 1000) * 1000)],
+			['seekforward', (d) => this.skip((d.seekOffset ?? FORWARD / 1000) * 1000)],
+			['seekto', (d) => this.seek((d.seekTime ?? 0) * 1000)],
+			['previoustrack', () => this.previousChapter()],
+			['nexttrack', () => this.nextChapter()]
+		];
+		for (const [action, handler] of actions) {
+			try {
+				navigator.mediaSession.setActionHandler(action, handler);
+			} catch {
+				/* this browser does not know the action */
+			}
+		}
+	}
+
+	#describe() {
+		if (!('mediaSession' in navigator) || !this.work) return;
+		const { id, title, authors, cover } = this.work;
+		const src = `/api/v1/works/${id}/cover?size=large&v=${cover?.version}`;
+		navigator.mediaSession.metadata = new MediaMetadata({
+			title,
+			artist: names(authors),
+			artwork: cover ? [{ src, type: 'image/jpeg' }] : []
+		});
+	}
+
+	#tellPosition() {
+		if (!('mediaSession' in navigator) || !this.duration) return;
+		navigator.mediaSession.setPositionState?.({
+			duration: this.duration / 1000,
+			position: Math.min(this.position, this.duration) / 1000,
+			playbackRate: this.rate
+		});
+	}
+}
+
+export const player = new Player();

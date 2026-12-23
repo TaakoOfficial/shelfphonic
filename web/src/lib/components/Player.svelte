@@ -1,0 +1,372 @@
+<script lang="ts">
+	import {
+		ChevronDown,
+		ChevronUp,
+		List,
+		LoaderCircle,
+		Moon,
+		Pause,
+		Play,
+		RotateCcw,
+		RotateCw,
+		SkipBack,
+		SkipForward,
+		Volume2,
+		X
+	} from '@lucide/svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { names, timestamp } from '#lib/format.ts';
+	import { outbox } from '#lib/outbox.ts';
+	import { BACK, FORWARD, player } from '#lib/player.svelte.ts';
+	import { session } from '#lib/session.svelte.ts';
+	import Cover from './Cover.svelte';
+
+	const RATES = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+	const work = $derived(player.work);
+
+	/** Where the slider is held, until it is let go. */
+	let held = $state<number | null>(null);
+	const shown = $derived(held ?? player.position);
+	let more = $state(false);
+	let list = $state<HTMLElement>();
+
+	const sleepValue = $derived(
+		player.sleep === 'chapter' ? 'chapter' : player.sleep === null ? '' : 'timed'
+	);
+	const sleepMinutes = $derived(
+		// Reads the position, so that it counts down while playing.
+		typeof player.sleep === 'number' && player.position >= 0
+			? Math.max(1, Math.ceil((player.sleep - Date.now()) / 60_000))
+			: 0
+	);
+	/** The page behind may still show the old position. */
+	async function close() {
+		player.close();
+		await outbox.flush();
+		await invalidateAll();
+	}
+	function setSleep(value: string) {
+		if (value === 'timed') return;
+		player.sleep =
+			value === 'chapter' ? 'chapter' : value ? Date.now() + Number(value) * 60_000 : null;
+	}
+</script>
+
+{#if work || player.error}
+	<section class="panel player" aria-label="Player">
+		{#if player.error}
+			<p class="flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 text-danger" role="alert">
+				{player.error}
+				{#if player.unplayable && session.user?.can_download}
+					<a
+						class="link"
+						href="/api/v1/files/{player.unplayable.id}/content"
+						download={player.unplayable.name}
+					>
+						Download it instead
+					</a>
+				{/if}
+				{#if !work}
+					<button class="button ml-auto" onclick={close}>Close</button>
+				{/if}
+			</p>
+		{/if}
+		{#if work}
+			<div class="flex items-center gap-3 text-sm text-soft tabular-nums">
+				<span>{timestamp(shown)}</span>
+				<input
+					type="range"
+					class="slider"
+					min="0"
+					max={player.duration}
+					step="1000"
+					value={shown}
+					aria-label="Position"
+					aria-valuetext="{timestamp(shown)} of {timestamp(player.duration)}"
+					oninput={(e) => (held = e.currentTarget.valueAsNumber)}
+					onchange={(e) => {
+						player.seek(e.currentTarget.valueAsNumber);
+						held = null;
+					}}
+				/>
+				<span aria-label="Time left">-{timestamp(player.duration - shown)}</span>
+			</div>
+
+			<div class="row">
+				<a href="/book/{work.id}" class="flex min-w-0 items-center gap-3">
+					<span class="size-12 shrink-0 overflow-hidden rounded-md text-[0.4rem]">
+						<Cover id={work.id} title={work.title} cover={work.cover} />
+					</span>
+					<span class="min-w-0">
+						<span class="block truncate font-medium">{work.title}</span>
+						<span class="block truncate text-sm text-soft">
+							{player.chapters.length > 1 ? player.chapter?.title : names(work.authors)}
+						</span>
+					</span>
+				</a>
+
+				<div class="flex items-center justify-center">
+					{#if player.chapters.length > 1}
+						<button
+							class="icon wide"
+							onclick={() => player.previousChapter()}
+							aria-label="Previous chapter"
+							title="Previous chapter"
+						>
+							<SkipBack size={20} />
+						</button>
+					{/if}
+					<button
+						class="icon"
+						onclick={() => player.skip(-BACK)}
+						aria-label="Back {BACK / 1000} seconds"
+						title="Back {BACK / 1000} seconds"
+					>
+						<RotateCcw size={20} />
+					</button>
+					<button
+						class="play"
+						onclick={() => player.toggle()}
+						aria-label={player.playing ? 'Pause' : 'Play'}
+					>
+						{#if player.playing && player.loading}
+							<LoaderCircle size={22} class="animate-spin" />
+						{:else if player.playing}
+							<Pause size={22} fill="currentColor" />
+						{:else}
+							<Play size={22} fill="currentColor" />
+						{/if}
+					</button>
+					<button
+						class="icon"
+						onclick={() => player.skip(FORWARD)}
+						aria-label="Forward {FORWARD / 1000} seconds"
+						title="Forward {FORWARD / 1000} seconds"
+					>
+						<RotateCw size={20} />
+					</button>
+					{#if player.chapters.length > 1}
+						<button
+							class="icon wide"
+							onclick={() => player.nextChapter()}
+							aria-label="Next chapter"
+							title="Next chapter"
+						>
+							<SkipForward size={20} />
+						</button>
+					{/if}
+					<button
+						class="icon narrow"
+						onclick={() => (more = !more)}
+						aria-expanded={more}
+						aria-label="More controls"
+					>
+						{#if more}<ChevronDown size={20} />{:else}<ChevronUp size={20} />{/if}
+					</button>
+				</div>
+
+				<div class={['extras', { more }]}>
+					<select
+						class="choice"
+						aria-label="Speed"
+						title="Speed"
+						value={player.rate}
+						onchange={(e) => player.setRate(Number(e.currentTarget.value))}
+					>
+						{#each RATES as rate (rate)}<option value={rate}>{rate}×</option>{/each}
+					</select>
+					<span class="relative flex items-center">
+						<Moon size={16} class="pointer-events-none absolute left-2.5" aria-hidden="true" />
+						<select
+							class="choice pl-8"
+							aria-label="Sleep timer"
+							title="Sleep timer"
+							value={sleepValue}
+							onchange={(e) => setSleep(e.currentTarget.value)}
+						>
+							<option value="">Off</option>
+							{#if sleepMinutes}<option value="timed">{sleepMinutes} min</option>{/if}
+							{#if player.chapters.length > 1}<option value="chapter">Chapter</option>{/if}
+							{#each [10, 15, 30, 45, 60, 90] as minutes (minutes)}
+								{#if minutes !== sleepMinutes}<option value={minutes}>{minutes} min</option>{/if}
+							{/each}
+						</select>
+					</span>
+					{#if player.chapters.length > 1}
+						<button class="icon" popovertarget="chapters" aria-label="Chapters" title="Chapters">
+							<List size={20} />
+						</button>
+					{/if}
+					<label class="volume">
+						<Volume2 size={18} class="shrink-0 text-soft" aria-hidden="true" />
+						<input
+							type="range"
+							class="slider"
+							min="0"
+							max="1"
+							step="0.05"
+							value={player.volume}
+							aria-label="Volume"
+							oninput={(e) => player.setVolume(e.currentTarget.valueAsNumber)}
+						/>
+					</label>
+					<button class="icon" onclick={close} aria-label="Close player" title="Close player">
+						<X size={20} />
+					</button>
+				</div>
+			</div>
+
+			<div
+				id="chapters"
+				popover
+				class="panel chapters"
+				bind:this={list}
+				ontoggle={() => list?.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' })}
+			>
+				<h2 class="px-3 pt-1 pb-2 font-semibold">Chapters</h2>
+				<ol>
+					{#each player.chapters as chapter, i (i)}
+						<li>
+							<button
+								class="chapter"
+								aria-current={i === player.chapterIndex ? 'true' : undefined}
+								onclick={() => {
+									player.seek(chapter.start_ms);
+									list?.hidePopover();
+								}}
+							>
+								<span>{chapter.title}</span>
+								<span class="tabular-nums">{timestamp(chapter.start_ms)}</span>
+							</button>
+						</li>
+					{/each}
+				</ol>
+			</div>
+		{/if}
+	</section>
+{/if}
+
+<style>
+	.player {
+		position: fixed;
+		z-index: 11;
+		/* Above the tabs on a phone. */
+		inset: auto 0.5rem calc(4.25rem + env(safe-area-inset-bottom));
+		padding: 0.5rem 0.75rem;
+		box-shadow: 0 8px 30px rgb(0 0 0 / 0.4);
+	}
+	.row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 0 0.5rem;
+	}
+	.slider {
+		min-width: 0;
+		flex: 1;
+		height: 1.75rem;
+		accent-color: var(--accent);
+	}
+	.icon,
+	.play {
+		display: grid;
+		width: 2.75rem;
+		height: 2.75rem;
+		flex: none;
+		place-items: center;
+		border-radius: 999px;
+	}
+	.icon {
+		color: var(--soft);
+	}
+	.icon:hover {
+		background: var(--raised);
+		color: var(--ink);
+	}
+	.play {
+		margin: 0 0.25rem;
+		background: var(--accent);
+		color: var(--on-accent);
+	}
+	.wide,
+	.volume {
+		display: none;
+	}
+	.extras {
+		display: none;
+		grid-column: 1 / -1;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.25rem;
+		padding-top: 0.25rem;
+	}
+	.extras.more {
+		display: flex;
+	}
+	.choice {
+		min-height: 2.5rem;
+		border: 1px solid var(--line);
+		border-radius: 0.5rem;
+		background: var(--raised);
+		padding-inline: 0.5rem;
+		font-size: 0.875rem;
+	}
+	.choice.pl-8 {
+		padding-left: 2rem;
+	}
+	.chapters {
+		position: fixed;
+		inset: auto 0.5rem 0.5rem auto;
+		width: min(26rem, calc(100vw - 1rem));
+		max-height: min(32rem, 70dvh);
+		margin: 0;
+		overflow-y: auto;
+		padding: 0.5rem;
+		color: var(--ink);
+		box-shadow: 0 8px 30px rgb(0 0 0 / 0.4);
+	}
+	.chapter {
+		display: flex;
+		width: 100%;
+		justify-content: space-between;
+		gap: 1rem;
+		border-radius: 0.5rem;
+		padding: 0.625rem 0.75rem;
+		text-align: left;
+	}
+	.chapter:hover {
+		background: var(--raised);
+	}
+	.chapter[aria-current] {
+		color: var(--accent);
+		font-weight: 600;
+	}
+	@media (min-width: 48rem) {
+		.player {
+			bottom: 0.5rem;
+		}
+	}
+	@media (min-width: 64rem) {
+		.row {
+			grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		}
+		.wide {
+			display: grid;
+		}
+		.narrow {
+			display: none;
+		}
+		.extras {
+			display: flex;
+			grid-column: auto;
+			justify-content: flex-end;
+			padding: 0;
+		}
+		.volume {
+			display: flex;
+			width: 8rem;
+			align-items: center;
+			gap: 0.375rem;
+		}
+	}
+</style>

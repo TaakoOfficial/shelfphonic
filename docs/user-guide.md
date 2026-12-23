@@ -35,6 +35,21 @@ on the same page. Editions that were grouped by mistake can be separated there.
 
 You need the *Edit book details* permission.
 
+## Listening
+
+Choose **Listen** on a book, or a chapter in its list. The player stays open while you look around.
+Under the arrow on a phone, and always visible on a large screen, are the speed, a sleep timer and
+the chapters. Headset and keyboard media keys work too.
+
+Shelfphonic saves your place every ten seconds and whenever you pause or jump. The latest thing you
+did counts, on whichever device, so going back is never undone. If the connection drops, your
+place is kept in the browser and sent when it returns. The last half minute counts as finished.
+
+If your browser can't play a format, the player says so and offers the file.
+
+Listening doesn't need the *Download files* permission. That setting removes the download buttons,
+but it can't stop a determined listener from saving what their browser plays.
+
 ## Libraries
 
 Under **Settings, Libraries**, a library is a name and one or more folders. *Look for changes*

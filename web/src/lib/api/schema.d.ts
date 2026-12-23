@@ -157,6 +157,25 @@ export interface paths {
         patch: operations["books_update_edition"];
         trace?: never;
     };
+    "/api/v1/editions/{id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your position in a recording, or null if you have not started it */
+        get: operations["progress_get"];
+        /** Save your position. The answer is a newer position if the server already has one. */
+        put: operations["progress_report"];
+        post?: never;
+        /** Forget your position */
+        delete: operations["progress_forget"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/editions/{id}/split": {
         parameters: {
             query?: never;
@@ -183,6 +202,23 @@ export interface paths {
         };
         /** Download a media file. Supports byte ranges. */
         get: operations["files_content"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Play an audio file. Needs no download permission. Supports byte ranges. */
+        get: operations["files_stream"];
         put?: never;
         post?: never;
         delete?: never;
@@ -615,6 +651,7 @@ export interface components {
             language?: string | null;
             locked_fields: string[];
             narrators: components["schemas"]["NamedRef"][];
+            progress?: components["schemas"]["Progress"] | null;
             /** Format: int64 */
             published_year?: number | null;
             publisher?: string | null;
@@ -768,6 +805,31 @@ export interface components {
             name: string;
             /** Format: int64 */
             work_count: number;
+        };
+        Progress: {
+            finished: boolean;
+            /** Format: int64 */
+            position_ms: number;
+            /**
+             * Format: int64
+             * @description When the person was at this position.
+             */
+            updated_at: number;
+        };
+        ProgressReport: {
+            /**
+             * Format: int64
+             * @description How long ago the person was at this position. Reports kept while offline set this,
+             *     so that they cannot replace anything newer. An age needs no agreement on the time.
+             */
+            age_ms?: number;
+            /** @description Leave out to let the server decide: the last moments of a book count as finished. */
+            finished?: boolean | null;
+            /**
+             * Format: int64
+             * @description Position in the whole recording, across its files.
+             */
+            position_ms: number;
         };
         Purged: {
             /** Format: int64 */
@@ -967,6 +1029,11 @@ export interface components {
              */
             unlock?: string[];
         };
+        WorkProgress: components["schemas"]["Progress"] & {
+            /** Format: int64 */
+            duration_ms?: number | null;
+            edition_id: string;
+        };
         WorkSummary: {
             /** Format: int64 */
             added_at: number;
@@ -977,6 +1044,7 @@ export interface components {
             id: string;
             kinds: components["schemas"]["EditionKind"][];
             library_id: string;
+            progress?: components["schemas"]["WorkProgress"] | null;
             /** Format: int64 */
             published_year?: number | null;
             series: components["schemas"]["SeriesRef"][];
@@ -1237,6 +1305,103 @@ export interface operations {
             };
         };
     };
+    progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"] | null;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    progress_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProgressReport"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    progress_forget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     books_split_edition: {
         parameters: {
             query?: never;
@@ -1322,6 +1487,65 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    files_stream: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             503: {
                 headers: {
@@ -2020,7 +2244,9 @@ export interface operations {
                 kind?: ("audiobook" | "ebook") | null;
                 /** @description `true` for works in storage, `false` for works whose files are gone. */
                 available?: boolean | null;
-                sort?: ("title" | "author" | "added" | "year" | "sequence" | "relevance") | null;
+                /** @description Books you are in the middle of, or have finished. */
+                progress?: ("started" | "finished") | null;
+                sort?: ("title" | "author" | "added" | "year" | "sequence" | "relevance" | "listened") | null;
                 order?: ("asc" | "desc") | null;
                 /** @description From 1. */
                 page?: number | null;

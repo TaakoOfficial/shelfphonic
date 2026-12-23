@@ -21,6 +21,7 @@ Server modules:
 | `auth` | Passwords, sessions, tokens, rate limiting, request extractors |
 | `catalog` | Works, editions, people, series: every read and write, permission-scoped |
 | `scanner` | Listing, grouping, change and move detection, applying results |
+| `progress` | Listening positions and the rule for conflicting reports |
 | `jobs` | Durable queue, cancel, pause, resume, crash recovery |
 | `api` | Native `/api/v1` handlers. Thin: parse, authorize, call a module |
 | `web` | Embedded web client and security headers |

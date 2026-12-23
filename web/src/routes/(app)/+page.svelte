@@ -1,14 +1,16 @@
 <script lang="ts">
-	import { BookOpen, ChartPie, Headphones, LibraryBig, Sparkles } from '@lucide/svelte';
+	import { Play, BookOpen, ChartPie, Headphones, LibraryBig, Sparkles } from '@lucide/svelte';
 	import Cover from '#lib/components/Cover.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import Shelf from '#lib/components/Shelf.svelte';
-	import { count, names } from '#lib/format.ts';
+	import { count, duration, fraction, names } from '#lib/format.ts';
+	import { player } from '#lib/player.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 
 	let { data } = $props();
 	const total = $derived(data.all.total);
-	const latest = $derived(data.all.items[0]);
+	const current = $derived(data.started[0]);
+	const latest = $derived(current ?? data.all.items[0]);
 	const hour = new Date().getHours();
 	const greeting =
 		hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon';
@@ -59,7 +61,10 @@
 	</h1>
 	<div class="grid gap-4 lg:grid-cols-[3fr_2fr]">
 		{#if latest}
-			<Panel title="Latest addition" icon={Sparkles}>
+			<Panel
+				title={current ? 'Continue listening' : 'Latest addition'}
+				icon={current ? Headphones : Sparkles}
+			>
 				<div class="flex gap-5">
 					<div
 						class="h-40 shrink-0 overflow-hidden rounded-lg"
@@ -79,7 +84,28 @@
 					<div class="flex min-w-0 flex-col items-start">
 						<p class="line-clamp-2 text-lg leading-snug font-semibold">{latest.title}</p>
 						<p class="line-clamp-1 text-soft">{names(latest.authors)}</p>
-						<a href="/book/{latest.id}" class="button button-main mt-auto">Open book</a>
+						{#if current?.progress}
+							{const { edition_id, position_ms, duration_ms } = $derived(current.progress)}
+							<div class="mt-auto w-full max-w-xs">
+								{#if duration_ms}
+									<p class="mb-1.5 text-sm text-soft">{duration(duration_ms - position_ms)} left</p>
+								{/if}
+								<div class="progress-line">
+									<span style:width="{fraction(current.progress) * 100}%"></span>
+								</div>
+							</div>
+							<div class="mt-3 flex flex-wrap gap-2">
+								<button
+									class="button button-main"
+									onclick={() => player.open(current.id, edition_id)}
+								>
+									<Play size={16} fill="currentColor" aria-hidden="true" />Continue
+								</button>
+								<a href="/book/{current.id}" class="button max-sm:hidden">Open book</a>
+							</div>
+						{:else}
+							<a href="/book/{latest.id}" class="button button-main mt-auto">Open book</a>
+						{/if}
 					</div>
 				</div>
 			</Panel>
@@ -104,6 +130,11 @@
 		</Panel>
 	</div>
 	<div class="mt-4 flex flex-col gap-4">
+		{#if data.started.length > 1}
+			<Panel title="Also started" icon={Headphones}>
+				<Shelf works={data.started.slice(1)} single label="Also started" />
+			</Panel>
+		{/if}
 		{#each [{ name: 'Recently added', href: '/library?sort=added&order=desc', page: data.all }, ...data.rows] as row (row.name)}
 			{#if row.page && row.page.total > 0}
 				<Panel

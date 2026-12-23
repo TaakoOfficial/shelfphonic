@@ -4,6 +4,8 @@
 
 First working version.
 
+- Audiobook player with chapters, speed, sleep timer and media keys
+- Listening progress shared between devices, and a Continue listening panel
 - Audiobook and ebook libraries, scanned from local folders on demand or on a schedule
 - Browsing, search, filters, series, authors, narrators and genres
 - Editing details, combining and separating editions

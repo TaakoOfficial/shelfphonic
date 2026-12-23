@@ -18,6 +18,17 @@ export function timestamp(ms: number): string {
 		: `${minutes}:${pad(total % 60)}`;
 }
 
+/** How far along, from 0 to 1. A started book always shows a little. */
+export function fraction(progress: {
+	position_ms: number;
+	finished: boolean;
+	duration_ms?: number | null;
+}): number {
+	if (progress.finished) return 1;
+	if (!progress.duration_ms) return 0.02;
+	return Math.min(Math.max(progress.position_ms / progress.duration_ms, 0.02), 1);
+}
+
 export function bytes(size: number): string {
 	const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
 	let unit = 0;
