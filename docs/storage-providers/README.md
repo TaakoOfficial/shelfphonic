@@ -23,11 +23,29 @@ enables per location, so a read-only source cannot be written to by mistake.
 | Provider | Status |
 |---|---|
 | Local filesystem, including mounted shares | Implemented |
-| S3-compatible, WebDAV, authorized HTTP | Phase 3 |
+| S3-compatible | Implemented. Tried against Versity Gateway; not yet against Amazon S3 itself |
+| WebDAV, authorized HTTP | Phase 3 |
 
-Remote providers will add a disk cache with single-flight fetches, retry backoff and a
-circuit breaker as wrappers around the trait. Probing a remote file will need a ranged
-reader for FFmpeg, because `local_path` returns nothing there.
+**Outbound rules.** A remote provider connects only through `Outbound`: public addresses, plus
+private networks the person running the server lists, which is where a NAS or a MinIO server
+usually is. Link-local addresses are refused even then.
+
+**S3.** Keys are always required, so the client never asks a cloud provider for some. A bucket
+that can't be listed makes the provider unavailable, never its files missing. Every page of a
+listing is checked, because an answer that isn't one, or is cut off, would otherwise pass for an
+empty or smaller bucket. A name that can't be used on this system marks its folder unreadable.
+
+**Cache.** `Cached` wraps a remote provider and gives it a `local_path`: the object is downloaded
+once, checked for length, and kept until space is needed. A changed object gets a new copy. Two
+requests for the same file wait for one download. Playing and downloading don't use it. When a
+copy can't be had, a scan leaves what it knows about that book unchanged.
+
+**Scanning** doesn't download audio. The fingerprint is made from two ranged reads, and FFprobe is
+given an address on the loopback interface that passes its range requests on to the provider. If a
+file doesn't arrive whole, what FFprobe made of it is thrown away. EPUBs and cover images are
+fetched into the cache.
+
+Still to come: a circuit breaker for a server that is down.
 
 **Local provider.** Symbolic links are not followed when listing. On read, the resolved
 path must still be inside the resolved root.

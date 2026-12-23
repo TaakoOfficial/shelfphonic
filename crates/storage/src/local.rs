@@ -48,7 +48,7 @@ impl LocalStorage {
 #[async_trait]
 impl StorageProvider for LocalStorage {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { range_reads: true, local_paths: true, change_events: false }
+        Capabilities { range_reads: true, local_paths: true, change_events: false, copies: false }
     }
 
     async fn health(&self) -> Result<(), StorageError> {

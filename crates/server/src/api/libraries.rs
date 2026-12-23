@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
+use shelfphonic_storage::{S3Config, StorageProvider};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 
@@ -43,6 +44,8 @@ pub struct Location {
     id: String,
     #[serde(skip)]
     library_id: String,
+    /// `local` for a folder on the server, `s3` for one in a bucket.
+    kind: String,
     path: String,
     /// `unknown`, `online` or `offline`, as of the last scan.
     status: String,
@@ -54,7 +57,33 @@ pub struct Location {
 pub struct NewLibrary {
     name: String,
     /// Folders on the server.
+    #[serde(default)]
     paths: Vec<String>,
+    /// A folder in a bucket, in place of or besides those.
+    s3: Option<NewS3>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewS3 {
+    /// Such as `https://s3.eu-central-1.amazonaws.com` or a server of your own.
+    endpoint: String,
+    /// `us-east-1` if left empty, which most servers other than Amazon's accept.
+    #[serde(default)]
+    region: String,
+    bucket: String,
+    /// The folder in the bucket. All of it if left empty.
+    #[serde(default)]
+    prefix: String,
+    access_key: String,
+    secret_key: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct S3Keys {
+    access_key: String,
+    secret_key: String,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -142,6 +171,75 @@ async fn check_path(app: &Shared, raw: &str) -> Result<String> {
     .map_err(AppError::internal)?
 }
 
+/// A bucket whose settings were shown to work.
+struct CheckedBucket {
+    config: S3Config,
+    /// How it is shown, and what makes it the same folder as another.
+    path: String,
+}
+
+fn bucket_error(reason: impl std::fmt::Display) -> AppError {
+    AppError::invalid("bucket_unreachable", format!("The bucket can't be used: {reason}."))
+}
+
+async fn check_bucket(app: &Shared, new: &NewS3) -> Result<CheckedBucket> {
+    let or = |value: &str, other: &str| {
+        let value = value.trim();
+        if value.is_empty() { other.to_owned() } else { value.to_owned() }
+    };
+    let config = S3Config {
+        endpoint: new.endpoint.trim().to_owned(),
+        region: or(&new.region, "us-east-1"),
+        bucket: new.bucket.trim().to_owned(),
+        prefix: new.prefix.trim().trim_matches('/').to_owned(),
+        access_key: new.access_key.trim().to_owned(),
+        secret_key: new.secret_key.trim().to_owned(),
+    };
+    app.storage.try_out(&config).map_err(bucket_error)?.health().await.map_err(bucket_error)?;
+    let server = config.endpoint.split_once("://").map_or("", |(_, rest)| rest.trim_end_matches('/'));
+    let path = format!("s3://{server}/{}/{}", config.bucket, config.prefix);
+    Ok(CheckedBucket { path: path.trim_end_matches('/').to_owned(), config })
+}
+
+async fn insert_bucket(
+    app: &Shared,
+    tx: &mut sqlx::SqliteConnection,
+    library_id: &str,
+    bucket: &CheckedBucket,
+) -> Result<()> {
+    let id = new_id();
+    let config = &bucket.config;
+    let credentials = app.storage.seal(&id, config).map_err(AppError::internal)?;
+    sqlx::query(
+        "INSERT INTO storage_locations (id, library_id, provider, path, created_at) VALUES (?, ?, 's3', ?, ?)",
+    )
+    .bind(&id)
+    .bind(library_id)
+    .bind(&bucket.path)
+    .bind(now_ms())
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => {
+            AppError::conflict("bucket_added", "That bucket folder is already part of this library.")
+        }
+        _ => e.into(),
+    })?;
+    sqlx::query(
+        "INSERT INTO s3_locations (location_id, endpoint, region, bucket, prefix, credentials)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&config.endpoint)
+    .bind(&config.region)
+    .bind(&config.bucket)
+    .bind(&config.prefix)
+    .bind(credentials)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
 async fn load(app: &Shared, viewer: &Viewer, id: Option<&str>) -> Result<Vec<Library>> {
     let rows: Vec<LibraryRow> = sqlx::query_as(
         "SELECT l.id, l.name, l.scan_interval_minutes, l.last_scan_at,
@@ -160,9 +258,12 @@ async fn load(app: &Shared, viewer: &Viewer, id: Option<&str>) -> Result<Vec<Lib
     .fetch_all(&app.db.write)
     .await?;
     let mut locations: Vec<Location> = if viewer.is_admin() {
-        sqlx::query_as("SELECT id, library_id, path, status, last_error FROM storage_locations ORDER BY id")
-            .fetch_all(&app.db.write)
-            .await?
+        sqlx::query_as(
+            "SELECT id, library_id, provider AS kind, path, status, last_error FROM storage_locations
+             ORDER BY id",
+        )
+        .fetch_all(&app.db.write)
+        .await?
     } else {
         Vec::new()
     };
@@ -210,7 +311,8 @@ pub async fn create(
     Body(body): Body<NewLibrary>,
 ) -> Result<Private<Library>> {
     let name = check_name(&body.name)?;
-    if body.paths.is_empty() || body.paths.len() > 50 {
+    let folders = body.paths.len() + usize::from(body.s3.is_some());
+    if folders == 0 || folders > 50 {
         return Err(AppError::invalid("folders_required", "Choose between 1 and 50 folders."));
     }
     let mut paths = Vec::new();
@@ -220,6 +322,11 @@ pub async fn create(
             paths.push(path);
         }
     }
+    // Before anything is written: it asks the storage server.
+    let bucket = match &body.s3 {
+        Some(new) => Some(check_bucket(&app, new).await?),
+        None => None,
+    };
     let (id, now) = (new_id(), now_ms());
     let mut tx = app.db.write.begin().await?;
     sqlx::query("INSERT INTO libraries (id, name, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)")
@@ -239,6 +346,9 @@ pub async fn create(
         .bind(now)
         .execute(&mut *tx)
         .await?;
+    }
+    if let Some(bucket) = &bucket {
+        insert_bucket(&app, &mut tx, &id, bucket).await?;
     }
     tx.commit().await?;
     app.jobs.enqueue_scan(&id, false, false, Some(&admin.user_id)).await?;
@@ -295,6 +405,10 @@ pub async fn delete(
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
     require_idle(&app, &id).await?;
+    let locations: Vec<String> = sqlx::query_scalar("SELECT id FROM storage_locations WHERE library_id = ?")
+        .bind(&id)
+        .fetch_all(&app.db.read)
+        .await?;
     let mut tx = app.db.write.begin().await?;
     let done = sqlx::query("DELETE FROM libraries WHERE id = ?").bind(&id).execute(&mut *tx).await?;
     if done.rows_affected() == 0 {
@@ -302,6 +416,9 @@ pub async fn delete(
     }
     crate::catalog::write::delete_orphans(&mut tx).await?;
     tx.commit().await?;
+    for location in locations {
+        app.storage.forget(&location).await;
+    }
     audit::record(
         &app.db,
         Some((&admin.user_id, &admin.username)),
@@ -339,6 +456,80 @@ pub async fn add_location(
     load_one(&app, &admin, &id).await
 }
 
+/// Add a folder in an S3 bucket to a library and scan it
+#[utoipa::path(post, path = "/libraries/{id}/s3", tag = "libraries", params(("id" = String, Path)),
+    request_body = NewS3,
+    responses((status = 200, body = Library), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody),
+              (status = 422, body = ErrorBody)))]
+pub async fn add_bucket(
+    State(app): State<Shared>,
+    Admin(admin): Admin,
+    client: ClientInfo,
+    Path(id): Path<String>,
+    Body(body): Body<NewS3>,
+) -> Result<Private<Library>> {
+    load_one(&app, &admin, &id).await?;
+    let bucket = check_bucket(&app, &body).await?;
+    let mut tx = app.db.write.begin().await?;
+    insert_bucket(&app, &mut tx, &id, &bucket).await?;
+    tx.commit().await?;
+    app.jobs.enqueue_scan(&id, false, false, Some(&admin.user_id)).await?;
+    audit::record(
+        &app.db,
+        Some((&admin.user_id, &admin.username)),
+        "storage.added",
+        Some(&id),
+        Some(&client),
+    )
+    .await;
+    load_one(&app, &admin, &id).await
+}
+
+/// Replace the keys for a bucket, after checking that the new ones work
+#[utoipa::path(put, path = "/libraries/{id}/locations/{location_id}/keys", tag = "libraries",
+    params(("id" = String, Path), ("location_id" = String, Path)), request_body = S3Keys,
+    responses((status = 200, body = Library), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn set_keys(
+    State(app): State<Shared>,
+    Admin(admin): Admin,
+    client: ClientInfo,
+    Path((id, location_id)): Path<(String, String)>,
+    Body(body): Body<S3Keys>,
+) -> Result<Private<Library>> {
+    let missing = || AppError::not_found("location_not_found", "That bucket isn't part of this library.");
+    let ours: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM storage_locations WHERE id = ? AND library_id = ?)")
+            .bind(&location_id)
+            .bind(&id)
+            .fetch_one(&app.db.read)
+            .await?;
+    let saved =
+        app.storage.settings(&app.db.read, &location_id).await?.filter(|_| ours).ok_or_else(missing)?;
+    let config = S3Config {
+        access_key: body.access_key.trim().to_owned(),
+        secret_key: body.secret_key.trim().to_owned(),
+        ..saved
+    };
+    app.storage.try_out(&config).map_err(bucket_error)?.health().await.map_err(bucket_error)?;
+    let credentials = app.storage.seal(&location_id, &config).map_err(AppError::internal)?;
+    sqlx::query("UPDATE s3_locations SET credentials = ? WHERE location_id = ?")
+        .bind(credentials)
+        .bind(&location_id)
+        .execute(&app.db.write)
+        .await?;
+    app.storage.reload(&location_id).await;
+    app.jobs.enqueue_scan(&id, false, false, Some(&admin.user_id)).await?;
+    audit::record(
+        &app.db,
+        Some((&admin.user_id, &admin.username)),
+        "storage.keys_changed",
+        Some(&location_id),
+        Some(&client),
+    )
+    .await;
+    load_one(&app, &admin, &id).await
+}
+
 /// Remove a folder and its books from a library. Its media files are not touched.
 #[utoipa::path(delete, path = "/libraries/{id}/locations/{location_id}", tag = "libraries",
     params(("id" = String, Path), ("location_id" = String, Path)),
@@ -366,6 +557,7 @@ pub async fn remove_location(
     .await?;
     crate::catalog::write::delete_orphans(&mut tx).await?;
     tx.commit().await?;
+    app.storage.forget(&location_id).await;
     load_one(&app, &admin, &id).await
 }
 

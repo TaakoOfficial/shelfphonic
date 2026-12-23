@@ -43,6 +43,7 @@ could make the server compute it.
   Shelfphonic has no such limits yet.
 - Someone added to an existing account changes nothing about that account.
 
-**Sources.** The format was learned from backups made by Audiobookshelf 3.0.1, not from its source
-code. Columns that aren't needed are not read, so other versions from 2.3 should work, but none
-has been tried.
+**Sources.** The format was learned from backups, not from Audiobookshelf's source code. Columns
+that aren't needed are not read. Backups made by 2.3.0, 2.7.0, 2.17.5, 2.26.0 and 3.0.1 have been
+imported and compared with what the server that made them gives its apps. 2.3.0 doesn't store a
+book's length, so the lengths of its files are added up.

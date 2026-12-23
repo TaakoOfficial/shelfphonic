@@ -1,0 +1,247 @@
+//! Outgoing connections to addresses that someone typed in.
+//!
+//! Without rules, such an address could make the server talk to itself, to other machines on
+//! its network, or to a cloud provider's metadata service. So only public addresses are
+//! reached, plus networks the person running the server has listed.
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use ipnet::IpNet;
+use reqwest::Url;
+use reqwest::dns::{Name, Resolve, Resolving};
+use reqwest::redirect::Policy;
+
+/// Where the server may connect.
+#[derive(Debug, Clone, Default)]
+pub struct Outbound {
+    /// Private networks that may be reached as well as public addresses.
+    allowed: Arc<[IpNet]>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum OutboundError {
+    #[error("the address must begin with http:// or https://, and may not contain a user name")]
+    BadAddress,
+    #[error("connecting to {0} isn't allowed")]
+    NotAllowed(String),
+    #[error("cannot set up connections: {0}")]
+    Client(#[from] reqwest::Error),
+}
+
+impl Outbound {
+    pub fn new(allowed: impl Into<Arc<[IpNet]>>) -> Self {
+        Self { allowed: allowed.into() }
+    }
+
+    pub fn permits(&self, address: IpAddr) -> bool {
+        // An IPv4 address written as IPv6 is judged as what it is.
+        let address = address.to_canonical();
+        // A NAT64 address leads to the IPv4 address inside it.
+        let inside = match address {
+            IpAddr::V6(a) if a.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0] => {
+                let [.., a, b, c, d] = a.octets();
+                IpAddr::from([a, b, c, d])
+            }
+            other => other,
+        };
+        let never = metadata(address)
+            || metadata(inside)
+            || match inside {
+                // Link-local holds the metadata services of cloud providers.
+                IpAddr::V4(a) => {
+                    a.is_link_local() || a.is_unspecified() || a.is_multicast() || a.is_broadcast()
+                }
+                IpAddr::V6(a) => a.is_unicast_link_local() || a.is_unspecified() || a.is_multicast(),
+            };
+        !never && (public(address) || self.allowed.iter().any(|net| net.contains(&address)))
+    }
+
+    /// Checks an address before it is stored or used. Names are checked again, at every
+    /// connection, by what they resolve to then.
+    pub fn check(&self, address: &str) -> Result<Url, OutboundError> {
+        let url = Url::parse(address).map_err(|_| OutboundError::BadAddress)?;
+        // A query or fragment would swallow whatever is added to the address later.
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(OutboundError::BadAddress);
+        }
+        let host = url.host_str().ok_or(OutboundError::BadAddress)?;
+        // A literal address is never looked up, so it has to be checked here.
+        if let Ok(literal) = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>()
+            && !self.permits(literal)
+        {
+            return Err(OutboundError::NotAllowed(host.to_owned()));
+        }
+        Ok(url)
+    }
+
+    /// A client for one checked address. It follows no redirects and uses no proxy, so it
+    /// only ever reaches what was checked.
+    pub(crate) fn client(&self, url: &Url) -> Result<reqwest::Client, OutboundError> {
+        Ok(reqwest::Client::builder()
+            .dns_resolver(Resolver(self.clone()))
+            .redirect(Policy::none())
+            .no_proxy()
+            .https_only(url.scheme() == "https")
+            .connect_timeout(Duration::from_secs(10))
+            // Between two pieces of an answer; a large file may take any time.
+            .read_timeout(Duration::from_secs(60))
+            .build()?)
+    }
+}
+
+/// Services of cloud providers that hand out credentials or control the machine, and that
+/// don't have link-local addresses: Azure, Alibaba, and AWS and Google over IPv6.
+fn metadata(address: IpAddr) -> bool {
+    ["168.63.129.16", "100.100.100.200", "fd00:ec2::254", "fd20:ce::254"]
+        .iter()
+        .any(|service| service.parse() == Ok(address))
+}
+
+/// Whether an address is one on the open internet.
+fn public(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(a) => public_v4(a),
+        IpAddr::V6(a) => public_v6(a),
+    }
+}
+
+fn public_v4(address: Ipv4Addr) -> bool {
+    let [a, b, c, _] = address.octets();
+    !(address.is_private()
+        || address.is_loopback()
+        || address.is_link_local()
+        || address.is_documentation()
+        || address.is_multicast()
+        || a == 0
+        || a >= 240
+        // Carrier-grade NAT, protocol assignments, the old 6to4 relay and benchmarking.
+        || (a == 100 && (64..128).contains(&b))
+        || (a == 192 && b == 0 && c == 0)
+        || (a == 192 && b == 88 && c == 99)
+        || (a == 198 && (b == 18 || b == 19)))
+}
+
+fn public_v6(address: Ipv6Addr) -> bool {
+    let [first, second, ..] = address.segments();
+    // Only global unicast, without the ranges in it that lead somewhere else: Teredo and
+    // other protocol assignments, documentation, and 6to4.
+    (first & 0xe000) == 0x2000
+        && !(first == 0x2001 && (second < 0x0200 || second == 0x0db8))
+        && first != 0x2002
+        && !(first == 0x3fff && second < 0x1000)
+}
+
+struct Resolver(Outbound);
+
+impl Resolve for Resolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let rules = self.0.clone();
+        Box::pin(async move {
+            let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
+            let allowed: Vec<_> = found.filter(|found| rules.permits(found.ip())).collect();
+            if allowed.is_empty() {
+                return Err(OutboundError::NotAllowed(name.as_str().to_owned()).into());
+            }
+            Ok(Box::new(allowed.into_iter()) as Box<dyn Iterator<Item = _> + Send>)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lan() -> Outbound {
+        Outbound::new(vec!["127.0.0.0/8".parse().unwrap(), "192.168.1.0/24".parse().unwrap()])
+    }
+
+    #[test]
+    fn reaches_the_internet_and_nothing_else_unless_told() {
+        let strict = Outbound::default();
+        for public in ["1.1.1.1", "93.184.216.34", "2606:4700::1111"] {
+            assert!(strict.permits(public.parse().unwrap()), "{public}");
+        }
+        for private in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.5",
+            "100.64.0.1",
+            "0.0.0.0",
+            "0.1.2.3",
+            "224.0.0.1",
+            "255.255.255.255",
+            "198.18.0.1",
+            "::1",
+            "::",
+            "fc00::1",
+            "fd12::1",
+            "ff02::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "64:ff9b::7f00:1",
+            "2002:7f00:1::",
+            "2001::1",
+            "2001:db8::1",
+        ] {
+            assert!(!strict.permits(private.parse().unwrap()), "{private}");
+        }
+    }
+
+    #[test]
+    fn a_listed_network_is_reached_but_never_a_metadata_service() {
+        let lan = lan();
+        assert!(lan.permits("192.168.1.5".parse().unwrap()));
+        assert!(lan.permits("::ffff:192.168.1.5".parse().unwrap()));
+        assert!(!lan.permits("192.168.2.5".parse().unwrap()));
+        let everything = Outbound::new(vec!["0.0.0.0/0".parse().unwrap(), "::/0".parse().unwrap()]);
+        for never in [
+            "169.254.169.254",
+            "::ffff:169.254.169.254",
+            "64:ff9b::a9fe:a9fe",
+            "fe80::1",
+            "0.0.0.0",
+            "168.63.129.16",
+            "100.100.100.200",
+            "fd00:ec2::254",
+            "fd20:ce::254",
+        ] {
+            assert!(!everything.permits(never.parse().unwrap()), "{never}");
+        }
+    }
+
+    #[test]
+    fn checks_typed_addresses() {
+        let strict = Outbound::default();
+        assert!(strict.check("https://s3.example.com").is_ok());
+        for bad in [
+            "ftp://example.com",
+            "file:///etc/passwd",
+            "https://me:pw@example.com",
+            "example.com",
+            "https://example.com/?a=1",
+            "https://example.com/#/buckets",
+        ] {
+            assert!(matches!(strict.check(bad), Err(OutboundError::BadAddress)), "{bad}");
+        }
+        // Other ways of writing this computer are read as what they are.
+        for local in ["http://127.0.0.1", "http://2130706433", "http://0x7f.1", "http://[::1]:9000"] {
+            assert!(matches!(strict.check(local), Err(OutboundError::NotAllowed(_))), "{local}");
+        }
+        assert!(lan().check("http://127.0.0.1:9000").is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_name_is_judged_by_where_it_leads() {
+        let url = Url::parse("http://localhost:9").unwrap();
+        let error = Outbound::default().client(&url).unwrap().get(url).send().await.unwrap_err();
+        assert!(format!("{error:?}").contains("NotAllowed"), "{error:?}");
+    }
+}

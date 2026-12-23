@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use anyhow::{Context, ensure};
@@ -8,7 +8,7 @@ use ipnet::IpNet;
 /// Every option is also an environment variable. See docs/configuration.
 #[derive(Debug, Clone, Args)]
 pub struct Config {
-    /// Holds the database, covers and signing key.
+    /// Holds the database, covers, keys and cached files.
     #[arg(long, env = "SHELFPHONIC_DATA_DIR", default_value = "data", global = true)]
     pub data_dir: PathBuf,
 
@@ -33,6 +33,15 @@ pub struct Config {
         long, env = "SHELFPHONIC_APP_API", default_value_t = true, action = clap::ArgAction::Set, global = true
     )]
     pub app_api: bool,
+
+    /// Private addresses that storage servers may be at, such as 192.168.1.10 or
+    /// 10.0.0.0/8. Public addresses are always allowed.
+    #[arg(long, env = "SHELFPHONIC_OUTBOUND_ALLOW", value_delimiter = ',', global = true)]
+    pub outbound_allow: Vec<String>,
+
+    /// Megabytes of local copies to keep of files that are in a bucket.
+    #[arg(long, env = "SHELFPHONIC_CACHE_MB", default_value_t = 10240, global = true)]
+    pub cache_mb: u64,
 
     /// How many books are read at once during a scan.
     #[arg(long, env = "SHELFPHONIC_SCAN_WORKERS", default_value_t = 2, global = true)]
@@ -72,6 +81,7 @@ impl Config {
         ensure!((1..=32).contains(&self.scan_workers), "SHELFPHONIC_SCAN_WORKERS must be between 1 and 32");
         ensure!(self.max_transcodes <= 64, "SHELFPHONIC_MAX_TRANSCODES must be 64 or less");
         ensure!(self.watch_delay <= 3600, "SHELFPHONIC_WATCH_DELAY must be 3600 or less");
+        self.outbound_networks()?;
         self.setup_token = self.setup_token.take().filter(|t| !t.is_empty());
         self.media_roots.retain(|r| !r.as_os_str().is_empty());
         for root in &mut self.media_roots {
@@ -85,6 +95,20 @@ impl Config {
         self.data_dir.join("shelfphonic.db")
     }
 
+    /// Read from text so that an empty value, as Compose files pass on, means none.
+    pub fn outbound_networks(&self) -> anyhow::Result<Vec<IpNet>> {
+        self.outbound_allow
+            .iter()
+            .map(|entry| entry.trim())
+            .filter(|entry| !entry.is_empty())
+            .map(|entry| {
+                entry.parse().or_else(|_| entry.parse::<IpAddr>().map(IpNet::from)).with_context(|| {
+                    format!("SHELFPHONIC_OUTBOUND_ALLOW: {entry} is not an address or a network")
+                })
+            })
+            .collect()
+    }
+
     pub fn covers_dir(&self) -> PathBuf {
         self.data_dir.join("covers")
     }
@@ -96,5 +120,15 @@ impl Config {
 
     pub fn key_path(&self) -> PathBuf {
         self.data_dir.join("signing.key")
+    }
+
+    /// Encrypts the keys to remote storage. Without it they must be entered again.
+    pub fn secrets_key_path(&self) -> PathBuf {
+        self.data_dir.join("secrets.key")
+    }
+
+    /// Local copies of remote files. Safe to delete at any time.
+    pub fn cache_dir(&self) -> PathBuf {
+        self.data_dir.join("cache")
     }
 }

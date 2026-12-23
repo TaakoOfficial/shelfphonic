@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+blake3.workspace = true
 bytes.workspace = true
 futures.workspace = true
 serde.workspace = true
@@ -15,6 +16,12 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 dunce = "1"
+ipnet = "2"
+object_store = { version = "0.14.3", default-features = false, features = ["aws-base", "reqwest", "aws-lc-rs"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+quick-xml = "0.43"
+http = "1"
+http-body-util = "0.1"
 
 [dev-dependencies]
 tempfile.workspace = true

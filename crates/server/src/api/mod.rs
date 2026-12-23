@@ -77,6 +77,8 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(libraries::update, libraries::delete))
         .routes(routes!(libraries::add_location))
         .routes(routes!(libraries::remove_location))
+        .routes(routes!(libraries::add_bucket))
+        .routes(routes!(libraries::set_keys))
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::purge_missing))
         .routes(routes!(system::list_jobs))
@@ -177,7 +179,7 @@ mod tests {
             .paths
             .paths
             .values()
-            .flat_map(|p| [&p.get, &p.post, &p.patch, &p.delete].into_iter().flatten())
+            .flat_map(|p| [&p.get, &p.post, &p.put, &p.patch, &p.delete].into_iter().flatten())
             .map(|o| o.operation_id.clone())
             .collect();
         assert!(ids.len() > 30);

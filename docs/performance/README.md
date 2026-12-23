@@ -81,6 +81,12 @@ The first-scan time comes from the earlier build. Profiling a first scan showed 
 handing about twenty small statements per book to SQLite's thread. Fewer statements would make it
 faster.
 
+## Scanning a bucket
+
+Versity Gateway in Docker on the same Windows computer. Three audiobooks, 166.7 MB together: a
+2 hour MP3, a 1 hour M4B with 30 chapters and a 10 minute FLAC. The first scan received 3.6 MB
+from the bucket, in 12 requests. How long this takes over a real connection hasn't been measured.
+
 ## Not measured
 
 Real media, several people at once, network drives, and small computers such as a Raspberry Pi.

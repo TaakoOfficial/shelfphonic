@@ -15,6 +15,7 @@ shelfphonic-media.workspace = true
 shelfphonic-storage.workspace = true
 anyhow = "1"
 argon2 = "0.6"
+aws-lc-rs = "1"
 axum = { version = "0.8.9", features = ["macros", "ws"] }
 base64 = "0.22"
 blake3.workspace = true

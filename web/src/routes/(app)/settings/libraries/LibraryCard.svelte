@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { api, ok, type Library } from '#lib/api/client.ts';
+	import BucketFields from '#lib/components/BucketFields.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -15,6 +16,18 @@
 	const params = $derived({ path: { id: library.id } });
 	const task = new Task();
 	let folder = $state('');
+	const empty = () => ({
+		endpoint: '',
+		region: '',
+		bucket: '',
+		prefix: '',
+		access_key: '',
+		secret_key: ''
+	});
+	let bucket = $state(empty());
+	/** The bucket whose keys are being replaced, or ''. */
+	let rekeying = $state('');
+	let keys = $state({ access_key: '', secret_key: '' });
 	let confirmDelete: Confirm;
 	let confirmPurge: Confirm;
 	let confirmFolder: Confirm;
@@ -36,6 +49,32 @@
 		event.preventDefault();
 		void task.run(async () => {
 			await ok(api.POST('/api/v1/libraries/{id}/locations', { params, body: { path: folder } }));
+			await goto('/activity');
+		});
+	}
+	function addBucket(event: SubmitEvent) {
+		event.preventDefault();
+		void task.run(async () => {
+			await ok(api.POST('/api/v1/libraries/{id}/s3', { params, body: bucket }));
+			bucket = empty();
+			await goto('/activity');
+		});
+	}
+	function startRekeying(location: string) {
+		keys = { access_key: '', secret_key: '' };
+		rekeying = rekeying === location ? '' : location;
+	}
+	function replaceKeys(event: SubmitEvent) {
+		event.preventDefault();
+		void task.run(async () => {
+			const path = { id: library.id, location_id: rekeying };
+			await ok(
+				api.PUT('/api/v1/libraries/{id}/locations/{location_id}/keys', {
+					params: { path },
+					body: keys
+				})
+			);
+			rekeying = '';
 			await goto('/activity');
 		});
 	}
@@ -89,13 +128,25 @@
 
 	<ul class="mt-4" aria-label="Folders in {library.name}">
 		{#each library.locations as location (location.id)}
-			<li class="flex items-center justify-between gap-4 border-t border-line py-2">
-				<span class="min-w-0">
+			<li
+				class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line py-2"
+			>
+				<span class="min-w-0 flex-1">
 					<span class="break-all">{location.path}</span>
 					{#if location.status === 'offline'}
 						<span class="block text-sm text-danger">Can't be read: {location.last_error}</span>
 					{/if}
 				</span>
+				{#if location.kind === 's3'}
+					<button
+						class="button shrink-0"
+						disabled={task.busy}
+						aria-expanded={rekeying === location.id}
+						onclick={() => startRekeying(location.id)}
+					>
+						Change keys
+					</button>
+				{/if}
 				{#if library.locations.length > 1}
 					<button
 						class="button shrink-0"
@@ -107,6 +158,28 @@
 					>
 						Remove
 					</button>
+				{/if}
+				{#if rekeying === location.id}
+					<form class="flex w-full max-w-md flex-col gap-3" onsubmit={replaceKeys}>
+						<Field
+							label="New access key"
+							bind:value={keys.access_key}
+							autocomplete="off"
+							autocapitalize="none"
+							spellcheck={false}
+							required
+						/>
+						<Field
+							label="New secret key"
+							type="password"
+							bind:value={keys.secret_key}
+							autocomplete="off"
+							required
+						/>
+						<button class="button button-main self-start" disabled={task.busy}>
+							Save keys and scan
+						</button>
+					</form>
 				{/if}
 			</li>
 		{/each}
@@ -121,6 +194,13 @@
 				</div>
 				<button class="button" disabled={task.busy}>Add and scan</button>
 			</form>
+			<details>
+				<summary class="cursor-pointer py-2 font-medium">Add a folder in an S3 bucket</summary>
+				<form class="mt-2 flex max-w-md flex-col gap-4" onsubmit={addBucket}>
+					<BucketFields bind:bucket />
+					<button class="button self-start" disabled={task.busy}>Add bucket and scan</button>
+				</form>
+			</details>
 			<div class="flex flex-col gap-1.5">
 				<label class="font-medium" for="interval-{library.id}">Look for changes</label>
 				<select

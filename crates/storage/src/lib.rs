@@ -2,11 +2,17 @@
 //!
 //! Callers address objects by [`ObjectKey`] and never build paths themselves.
 
+mod cache;
 mod key;
 mod local;
+mod net;
+mod s3;
 
+pub use cache::{Cache, Cached};
 pub use key::{InvalidKey, ObjectKey};
 pub use local::LocalStorage;
+pub use net::{Outbound, OutboundError};
+pub use s3::{S3Config, S3Error, S3Storage};
 
 use std::path::PathBuf;
 
@@ -58,6 +64,9 @@ pub struct Capabilities {
     pub range_reads: bool,
     pub local_paths: bool,
     pub change_events: bool,
+    /// A local path is a copy fetched from elsewhere, so failing to get one says nothing
+    /// about the file.
+    pub copies: bool,
 }
 
 pub type ByteStream = BoxStream<'static, std::io::Result<Bytes>>;

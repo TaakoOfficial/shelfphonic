@@ -23,18 +23,18 @@ Ordered by priority within each phase.
 5. ~~ABS routes: handshake, auth, libraries, items, covers, play, sync, local sessions~~ (done, [ADR 0007](../decisions/0007-app-api.md))
 6. ~~Live progress for apps~~ (done)
 7. ~~Bookmarks in the web player~~ (done); ~~collections, playlists~~ (done, [ADR 0009](../decisions/0009-lists.md)), ~~live updates for apps~~ (done)
-8. ~~Audiobookshelf import: dry run, path mapping, report~~ (done, [ADR 0008](../decisions/0008-import.md)); try backups of older versions; ~~bring collections and playlists~~ (done)
+8. ~~Audiobookshelf import: dry run, path mapping, report~~ (done, [ADR 0008](../decisions/0008-import.md)); ~~try backups of older versions~~ (done, back to 2.3.0); ~~bring collections and playlists~~ (done)
 9. ~~Transcoding fallback for the web player~~ (done); the same for apps
 10. ~~Filesystem watcher~~ (done)
-11. Service worker and offline shell
+11. ~~Service worker and offline shell~~ (done); books kept in the browser for playing offline
 
 ## Phase 3: external storage
 
-1. Guarded outbound HTTP client (SSRF, size, redirects)
-2. Encrypted credential storage
-3. S3 provider, tested against MinIO; WebDAV provider
-4. Disk cache with single-flight, eviction, circuit breaker
-5. Ranged probing of remote media
+1. ~~Guarded outbound client (SSRF, redirects)~~ (done; a size limit comes with the first feature that reads whole answers)
+2. ~~Encrypted credential storage~~
+3. ~~S3 provider, used by libraries~~ (tested against Versity Gateway, since MinIO no longer publishes images; try Amazon S3 and others); WebDAV provider
+4. ~~Disk cache with single-flight and eviction~~; circuit breaker
+5. ~~Ranged probing of remote media~~
 6. Content-provider interface; Gutenberg, Standard Ebooks and LibriVox connectors
 7. Metadata providers with field priorities
 8. PostgreSQL at full parity

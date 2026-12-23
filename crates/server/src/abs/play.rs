@@ -166,7 +166,7 @@ pub async fn track(
     headers: HeaderMap,
 ) -> Reply<Response> {
     let file = listening::track(&app.db, &app.auth, &id, index).await?;
-    Ok(delivery::serve(file, "inline", &headers).await?)
+    Ok(delivery::serve(&app, file, "inline", &headers).await?)
 }
 
 /// Plays a file, or downloads it: some apps use this address for both, and nothing tells
@@ -181,7 +181,7 @@ pub async fn file(
     if !delivery::content_type(&file.format).starts_with("audio/") && !viewer.can_download() {
         return Err(AppError::forbidden().into());
     }
-    Ok(delivery::serve(file, "inline", &headers).await?)
+    Ok(delivery::serve(&app, file, "inline", &headers).await?)
 }
 
 pub async fn download(
@@ -194,7 +194,7 @@ pub async fn download(
     if !viewer.can_download() {
         return Err(AppError::forbidden().into());
     }
-    Ok(delivery::serve(file, "attachment", &headers).await?)
+    Ok(delivery::serve(&app, file, "attachment", &headers).await?)
 }
 
 pub async fn ebook(

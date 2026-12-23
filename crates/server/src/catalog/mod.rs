@@ -652,6 +652,7 @@ pub async fn cover_hash(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Re
 
 #[derive(FromRow)]
 pub struct FileLocation {
+    pub location_id: String,
     pub provider: String,
     pub root: String,
     pub path: String,
@@ -661,7 +662,7 @@ pub struct FileLocation {
 /// Where a media file is stored, if the viewer may see it.
 pub async fn file_location(pool: &SqlitePool, viewer: &Viewer, file_id: &str) -> Result<FileLocation> {
     let mut query = Builder::new(
-        "SELECT l.provider, l.path AS root, f.path, f.format
+        "SELECT l.id AS location_id, l.provider, l.path AS root, f.path, f.format
          FROM media_files f JOIN storage_locations l ON l.id = f.location_id WHERE f.id = ",
     );
     query.push_bind(file_id.to_owned());

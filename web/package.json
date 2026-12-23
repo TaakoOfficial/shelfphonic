@@ -10,7 +10,7 @@
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
-		"check": "svelte-kit sync && svelte-check --fail-on-warnings",
+		"check": "svelte-kit sync && svelte-check --fail-on-warnings && tsc -p src/service-worker",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test": "vitest run",

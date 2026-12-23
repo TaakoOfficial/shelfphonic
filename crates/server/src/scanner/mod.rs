@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
-use shelfphonic_storage::{ListEntry, LocalStorage, ObjectMeta, StorageError, StorageProvider};
+use shelfphonic_storage::{ListEntry, ObjectMeta, StorageError, StorageProvider};
 use sqlx::FromRow;
 use tokio::time::Instant;
 use utoipa::ToSchema;
@@ -21,6 +21,7 @@ use crate::catalog::{EditionKind, EditionStatus, write};
 use crate::db::now_ms;
 use crate::jobs::{Control, Stop};
 use group::{FoundBook, FoundEdition};
+use read::ReadFailure;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
@@ -70,13 +71,6 @@ struct Location {
     id: String,
     provider: String,
     path: String,
-}
-
-pub fn open_storage(provider: &str, path: &str) -> Result<Arc<dyn StorageProvider>, StorageError> {
-    match provider {
-        "local" => Ok(Arc::new(LocalStorage::new(path))),
-        other => Err(StorageError::Unavailable(format!("unknown provider {other}"))),
-    }
 }
 
 /// An edition as the database remembers it.
@@ -177,7 +171,7 @@ async fn scan(
         control.check().map_err(ScanError::Stopped)?;
         let expected: usize =
             known.iter().filter(|k| k.present && k.location_id == location.id).map(|k| k.files.len()).sum();
-        let result = list(&location, expected, request.allow_empty, control).await;
+        let result = list(app, &location, expected, request.allow_empty, control).await;
         let error = match &result {
             Err(ListError::Stopped(stop)) => return Err(ScanError::Stopped(*stop)),
             Err(ListError::Offline(reason)) => Some(reason.clone()),
@@ -261,15 +255,22 @@ async fn scan(
         }
     }))
     .buffer_unordered(app.config.scan_workers);
+    let mut unfetched: Vec<String> = Vec::new();
 
     while let Some((task, read)) = results.next().await {
         control.check().map_err(ScanError::Stopped)?;
         let read = match read {
             Ok(read) => read,
-            Err(reason) => {
-                // Storage went away mid-scan. Later books would fail the same way.
+            Err(ReadFailure::Offline(reason)) => {
                 set_location_status(app, &task.location_id, Some(&reason)).await?;
                 return Err(ScanError::Failed(reason));
+            }
+            Err(ReadFailure::Unfetched(reason)) => {
+                tracing::warn!(book = %task.book.name_path, %reason, "cannot fetch a book's files");
+                unfetched.push(reason);
+                report.progress.processed += 1;
+                report.tick().await?;
+                continue;
             }
         };
         report.progress.unreadable_files += read.unreadable_files();
@@ -297,6 +298,12 @@ async fn scan(
     write::delete_orphans(&mut tx).await?;
     tx.commit().await?;
 
+    if let Some(reason) = unfetched.first() {
+        problems.push(format!(
+            "{} book(s) couldn't be fetched and were left as they were: {reason}",
+            unfetched.len()
+        ));
+    }
     if problems.is_empty() {
         sqlx::query("UPDATE libraries SET last_scan_at = ? WHERE id = ?")
             .bind(now_ms())
@@ -360,13 +367,18 @@ enum ListError {
 }
 
 async fn list(
+    app: &App,
     location: &Location,
     expected: usize,
     allow_empty: bool,
     control: &Control,
 ) -> Result<Listed, ListError> {
     let offline = |e: StorageError| ListError::Offline(e.to_string());
-    let storage = open_storage(&location.provider, &location.path).map_err(offline)?;
+    let storage = app
+        .storage
+        .open(&app.db.read, &location.id, &location.provider, &location.path)
+        .await
+        .map_err(offline)?;
     let mut entries = storage.list().await.map_err(offline)?;
     let mut objects: Vec<ObjectMeta> = Vec::new();
     let mut unreadable = Vec::new();

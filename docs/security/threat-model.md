@@ -3,7 +3,7 @@
 ## What is protected
 
 Accounts and sessions; private reading history; the media itself; the host's
-filesystem; later, provider credentials.
+filesystem; the keys to remote storage.
 
 ## Who might attack
 
@@ -35,7 +35,8 @@ shell access to the host is out of scope.
 | Import used to widen someone's access | Rules in [ADR 0008](../decisions/0008-import.md); every new account is in the preview and the audit log | Done |
 | XML entity expansion | The parser does not expand custom entities | Done |
 | Image bomb | Dimension and allocation limits before decode | Done |
-| Hostile audio container | FFprobe in its own process with timeout, output cap, demuxer allow-list, `file` protocol only | Done |
+| Hostile audio container | FFprobe in its own process with timeout, output cap, demuxer allow-list, `file` protocol only, or `http` only for a file in a bucket | Done |
+| Other programs reading a remote file through the address a scan opens | Loopback only, at a random 256-bit path, closed once the file is read. Someone with a shell on the host could see the path, which is out of scope | Done |
 | Hostile audio while converting it | FFmpeg in its own process with the same demuxer and protocol allow-lists; output goes to one listener, nothing is written to disk | Done |
 | Converting used to exhaust the server | Signed-in people with access to the book only; a limit on conversions at once; one is ended when nothing is read for 10 minutes | Done |
 | Spoofed `X-Forwarded-For` | Ignored unless the peer is in `SHELFPHONIC_TRUSTED_PROXIES` | Done |
@@ -43,8 +44,8 @@ shell access to the host is out of scope.
 | Access token in an address | Accepted only for files; 15 minutes | Done |
 | Secrets in logs | Tokens, passwords, playback addresses and query strings are never logged | Done |
 | Vulnerable dependency | `cargo deny` and `pnpm audit` in CI | Done |
-| SSRF through feeds, covers, remote sources | One guarded HTTP client, required before any outbound feature | Phase 3 |
-| Provider credentials at rest | Encrypted with a key kept outside the database | Phase 3 |
+| SSRF through feeds, covers, remote sources | One guarded client: public addresses only, plus networks the operator lists; never link-local or known cloud metadata addresses; names checked at each connection; no redirects or proxies | Done for S3 |
+| Provider credentials at rest | AES-256-GCM with a key file outside the database, bound to the row; never returned by the API or logged | Done |
 | Malicious plugin | WebAssembly isolation, declared permissions | Later |
 
 ## Accepted risks

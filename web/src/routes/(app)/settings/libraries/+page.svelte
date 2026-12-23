@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
 	import { api, ok } from '#lib/api/client.ts';
+	import BucketFields from '#lib/components/BucketFields.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { count } from '#lib/format.ts';
@@ -10,13 +11,21 @@
 	let { data } = $props();
 	let name = $state('');
 	let path = $state('');
+	let place = $state<'folder' | 'bucket'>('folder');
+	let bucket = $state({
+		endpoint: '',
+		region: '',
+		bucket: '',
+		prefix: '',
+		access_key: '',
+		secret_key: ''
+	});
 	const adding = new Task();
 
 	async function add(event: SubmitEvent) {
 		event.preventDefault();
-		const added = await adding.run(() =>
-			ok(api.POST('/api/v1/libraries', { body: { name, paths: [path] } }))
-		);
+		const body = place === 'folder' ? { name, paths: [path] } : { name, s3: bucket };
+		const added = await adding.run(() => ok(api.POST('/api/v1/libraries', { body })));
 		if (added) await goto('/activity');
 	}
 </script>
@@ -45,14 +54,29 @@
 	</p>
 	<form class="mt-4 flex max-w-md flex-col gap-4" onsubmit={add}>
 		<Field label="Name" placeholder="Audiobooks" bind:value={name} maxlength={80} required />
-		<Field
-			label="Folder"
-			hint="The full path on the server. In Docker, the path inside the container, such as /media/audiobooks."
-			bind:value={path}
-			autocapitalize="none"
-			spellcheck={false}
-			required
-		/>
+		<fieldset class="flex flex-wrap gap-x-6">
+			<legend class="font-medium">Where are the files?</legend>
+			<label class="flex min-h-11 items-center gap-2">
+				<input type="radio" value="folder" bind:group={place} />
+				On this server
+			</label>
+			<label class="flex min-h-11 items-center gap-2">
+				<input type="radio" value="bucket" bind:group={place} />
+				In an S3 bucket
+			</label>
+		</fieldset>
+		{#if place === 'folder'}
+			<Field
+				label="Folder"
+				hint="The full path on the server. In Docker, the path inside the container, such as /media/audiobooks."
+				bind:value={path}
+				autocapitalize="none"
+				spellcheck={false}
+				required
+			/>
+		{:else}
+			<BucketFields bind:bucket />
+		{/if}
 		{#if adding.error}<Notice>{adding.error}</Notice>{/if}
 		<button class="button button-main self-start" disabled={adding.busy}>Add and scan</button>
 	</form>

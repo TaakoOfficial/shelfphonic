@@ -6,7 +6,7 @@
 `docker-compose.yml`. What that file sets up:
 
 - Your books are mounted read-only. Shelfphonic never writes to them.
-- Everything it stores is in the `data` volume: the database, covers and signing key.
+- Everything it stores is in the `data` volume: the database, covers, keys and, for libraries in a bucket, cached files.
 - The server runs as user 1000 with no special privileges on a read-only system.
 
 **Permissions.** User 1000 must be able to read your books. If they belong to someone else,
@@ -36,7 +36,8 @@ As supplied, only the computer running Shelfphonic can open it. Before you chang
 1. Put `SHELFPHONIC_SETUP_TOKEN=<a long random value>` in a file named `.env` beside
    `docker-compose.yml`, or create your account first.
 2. Use HTTPS for anything beyond your own network. Without it, passwords can be read on the
-   way. Shelfphonic leaves HTTPS to a reverse proxy.
+   way. Shelfphonic leaves HTTPS to a reverse proxy. Without it, browsers also won't keep the
+   app for opening without a connection, except on the computer running it.
 
 Then remove `127.0.0.1:` from the port in `docker-compose.yml`, unless the proxy runs on the
 same computer.
@@ -129,6 +130,17 @@ docker compose up --detach
 ```
 
 The database being replaced is kept beside the new one.
+
+**Libraries in an S3 bucket.** The keys to the bucket are in the database, encrypted with
+`secrets.key` in the data folder, and the backup does not include that file. Copy it once, and
+keep it apart from your backups:
+
+```sh
+docker compose cp shelfphonic:/data/secrets.key .
+```
+
+Restored without it, those libraries are still listed, and you enter their keys again with
+**Change keys**. The `cache` folder never needs a backup.
 
 ## Upgrades
 

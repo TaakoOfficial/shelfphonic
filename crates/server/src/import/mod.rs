@@ -647,7 +647,8 @@ async fn folders(
     matches: &Matches,
 ) -> Result<Vec<FolderReport>> {
     let locations: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT s.id, s.path, l.name FROM storage_locations s JOIN libraries l ON l.id = s.library_id",
+        "SELECT s.id, s.path, l.name FROM storage_locations s JOIN libraries l ON l.id = s.library_id
+         WHERE s.provider = 'local'",
     )
     .fetch_all(conn)
     .await?;

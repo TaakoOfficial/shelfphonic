@@ -15,6 +15,8 @@ services:
       # Asked for once, when the first account is made. Set it in a file named .env
       # before the server is reachable by others.
       SHELFPHONIC_SETUP_TOKEN: ${SHELFPHONIC_SETUP_TOKEN:-}
+      # Addresses on your own network that an S3 server may be at, such as 192.168.1.10.
+      SHELFPHONIC_OUTBOUND_ALLOW: ${SHELFPHONIC_OUTBOUND_ALLOW:-}
     read_only: true
     tmpfs:
       - /tmp

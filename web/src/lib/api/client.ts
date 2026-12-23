@@ -9,6 +9,7 @@ export type Edition = Schemas['Edition'];
 export type Chapter = Schemas['Chapter'];
 export type Progress = Schemas['Progress'];
 export type Library = Schemas['Library'];
+export type NewS3 = Schemas['NewS3'];
 export type Job = Schemas['Job'];
 export type User = Schemas['User'];
 export type Cover = Schemas['Cover'];

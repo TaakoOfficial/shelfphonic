@@ -94,7 +94,7 @@ pub async fn content(
     if !viewer.can_download() {
         return Err(AppError::forbidden());
     }
-    serve(file, "attachment", &request).await
+    serve(&app, file, "attachment", &request).await
 }
 
 /// Play an audio file. Needs no download permission. Supports byte ranges.
@@ -112,5 +112,5 @@ pub async fn stream(
     if !content_type(&file.format).starts_with("audio/") {
         return Err(AppError::invalid("not_audio", "Only audio files can be played."));
     }
-    serve(file, "inline", &request).await
+    serve(&app, file, "inline", &request).await
 }

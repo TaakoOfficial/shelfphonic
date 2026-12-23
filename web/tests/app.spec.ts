@@ -56,6 +56,16 @@ test('sets up the server and scans a library', async ({ page }) => {
 	await page.getByLabel('Folder', { exact: true }).fill(join(media(), 'nowhere'));
 	await page.getByRole('button', { name: 'Add and scan' }).click();
 	await expect(page.getByRole('alert')).toContainText("can't open the folder");
+	// A bucket on a private address needs the administrator's say.
+	await page.getByLabel('In an S3 bucket').check();
+	await page.getByLabel('Server address').fill('http://192.168.1.10:9000');
+	await page.getByLabel('Bucket', { exact: true }).fill('books');
+	await page.getByLabel('Access key').fill('someone');
+	await page.getByLabel('Secret key').fill('something');
+	await accessible(page);
+	await page.getByRole('button', { name: 'Add and scan' }).click();
+	await expect(page.getByRole('alert')).toContainText("isn't allowed");
+	await page.getByLabel('On this server').check();
 	await page.getByLabel('Folder', { exact: true }).fill(media());
 	await page.getByRole('button', { name: 'Add and scan' }).click();
 
@@ -355,7 +365,7 @@ test('converts what the browser cannot play, and says so when that fails too', a
 	const jumped = page.waitForRequest(/\/converted\?start_ms=10000$/);
 	await position.fill('50000');
 	await jumped;
-	await expect.poll(seconds).toBeGreaterThanOrEqual(52);
+	await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(52);
 	expect(await seconds()).toBeLessThan(62);
 	// The end is not a place to convert from, and jumping there finishes the book.
 	await position.fill('80000');
@@ -546,4 +556,35 @@ test('works on a phone and by keyboard', async ({ page }) => {
 	await expect(page.getByRole('button', { name: 'Sidebar' })).toBeHidden();
 	await page.keyboard.press('Tab');
 	await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+});
+
+test('opens without a connection and keeps nothing private', async ({ page, context }) => {
+	await signIn(page, 'admin');
+	await page.evaluate(() => navigator.serviceWorker.ready);
+	const kept = () =>
+		page.evaluate(async () => {
+			const urls: string[] = [];
+			for (const name of await caches.keys()) {
+				for (const request of await (await caches.open(name)).keys()) urls.push(request.url);
+			}
+			return urls.map((url) => new URL(url).pathname);
+		});
+	await page
+		.getByRole('navigation', { name: 'Main' })
+		.getByRole('link', { name: 'Library' })
+		.click();
+	await expect(page.getByRole('link', { name: /Alice/ }).first()).toBeVisible();
+
+	await context.setOffline(true);
+	await page.reload();
+	await expect(page.getByRole('heading', { name: "Can't reach your server" })).toBeVisible();
+	await accessible(page);
+
+	// The connection returning is noticed, and the person is still signed in.
+	await context.setOffline(false);
+	await expect(page.getByRole('link', { name: /Alice/ }).first()).toBeVisible();
+	const urls = await kept();
+	expect(urls).toContain('/');
+	expect(urls.some((url) => url.startsWith('/_app/immutable/'))).toBe(true);
+	expect(urls.filter((url) => url.startsWith('/api/'))).toEqual([]);
 });

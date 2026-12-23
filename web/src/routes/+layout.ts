@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { api, ok } from '#lib/api/client.ts';
+import { api, ApiError, ok } from '#lib/api/client.ts';
 import { session } from '#lib/session.svelte.ts';
 
 export const ssr = false;
@@ -11,7 +11,16 @@ export async function load({ url }) {
 		if (open) redirect(307, '/');
 		return;
 	}
-	const { needs_setup } = await ok(api.GET('/api/v1/setup'));
+	let needs_setup;
+	try {
+		({ needs_setup } = await ok(api.GET('/api/v1/setup')));
+	} catch (error) {
+		// No connection, or a proxy answering for a server that is down. Not a sign-out.
+		if (error instanceof ApiError && [0, 502, 503, 504].includes(error.status)) {
+			return { unreachable: true };
+		}
+		throw error;
+	}
 	if (needs_setup) {
 		if (url.pathname !== '/setup') redirect(307, '/setup');
 	} else if (url.pathname !== '/login') {

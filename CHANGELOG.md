@@ -4,6 +4,9 @@
 
 First working version.
 
+- A library's folders can be in an S3 bucket
+- Backups from Audiobookshelf 2.3.0 can be imported; they were refused before
+- The web app opens without a connection and says the server can't be reached
 - Library folders are watched, and changes are scanned shortly after they happen
 - The web player converts audio that the browser can't play
 - Open apps are told of changes to playlists, collections and bookmarks

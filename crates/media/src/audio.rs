@@ -1,7 +1,7 @@
 //! Reads audio files by running FFprobe and FFmpeg as separate, constrained processes.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -16,6 +16,45 @@ use crate::{BookTags, MediaError, SeriesTag, cover};
 const DEMUXERS: &str = "mov,mp3,flac,ogg,wav,aac";
 const TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_PROBE_OUTPUT: u64 = 16 * 1024 * 1024;
+
+/// Where FFprobe and FFmpeg find a file.
+#[derive(Debug, Clone, Copy)]
+pub enum Input<'a> {
+    File(&'a Path),
+    /// An address on this machine that serves it, with byte ranges.
+    Http(&'a str),
+}
+
+impl<'a> From<&'a Path> for Input<'a> {
+    fn from(path: &'a Path) -> Self {
+        Self::File(path)
+    }
+}
+
+impl<'a> From<&'a PathBuf> for Input<'a> {
+    fn from(path: &'a PathBuf) -> Self {
+        Self::File(path)
+    }
+}
+
+impl Input<'_> {
+    /// Adds what comes last on the command line before the output, allowing only the protocol
+    /// this input needs.
+    fn add_to(self, command: &mut Command) {
+        match self {
+            Self::File(path) => {
+                command
+                    .args(["-protocol_whitelist", "file,pipe", "-format_whitelist", DEMUXERS, "-i"])
+                    .arg(path);
+            }
+            Self::Http(url) => {
+                // A proxy set for the server must not be asked for an address on this machine.
+                command.env_remove("http_proxy");
+                command.args(["-protocol_whitelist", "http,tcp", "-format_whitelist", DEMUXERS, "-i", url]);
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct AudioTools {
@@ -63,13 +102,16 @@ impl AudioTools {
             .is_ok_and(|s| s.success())
     }
 
-    pub async fn probe(&self, path: &Path) -> Result<AudioInfo, MediaError> {
+    pub async fn probe(&self, input: impl Into<Input<'_>>) -> Result<AudioInfo, MediaError> {
         let mut command = Command::new(&self.ffprobe);
-        command
-            .args(["-v", "error", "-protocol_whitelist", "file"])
-            .args(["-format_whitelist", DEMUXERS])
-            .args(["-print_format", "json", "-show_format", "-show_streams", "-show_chapters", "-i"])
-            .arg(path);
+        command.args(["-v", "error"]).args([
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            "-show_chapters",
+        ]);
+        input.into().add_to(&mut command);
         let output = run(command, "ffprobe", MAX_PROBE_OUTPUT).await?;
         parse_probe(&output)
     }
@@ -94,13 +136,11 @@ impl AudioTools {
     }
 
     /// Returns the embedded artwork exactly as stored in the file.
-    pub async fn extract_cover(&self, path: &Path) -> Result<Vec<u8>, MediaError> {
+    pub async fn extract_cover(&self, input: impl Into<Input<'_>>) -> Result<Vec<u8>, MediaError> {
         let mut command = Command::new(&self.ffmpeg);
-        command
-            .args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"])
-            .args(["-format_whitelist", DEMUXERS, "-i"])
-            .arg(path)
-            .args(["-map", "0:v:0", "-c", "copy", "-frames:v", "1", "-f", "image2pipe", "pipe:1"]);
+        command.args(["-v", "error", "-nostdin"]);
+        input.into().add_to(&mut command);
+        command.args(["-map", "0:v:0", "-c", "copy", "-frames:v", "1", "-f", "image2pipe", "pipe:1"]);
         run(command, "ffmpeg", cover::MAX_SOURCE_BYTES).await
     }
 }

@@ -13,8 +13,8 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
 use crate::App;
 use crate::catalog::FileLocation;
+use crate::delivery::storage_error;
 use crate::error::{AppError, Result};
-use crate::scanner::open_storage;
 
 const CHUNK: usize = 64 * 1024;
 /// How long FFmpeg may take to produce something.
@@ -39,16 +39,16 @@ pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Respo
     if app.config.max_transcodes == 0 {
         return Err(AppError::not_found("conversion_off", "Converting audio is turned off."));
     }
-    let storage = open_storage(&file.provider, &file.root).map_err(AppError::internal)?;
-    let key = shelfphonic_storage::ObjectKey::new(file.path).map_err(AppError::internal)?;
-    let path = storage
-        .local_path(&key)
-        .await
-        .map_err(|_| AppError::not_found("file_missing", "This file is no longer in storage."))?
-        .ok_or_else(cannot)?;
+    // Taken before anything is fetched, so that this also limits downloads from a bucket.
     let permit: OwnedSemaphorePermit =
         Arc::clone(&app.transcodes).try_acquire_owned().map_err(|_| AppError::busy())?;
-
+    let storage = app
+        .storage
+        .open(&app.db.read, &file.location_id, &file.provider, &file.root)
+        .await
+        .map_err(storage_error)?;
+    let key = shelfphonic_storage::ObjectKey::new(file.path).map_err(AppError::internal)?;
+    let path = storage.local_path(&key).await.map_err(storage_error)?.ok_or_else(cannot)?;
     let mut child = app.audio_tools().convert(&path, start_ms.max(0)).map_err(AppError::internal)?;
     let mut output = child.stdout.take().ok_or_else(cannot)?;
     // Waiting for the first piece lets a failure answer with an error instead of silence.

@@ -24,6 +24,24 @@ Mary Shelley/
 - An ebook beside an audiobook's tracks becomes a second edition of that book.
 - A book keeps its place in Shelfphonic when you move or rename its files.
 
+## Files in an S3 bucket
+
+A library's folder can be in a bucket of Amazon S3 or a server that speaks the same protocol.
+Choose **In an S3 bucket** when adding a library, or **Add a folder in an S3 bucket** under its
+**Options**. Shelfphonic only reads, so give it keys that can only read and list.
+
+- A server on your own network has to be allowed first with
+  [`SHELFPHONIC_OUTBOUND_ALLOW`](configuration/README.md).
+- A scan reads only the parts of an audiobook that describe it, and of other files only the ends.
+  EPUBs and cover images are downloaded whole.
+- Playing and downloading fetch only what is asked for. Converting audio fetches the whole file
+  first, so it can take a while to start.
+- Changes in a bucket aren't noticed by themselves. Set **Look for changes** or choose **Scan now**.
+- If the bucket can't be reached, nothing is marked missing. A book whose files can't be fetched,
+  for example with keys that may list but not read, is left as it was and the scan says so.
+- A single file larger than the cache (`SHELFPHONIC_CACHE_MB`, 10 GB unless changed) can't be
+  converted, and an EPUB that large can't be scanned.
+
 ## Correcting a book
 
 Open the book and choose **Edit details**. Your files don't change. Scans leave alone every
@@ -62,6 +80,14 @@ offers the file. Apps and downloads always get the original.
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,
 but it can't stop a determined listener from saving what their browser plays.
 
+## Without a connection
+
+Once you have opened it, the web app still opens when the server can't be reached, says so, and
+tries again when your connection returns. A book that is already playing carries on as far as
+your browser has loaded it, and your place is sent once the server is back. Books can't be
+downloaded into the browser to play later. All of this needs HTTPS, unless you
+use the computer running Shelfphonic.
+
 ## Playlists and collections
 
 Choose **Add to a list** on a book. A **playlist** is yours alone. A **collection** is seen by
@@ -99,7 +125,7 @@ password, needs one from you under **People**.
 If a book isn't found, the report lists it. Books are recognised by their folder, or by ASIN, ISBN,
 or title and author together with their length.
 
-Only backups from Audiobookshelf 3.0.1 have been tried. Versions from 2.3 on should work.
+Backups from Audiobookshelf 2.3.0 up to 3.0.1 have been tried.
 
 ## Phone apps
 

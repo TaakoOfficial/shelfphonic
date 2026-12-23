@@ -1499,6 +1499,72 @@
         }
       }
     },
+    "/api/v1/libraries/{id}/locations/{location_id}/keys": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Replace the keys for a bucket, after checking that the new ones work",
+        "operationId": "libraries_set_keys",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/S3Keys"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Library"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/libraries/{id}/missing": {
       "delete": {
         "tags": [
@@ -1536,6 +1602,73 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/libraries/{id}/s3": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Add a folder in an S3 bucket to a library and scan it",
+        "operationId": "libraries_add_bucket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewS3"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Library"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3681,12 +3814,17 @@
         "type": "object",
         "required": [
           "id",
+          "kind",
           "path",
           "status"
         ],
         "properties": {
           "id": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`local` for a folder on the server, `s3` for one in a bucket."
           },
           "last_error": {
             "type": [
@@ -3834,8 +3972,7 @@
       "NewLibrary": {
         "type": "object",
         "required": [
-          "name",
-          "paths"
+          "name"
         ],
         "properties": {
           "name": {
@@ -3847,6 +3984,17 @@
               "type": "string"
             },
             "description": "Folders on the server."
+          },
+          "s3": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewS3",
+                "description": "A folder in a bucket, in place of or besides those."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -3858,6 +4006,39 @@
         ],
         "properties": {
           "path": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewS3": {
+        "type": "object",
+        "required": [
+          "endpoint",
+          "bucket",
+          "access_key",
+          "secret_key"
+        ],
+        "properties": {
+          "access_key": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Such as `https://s3.eu-central-1.amazonaws.com` or a server of your own."
+          },
+          "prefix": {
+            "type": "string",
+            "description": "The folder in the bucket. All of it if left empty."
+          },
+          "region": {
+            "type": "string",
+            "description": "`us-east-1` if left empty, which most servers other than Amazon's accept."
+          },
+          "secret_key": {
             "type": "string"
           }
         },
@@ -4144,6 +4325,22 @@
           "admin",
           "user"
         ]
+      },
+      "S3Keys": {
+        "type": "object",
+        "required": [
+          "access_key",
+          "secret_key"
+        ],
+        "properties": {
+          "access_key": {
+            "type": "string"
+          },
+          "secret_key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "ScanOptions": {
         "type": "object",

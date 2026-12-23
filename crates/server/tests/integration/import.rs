@@ -459,3 +459,28 @@ async fn collections_and_playlists_come_with_their_owners() {
     assert_eq!(person(&report, "ann")["playlists"], 0);
     assert_eq!(server.get("/lists").await.ok().as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_backup_from_before_book_lengths_were_stored_adds_up_the_files() {
+    let (server, _) = with_books().await;
+    // As 2.3.0 has it. The file left out of the book doesn't count, and nonsense does no harm.
+    let files = r#"[{"duration":2.5},{"duration":3.5},{"duration":99,"exclude":true},"odd"]"#;
+    let file = backup(
+        &[
+            "ALTER TABLE books DROP COLUMN duration; DELETE FROM migrationsMeta;".to_owned(),
+            user("root", "admin", "their own password", OPEN, "[]"),
+            format!(
+                "INSERT INTO books VALUES ('b1', 'One', NULL, NULL, 0, '{files}');
+                 INSERT INTO libraryItems VALUES ('i1', 'Ann Author/One', 'b1', 'book', 'lib', 'folder');"
+            ),
+            progress("root", "1", 3.0, false),
+        ]
+        .concat(),
+    )
+    .await;
+
+    let trial = server.upload(&server.admin, file).await.ok();
+    assert_eq!(trial["source_version"], Value::Null);
+    // The length agrees with the book here, so the position comes over.
+    assert_eq!(person(&trial, "admin")["positions_saved"], 1);
+}

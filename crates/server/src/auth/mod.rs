@@ -417,7 +417,7 @@ pub fn check_username(raw: &str) -> Result<&str> {
     Ok(name)
 }
 
-fn load_or_create_key(path: &Path) -> anyhow::Result<Vec<u8>> {
+pub(crate) fn load_or_create_key(path: &Path) -> anyhow::Result<Vec<u8>> {
     use std::io::Write;
     match std::fs::read(path) {
         Ok(key) if key.len() >= 32 => return Ok(key),

@@ -6,12 +6,14 @@ the browser.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SHELFPHONIC_DATA_DIR` | `data` (`/data` in the container) | Holds the database, covers and signing key. An uploaded backup is kept in it while you import. |
+| `SHELFPHONIC_DATA_DIR` | `data` (`/data` in the container) | Holds the database, covers, keys and cached files. An uploaded backup is kept in it while you import. |
 | `SHELFPHONIC_LISTEN` | `127.0.0.1:8484` (`0.0.0.0:8484` in the container) | Address and port |
 | `SHELFPHONIC_TRUSTED_PROXIES` | none | Addresses or networks, separated by commas, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. See [Installation](../installation/README.md#tell-shelfphonic-about-the-proxy). |
 | `SHELFPHONIC_MEDIA_ROOTS` | none | Folders, separated by commas. When set, libraries must be inside one of them. |
 | `SHELFPHONIC_SETUP_TOKEN` | none | When set, creating the first account requires this value |
 | `SHELFPHONIC_APP_API` | `true` | `false` turns off the [API for Audiobookshelf apps](../abs-compatibility/README.md) |
+| `SHELFPHONIC_OUTBOUND_ALLOW` | none | Addresses or networks, separated by commas, on your own network that an S3 server may be at, such as `192.168.1.10`. Public addresses need no entry. Link-local and cloud metadata addresses are always refused. |
+| `SHELFPHONIC_CACHE_MB` | `10240` | Space for local copies of files that are in a bucket, kept in the data folder. It can be exceeded by the files fetched in the last minute. A larger single file can't be converted. |
 | `SHELFPHONIC_SCAN_WORKERS` | `2` | Books read at once during a scan, 1 to 32. Raise it for fast disks. |
 | `SHELFPHONIC_WATCH_DELAY` | `30` | Seconds a library folder must be quiet after a change before it is scanned, up to 3600. A folder that never goes quiet is scanned after ten times this. `0` turns watching off. |
 | `SHELFPHONIC_MAX_TRANSCODES` | `4` | Audio files converted at once for browsers that can't play them, up to 64. Each uses about one FFmpeg process. `0` turns converting off. |

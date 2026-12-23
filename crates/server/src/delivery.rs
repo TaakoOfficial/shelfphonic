@@ -10,7 +10,6 @@ use shelfphonic_storage::{ByteRange, ObjectKey, StorageError};
 use crate::App;
 use crate::catalog;
 use crate::error::{AppError, Result};
-use crate::scanner::open_storage;
 
 pub async fn cover_image(
     app: &App,
@@ -58,7 +57,7 @@ pub fn content_type(format: &str) -> &'static str {
 }
 
 #[derive(Debug, PartialEq)]
-enum Requested {
+pub(crate) enum Requested {
     Whole,
     Part(ByteRange),
     Unsatisfiable,
@@ -66,7 +65,7 @@ enum Requested {
 
 /// Reads a single-range `Range` header. Anything else, including several ranges, gets
 /// the whole file, as RFC 9110 allows.
-fn parse_range(header: Option<&str>, size: u64) -> Requested {
+pub(crate) fn parse_range(header: Option<&str>, size: u64) -> Requested {
     let Some((start, end)) = header
         .and_then(|h| h.strip_prefix("bytes="))
         .filter(|h| !h.contains(','))
@@ -100,7 +99,7 @@ fn disposition(kind: &str, name: &str) -> String {
     format!("{kind}; filename*=UTF-8''{encoded}")
 }
 
-fn storage_error(error: StorageError) -> AppError {
+pub fn storage_error(error: StorageError) -> AppError {
     match error {
         StorageError::NotFound => AppError::not_found("file_missing", "This file is no longer in storage."),
         StorageError::Unavailable(_) => AppError::storage_unavailable(),
@@ -108,8 +107,17 @@ fn storage_error(error: StorageError) -> AppError {
     }
 }
 
-pub async fn serve(file: catalog::FileLocation, kind: &str, request: &HeaderMap) -> Result<Response> {
-    let storage = open_storage(&file.provider, &file.root).map_err(storage_error)?;
+pub async fn serve(
+    app: &App,
+    file: catalog::FileLocation,
+    kind: &str,
+    request: &HeaderMap,
+) -> Result<Response> {
+    let storage = app
+        .storage
+        .open(&app.db.read, &file.location_id, &file.provider, &file.root)
+        .await
+        .map_err(storage_error)?;
     let key = ObjectKey::new(file.path).map_err(AppError::internal)?;
     let meta = storage.stat(&key).await.map_err(storage_error)?;
     let etag = format!("\"{:x}-{:x}\"", meta.size, meta.modified_ms);

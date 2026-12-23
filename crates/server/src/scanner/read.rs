@@ -2,14 +2,16 @@
 
 use std::path::{Path, PathBuf};
 
-use shelfphonic_media::audio::{AudioInfo, AudioTools, Chapter};
+use futures::StreamExt;
+use shelfphonic_media::audio::{AudioInfo, AudioTools, Chapter, Input};
 use shelfphonic_media::cover::{self, StoredCover};
 use shelfphonic_media::text::natural_cmp;
 use shelfphonic_media::{BookTags, MediaError, epub, fingerprint, naming};
-use shelfphonic_storage::{ObjectMeta, StorageError, StorageProvider};
+use shelfphonic_storage::{ByteRange, ObjectMeta, StorageError, StorageProvider};
 
 use super::Task;
 use crate::catalog::EditionKind;
+use crate::relay::Relay;
 
 /// Stored instead of the modification time to make the next scan read the file again.
 const RETRY: i64 = -1;
@@ -42,8 +44,17 @@ impl ReadBook {
     }
 }
 
-/// Fails only when storage becomes unavailable. A bad file is recorded, not fatal.
-pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result<ReadBook, String> {
+pub enum ReadFailure {
+    /// Storage is gone. Later books would fail the same way.
+    Offline(String),
+    /// This book's files couldn't be fetched. What is known about it must stay as it is.
+    Unfetched(String),
+}
+
+/// A bad file is recorded, not fatal.
+pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result<ReadBook, ReadFailure> {
+    let storage = task.storage.as_ref();
+    let copies = storage.capabilities().copies;
     let guessed = naming::from_path(&task.book.name_path);
     let mut editions = Vec::new();
     let mut artwork: Option<Vec<u8>> = None;
@@ -59,42 +70,76 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                 audio: None,
                 error: None,
             };
-            let path = match local_path(task.storage.as_ref(), meta).await? {
-                Ok(path) => path,
-                Err(reason) => {
-                    file.error = Some(reason);
-                    file.modified_ms = RETRY;
-                    files.push(file);
-                    continue;
+            let epub = found.kind == EditionKind::Ebook
+                && matches!(meta.key.extension().as_deref(), Some("epub" | "kepub"));
+            // Only the parts needed are read of a file that is elsewhere. An EPUB is small,
+            // and is read all over.
+            let path = if copies && !epub {
+                None
+            } else {
+                match local_path(storage, meta).await? {
+                    Ok(path) => Some(path),
+                    Err(reason) => {
+                        file.error = Some(reason);
+                        file.modified_ms = RETRY;
+                        files.push(file);
+                        continue;
+                    }
                 }
             };
-            match hash(path.clone()).await {
+            let hashed = match &path {
+                Some(path) => hash(path.clone()).await.map_err(StorageError::Io),
+                None => remote_hash(storage, meta).await,
+            };
+            match hashed {
                 Ok(hash) => file.fingerprint = hash,
-                Err(error) => record(&mut file, &error.into()),
+                Err(error) if copies => return Err(fetch_failure(storage, error).await),
+                Err(error) => record(&mut file, &MediaError::Io(std::io::Error::other(error))),
             }
             if file.error.is_none() {
-                match found.kind {
-                    EditionKind::Audiobook => match tools.probe(&path).await {
-                        Ok(info) => {
-                            if artwork.is_none() && info.has_cover {
-                                artwork = tools.extract_cover(&path).await.ok();
+                match (found.kind, &path) {
+                    (EditionKind::Audiobook, _) => {
+                        let relay = match path {
+                            Some(_) => None,
+                            None => Some(
+                                Relay::open(task.storage.clone(), meta)
+                                    .await
+                                    .map_err(|e| ReadFailure::Unfetched(e.to_string()))?,
+                            ),
+                        };
+                        let input = match (&relay, &path) {
+                            (Some(relay), _) => Input::Http(relay.url()),
+                            (None, Some(path)) => Input::File(path),
+                            (None, None) => continue,
+                        };
+                        match tools.probe(input).await {
+                            Ok(info) => {
+                                if artwork.is_none() && info.has_cover {
+                                    artwork = tools.extract_cover(input).await.ok();
+                                }
+                                file.audio = Some(info);
                             }
-                            file.audio = Some(info);
+                            Err(error) => record(&mut file, &error),
+                        }
+                        // Whatever was made of a file that didn't all arrive is worthless.
+                        if let Some(reason) = relay.as_ref().and_then(Relay::failure) {
+                            let error = StorageError::Unavailable(reason.to_owned());
+                            return Err(fetch_failure(storage, error).await);
+                        }
+                    }
+                    (EditionKind::Ebook, Some(path)) if epub => match read_epub(path.clone()).await {
+                        Ok(info) => {
+                            tags = info.tags;
+                            artwork = artwork.or(info.cover);
                         }
                         Err(error) => record(&mut file, &error),
                     },
-                    EditionKind::Ebook => {
-                        if matches!(meta.key.extension().as_deref(), Some("epub" | "kepub")) {
-                            match read_epub(path).await {
-                                Ok(info) => {
-                                    tags = info.tags;
-                                    artwork = artwork.or(info.cover);
-                                }
-                                Err(error) => record(&mut file, &error),
-                            }
-                        }
-                    }
+                    (EditionKind::Ebook, _) => {}
                 }
+            }
+            // Only damage is the file's own fault; anything else went wrong with the copy.
+            if copies && file.modified_ms == RETRY {
+                return Err(ReadFailure::Unfetched(file.error.unwrap_or_default()));
             }
             files.push(file);
         }
@@ -124,17 +169,50 @@ fn record(file: &mut ReadFile, error: &MediaError) {
     }
 }
 
-/// Outer error: storage is gone. Inner error: only this file is.
+/// Why a file couldn't be had. A fetched copy that fails says nothing about the file, so the
+/// book is left alone, unless the whole storage is gone.
+async fn fetch_failure(storage: &dyn StorageProvider, error: StorageError) -> ReadFailure {
+    match storage.health().await {
+        Err(gone) => ReadFailure::Offline(gone.to_string()),
+        Ok(()) => ReadFailure::Unfetched(error.to_string()),
+    }
+}
+
+/// Outer error: the book can't be read now. Inner error: only this file is bad.
 async fn local_path(
     storage: &dyn StorageProvider,
     meta: &ObjectMeta,
-) -> Result<Result<PathBuf, String>, String> {
+) -> Result<Result<PathBuf, String>, ReadFailure> {
     match storage.local_path(&meta.key).await {
         Ok(Some(path)) => Ok(Ok(path)),
         Ok(None) => Ok(Err("this storage type can't be scanned yet".into())),
-        Err(e @ StorageError::Unavailable(_)) => Err(e.to_string()),
+        Err(e) if storage.capabilities().copies => Err(fetch_failure(storage, e).await),
+        Err(e @ StorageError::Unavailable(_)) => Err(ReadFailure::Offline(e.to_string())),
         Err(e) => Ok(Err(e.to_string())),
     }
+}
+
+/// The same fingerprint as for a local file, from only the parts it is made of.
+async fn remote_hash(storage: &dyn StorageProvider, meta: &ObjectMeta) -> Result<String, StorageError> {
+    let mut samples = [Vec::new(), Vec::new()];
+    for (part, bytes) in fingerprint::samples(meta.size).into_iter().zip(&mut samples) {
+        if part.is_empty() {
+            continue;
+        }
+        let range = ByteRange { start: part.start, end: part.end };
+        let mut stream = storage.read(&meta.key, Some(range)).await?;
+        while let Some(piece) = stream.next().await {
+            bytes.extend_from_slice(&piece?);
+            if bytes.len() as u64 > part.end - part.start {
+                break;
+            }
+        }
+        if bytes.len() as u64 != part.end - part.start {
+            return Err(StorageError::Unavailable("the file arrived incomplete".into()));
+        }
+    }
+    let [head, tail] = samples;
+    Ok(fingerprint::from_samples(meta.size, &head, &tail))
 }
 
 async fn hash(path: PathBuf) -> std::io::Result<String> {
@@ -152,13 +230,24 @@ async fn find_cover(
     task: &Task,
     embedded: Option<Vec<u8>>,
     dir: &Path,
-) -> Result<Option<StoredCover>, String> {
+) -> Result<Option<StoredCover>, ReadFailure> {
+    let storage = task.storage.as_ref();
     for key in &task.book.images {
-        let small_enough = task.storage.stat(key).await.is_ok_and(|m| m.size <= cover::MAX_SOURCE_BYTES);
+        let small_enough = match storage.stat(key).await {
+            Ok(meta) => meta.size <= cover::MAX_SOURCE_BYTES,
+            Err(e) if storage.capabilities().copies => return Err(fetch_failure(storage, e).await),
+            Err(_) => false,
+        };
         if !small_enough {
             continue;
         }
-        if let Ok(Some(path)) = task.storage.local_path(key).await
+        let path = match storage.local_path(key).await {
+            Ok(path) => path,
+            // Going on would swap the book's cover for a lesser one.
+            Err(e) if storage.capabilities().copies => return Err(fetch_failure(storage, e).await),
+            Err(_) => None,
+        };
+        if let Some(path) = path
             && let Ok(bytes) = tokio::fs::read(path).await
             && let Some(stored) = store_cover(bytes, dir).await
         {

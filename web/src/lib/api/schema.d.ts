@@ -530,6 +530,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/libraries/{id}/locations/{location_id}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the keys for a bucket, after checking that the new ones work */
+        put: operations["libraries_set_keys"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/libraries/{id}/missing": {
         parameters: {
             query?: never;
@@ -542,6 +559,23 @@ export interface paths {
         post?: never;
         /** Forget books whose files are gone */
         delete: operations["libraries_purge_missing"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/{id}/s3": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a folder in an S3 bucket to a library and scan it */
+        post: operations["libraries_add_bucket"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1129,6 +1163,8 @@ export interface components {
         };
         Location: {
             id: string;
+            /** @description `local` for a folder on the server, `s3` for one in a bucket. */
+            kind: string;
             last_error?: string | null;
             path: string;
             /** @description `unknown`, `online` or `offline`, as of the last scan. */
@@ -1171,10 +1207,22 @@ export interface components {
         NewLibrary: {
             name: string;
             /** @description Folders on the server. */
-            paths: string[];
+            paths?: string[];
+            s3?: components["schemas"]["NewS3"] | null;
         };
         NewLocation: {
             path: string;
+        };
+        NewS3: {
+            access_key: string;
+            bucket: string;
+            /** @description Such as `https://s3.eu-central-1.amazonaws.com` or a server of your own. */
+            endpoint: string;
+            /** @description The folder in the bucket. All of it if left empty. */
+            prefix?: string;
+            /** @description `us-east-1` if left empty, which most servers other than Amazon's accept. */
+            region?: string;
+            secret_key: string;
         };
         NewUser: {
             all_libraries: boolean;
@@ -1265,6 +1313,10 @@ export interface components {
         };
         /** @enum {string} */
         Role: "admin" | "user";
+        S3Keys: {
+            access_key: string;
+            secret_key: string;
+        };
         ScanOptions: {
             /**
              * @description Accept that a folder which used to hold files is now empty.
@@ -2648,6 +2700,48 @@ export interface operations {
             };
         };
     };
+    libraries_set_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3Keys"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     libraries_purge_missing: {
         parameters: {
             query?: never;
@@ -2676,6 +2770,55 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    libraries_add_bucket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewS3"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

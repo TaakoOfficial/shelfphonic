@@ -15,7 +15,10 @@ pub mod jobs;
 mod listening;
 mod lists;
 mod progress;
+mod relay;
+mod remote;
 pub mod scanner;
+mod secrets;
 mod transcode;
 mod watch;
 mod web;
@@ -37,6 +40,7 @@ pub struct App {
     pub db: Db,
     pub auth: Auth,
     pub jobs: Jobs,
+    storage: remote::Remotes,
     /// Held while an import runs, so that there is only one.
     importing: tokio::sync::Mutex<()>,
     started_at: i64,
@@ -74,6 +78,7 @@ impl App {
         let app = Arc::new(Self {
             auth: Auth::new(db.clone(), &config.key_path())?,
             jobs: Jobs::new(db.clone()),
+            storage: remote::Remotes::new(&config)?,
             importing: tokio::sync::Mutex::default(),
             started_at: db::now_ms(),
             changes: broadcast::channel(256).0,

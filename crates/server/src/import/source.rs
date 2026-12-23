@@ -301,6 +301,19 @@ impl Backup {
         )))
         .fetch_all(pool)
         .await?;
+        // Early versions didn't store a book's length, only that of each of its files.
+        let stored: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('books') WHERE name = 'duration')",
+        )
+        .fetch_one(pool)
+        .await?;
+        let duration = if stored {
+            "b.duration"
+        } else {
+            "(SELECT SUM(CAST(f.value ->> '$.duration' AS REAL))
+              FROM json_each(CASE WHEN json_valid(b.audioFiles) THEN b.audioFiles ELSE '[]' END) f
+              WHERE CASE WHEN f.type = 'object' THEN COALESCE(f.value ->> '$.exclude', 0) = 0 ELSE 0 END)"
+        };
         let mut items: Vec<Item> = sqlx::query_as(AssertSqlSafe(format!(
             "SELECT CAST(i.id AS TEXT) AS id, CAST(b.id AS TEXT) AS media_id,
                     COALESCE(CAST(i.libraryId AS TEXT), '') AS library_id,
@@ -310,7 +323,7 @@ impl Backup {
                     CASE WHEN json_valid(b.audioFiles) THEN COALESCE(json_array_length(b.audioFiles), 0) > 0
                          ELSE 0 END AS has_audio
              FROM libraryItems i JOIN books b ON b.id = i.mediaId WHERE i.mediaType = 'book'",
-            seconds("b.duration"),
+            seconds(duration),
         )))
         .fetch_all(pool)
         .await?;

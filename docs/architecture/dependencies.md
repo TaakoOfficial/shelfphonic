@@ -8,16 +8,19 @@ comes from somewhere other than crates.io. `pnpm audit` checks the web packages.
 
 ## In the server
 
-About 300 Rust packages, all under MIT, Apache-2.0, BSD-3-Clause, Zlib or Unicode-3.0, or
-offering one of those as a choice. All can be part of an AGPL-3.0 program. The direct ones:
+Every Rust package is under one of MIT, Apache-2.0, BSD-3-Clause, Zlib, Unicode-3.0, ISC,
+BSL-1.0, CC0-1.0 or CDLA-Permissive-2.0 (the last covers a list of certificates), or offers one of
+those as a choice. All can be part of an AGPL-3.0 program. The direct ones:
 
 | Purpose | Packages | Licence |
 | --- | --- | --- |
 | Web server | axum, tower-http, tokio, tokio-util, futures, bytes, mime_guess | MIT or MIT/Apache-2.0 |
 | Database | sqlx, which includes SQLite (public domain) | MIT/Apache-2.0 |
-| Security | argon2, bcrypt (only for imported passwords), jsonwebtoken, getrandom, subtle, blake3, ipnet | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0 |
+| Security | argon2, bcrypt (only for imported passwords), jsonwebtoken, getrandom, subtle, blake3, ipnet, aws-lc-rs (stored keys) | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0, ISC |
 | Media | quick-xml, zip, image, unicode-normalization | MIT or MIT/Apache-2.0, Unicode-3.0 |
 | API description | utoipa, utoipa-axum | MIT/Apache-2.0 |
+| Watching folders | notify, same-file | CC0-1.0, MIT/Unlicense |
+| Remote storage | object_store, reqwest, with aws-lc for TLS and signing | MIT/Apache-2.0, ISC |
 | Everything else | clap, serde, serde_json, tracing, tracing-subscriber, thiserror, anyhow, uuid, async-trait, rust-embed, dunce, tempfile | MIT or MIT/Apache-2.0 |
 
 ## In the web client

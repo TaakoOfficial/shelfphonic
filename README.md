@@ -62,10 +62,10 @@ Before letting other computers reach it, read
   can't play a file. Converting has only been tried in Chromium; Safari may refuse the stream.
 - Tested support for Audiobookshelf apps
 - Podcasts and comics
-- S3, WebDAV and other remote storage. Folders your system has mounted do work.
+- WebDAV and other remote storage besides S3. Folders your system has mounted do work.
 - Looking up details online
 - PostgreSQL. SQLite is the only database.
-- Opening the web app or playing without a connection
+- Downloading books into the browser to read or play without a connection
 
 The [backlog](docs/development/backlog.md) says what comes next.
 
