@@ -10,6 +10,7 @@ pub mod config;
 pub mod db;
 mod delivery;
 pub mod error;
+mod import;
 pub mod jobs;
 mod listening;
 mod progress;
@@ -32,6 +33,8 @@ pub struct App {
     pub db: Db,
     pub auth: Auth,
     pub jobs: Jobs,
+    /// Held while an import runs, so that there is only one.
+    importing: tokio::sync::Mutex<()>,
     started_at: i64,
     changes: broadcast::Sender<ProgressChanged>,
 }
@@ -50,10 +53,12 @@ impl App {
         config.validate()?;
         std::fs::create_dir_all(config.covers_dir())
             .with_context(|| format!("cannot write to {}", config.data_dir.display()))?;
+        import::clear(&config.imports_dir()).context("cannot remove old uploads")?;
         let db = Db::open(&config.database_path()).await?;
         let app = Arc::new(Self {
             auth: Auth::new(db.clone(), &config.key_path())?,
             jobs: Jobs::new(db.clone()),
+            importing: tokio::sync::Mutex::default(),
             started_at: db::now_ms(),
             changes: broadcast::channel(256).0,
             config,

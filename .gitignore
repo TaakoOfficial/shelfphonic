@@ -8,5 +8,6 @@ node_modules
 .env
 *.log
 web/tests/.media-path
+web/tests/.backup.audiobookshelf
 __pycache__
 .impeccable

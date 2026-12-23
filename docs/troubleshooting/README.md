@@ -20,6 +20,13 @@ container started may stay invisible to it: run `docker compose restart`.
 
 **"FFprobe could not be started".** Install FFmpeg, or set `SHELFPHONIC_FFPROBE` to its path.
 
+**An import can't find the books.** Add the same folders as libraries and let the scan finish, then
+choose the backup again. The report shows, for each folder of the other server, where its books
+were found.
+
+**An import says the proxy refuses the file.** Backups include covers and can be large. Raise the
+proxy's limit (`client_max_body_size` in nginx), or connect to the server directly.
+
 **Everyone is told to wait before signing in again.** Behind a proxy, all visitors look like
 one until you [name the proxy](../installation/README.md#tell-shelfphonic-about-the-proxy).
 

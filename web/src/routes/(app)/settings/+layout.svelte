@@ -7,7 +7,8 @@
 		...(session.user?.role === 'admin'
 			? [
 					{ href: '/settings/libraries', label: 'Libraries' },
-					{ href: '/settings/people', label: 'People' }
+					{ href: '/settings/people', label: 'People' },
+					{ href: '/settings/import', label: 'Import' }
 				]
 			: [])
 	]);

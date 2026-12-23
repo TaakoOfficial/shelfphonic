@@ -1,7 +1,7 @@
 //! Stretches of listening: what an app is playing now, and what it played while offline.
 
 use serde_json::Value;
-use sqlx::FromRow;
+use sqlx::{FromRow, QueryBuilder, SqliteConnection};
 
 use crate::auth::{Auth, Viewer};
 use crate::catalog::{self, EditionKind, FileLocation};
@@ -201,6 +201,34 @@ pub async fn import(db: &Db, viewer: &Viewer, offline: Offline<'_>) -> Result<bo
     .await?;
     let moment = Moment { position_ms: Some(offline.position_ms), finished: None, at: updated_at };
     Ok(progress::record(db, viewer, offline.edition_id, moment).await?.1)
+}
+
+/// Adds finished sessions from another server; at most 1,000. Ones already here are left
+/// alone. Returns how many were added.
+pub async fn bring(conn: &mut SqliteConnection, user_id: &str, sessions: &[Offline<'_>]) -> Result<u64> {
+    if sessions.is_empty() {
+        return Ok(0);
+    }
+    let mut query = QueryBuilder::new(
+        "INSERT INTO listening_sessions (id, user_id, edition_id, device, player, day, start_ms,
+            position_ms, listened_ms, started_at, updated_at, closed_at) ",
+    );
+    query.push_values(sessions, |mut row, s| {
+        row.push_bind(s.id)
+            .push_bind(user_id)
+            .push_bind(s.edition_id)
+            .push_bind(s.device.to_string())
+            .push_bind(s.player)
+            .push_bind(s.day.filter(|d| is_day(d)).map_or_else(|| utc_day(s.updated_at), str::to_owned))
+            .push_bind(s.start_ms.max(0))
+            .push_bind(s.position_ms.max(0))
+            .push_bind(s.listened_ms.clamp(0, 7 * DAY_MS))
+            .push_bind(s.started_at.clamp(0, s.updated_at))
+            .push_bind(s.updated_at)
+            .push_bind(s.updated_at);
+    });
+    query.push(" ON CONFLICT DO NOTHING");
+    Ok(query.build().execute(conn).await?.rows_affected())
 }
 
 /// The nth audio file (from 1) of what an open session plays. The id is the only

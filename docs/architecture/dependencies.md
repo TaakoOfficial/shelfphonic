@@ -15,10 +15,10 @@ offering one of those as a choice. All can be part of an AGPL-3.0 program. The d
 | --- | --- | --- |
 | Web server | axum, tower-http, tokio, tokio-util, futures, bytes, mime_guess | MIT or MIT/Apache-2.0 |
 | Database | sqlx, which includes SQLite (public domain) | MIT/Apache-2.0 |
-| Security | argon2, jsonwebtoken, getrandom, subtle, blake3, ipnet | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0 |
+| Security | argon2, bcrypt (only for imported passwords), jsonwebtoken, getrandom, subtle, blake3, ipnet | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0 |
 | Media | quick-xml, zip, image, unicode-normalization | MIT or MIT/Apache-2.0, Unicode-3.0 |
 | API description | utoipa, utoipa-axum | MIT/Apache-2.0 |
-| Everything else | clap, serde, serde_json, tracing, tracing-subscriber, thiserror, anyhow, uuid, async-trait, rust-embed, dunce | MIT or MIT/Apache-2.0 |
+| Everything else | clap, serde, serde_json, tracing, tracing-subscriber, thiserror, anyhow, uuid, async-trait, rust-embed, dunce, tempfile | MIT or MIT/Apache-2.0 |
 
 ## In the web client
 

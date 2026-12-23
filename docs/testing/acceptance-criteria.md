@@ -26,7 +26,8 @@ verified container, a list of known limits, and measurements where they apply.
 - At least two third-party clients complete login, browse, stream, seek, offline download
   and progress sync, recorded with versions in the compatibility matrix.
 - Late offline progress never replaces newer progress, and an intentional rewind survives.
-- An Audiobookshelf import runs as a dry run first and never changes the source.
+- An Audiobookshelf import runs as a dry run first and never changes the source. (Met: integration
+  tests, and a backup made by Audiobookshelf 3.0.1 compared through the API of both servers.)
 
 ## Phase 3
 

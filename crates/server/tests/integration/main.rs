@@ -2,6 +2,7 @@
 
 mod access;
 mod apps;
+mod import;
 mod library;
 mod progress;
 mod recovery;

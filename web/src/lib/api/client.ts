@@ -12,6 +12,7 @@ export type Library = Schemas['Library'];
 export type Job = Schemas['Job'];
 export type User = Schemas['User'];
 export type Cover = Schemas['Cover'];
+export type ImportReport = Schemas['ImportReport'];
 
 export class ApiError extends Error {
 	constructor(
@@ -44,7 +45,8 @@ export async function ok<T>(
 	let result;
 	try {
 		result = await call;
-	} catch {
+	} catch (error) {
+		if (error instanceof ApiError) throw error;
 		throw new ApiError(
 			"The server can't be reached. Check your connection and try again.",
 			'offline',
@@ -53,6 +55,35 @@ export async function ok<T>(
 	}
 	if (result.response.ok) return result.data as T;
 	throw toError(result.error, result.response.status);
+}
+
+/** Sends a file as it is. The generated client would hold all of it in memory. */
+export async function upload<T>(path: string, file: File): Promise<T> {
+	const send = () =>
+		fetch(path, {
+			method: 'POST',
+			headers: {
+				authorization: `Bearer ${session.token}`,
+				'content-type': 'application/octet-stream'
+			},
+			body: file
+		});
+	const answer = async () => {
+		await session.start();
+		let response = await send();
+		if (response.status === 401 && (await session.refresh())) response = await send();
+		// A proxy in front may answer with a page of its own.
+		const body: unknown = await response.json().catch(() => undefined);
+		if (response.status === 413) {
+			throw new ApiError(
+				'The proxy in front of the server refuses files this large. Raise its limit, or connect to the server directly.',
+				'too_large',
+				413
+			);
+		}
+		return response.ok ? { data: body as T, response } : { error: body, response };
+	};
+	return ok(answer());
 }
 
 export function toError(body: unknown, status: number): ApiError {

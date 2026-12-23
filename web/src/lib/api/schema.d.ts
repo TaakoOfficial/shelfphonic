@@ -244,6 +244,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/audiobookshelf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload an Audiobookshelf backup and see what importing it would do
+         * @description The body is the backup file itself. Nothing is imported yet. The backup is kept for an
+         *     hour, or until it is imported or discarded.
+         */
+        post: operations["imports_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/audiobookshelf/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Throw an uploaded backup away */
+        delete: operations["imports_discard"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/audiobookshelf/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import
+         * @description Everything is brought over, or nothing if something goes wrong. Importing the same
+         *     backup again adds nothing twice.
+         */
+        post: operations["imports_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/audiobookshelf/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** See what other choices would do */
+        post: operations["imports_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs": {
         parameters: {
             query?: never;
@@ -624,6 +700,16 @@ export interface components {
             role: components["schemas"]["Role"];
             username: string;
         };
+        /**
+         * @description What to do with one of the backup's accounts.
+         * @enum {string}
+         */
+        Action: "create" | "link" | "skip";
+        BookProblem: {
+            path: string;
+            reason: components["schemas"]["ProblemReason"];
+            title: string;
+        };
         Chapter: {
             /** Format: int64 */
             end_ms: number;
@@ -695,6 +781,39 @@ export interface components {
             /** @description Explanation for people. */
             message: string;
         };
+        FolderMatch: {
+            books: number;
+            library: string;
+            path: string;
+        };
+        FolderReport: {
+            books: number;
+            /** @description Where its books are here, most books first. */
+            found_in: components["schemas"]["FolderMatch"][];
+            library: string;
+            /** @description As the other server knew it. */
+            path: string;
+        };
+        /** @description People left out are matched by username, or get a new account. */
+        ImportChoices: {
+            people?: components["schemas"]["PersonChoice"][];
+        };
+        /** @description What an import did, or what it would do. */
+        ImportReport: {
+            /** @description False for a trial run, which changes nothing. */
+            applied: boolean;
+            /** @description Books with something to bring over that were found here. */
+            books_found: number;
+            /** @description Books with something to bring over that were not, or not fully. */
+            books_with_problems: number;
+            folders: components["schemas"]["FolderReport"][];
+            id: string;
+            left_out: components["schemas"]["LeftOut"];
+            people: components["schemas"]["PersonReport"][];
+            /** @description The first 300 of those. */
+            problems: components["schemas"]["BookProblem"][];
+            source_version?: string | null;
+        };
         Job: {
             /** Format: int64 */
             created_at: number;
@@ -713,6 +832,17 @@ export interface components {
         };
         /** @enum {string} */
         JobState: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+        /** @description Things in the backup that this server can't hold yet. */
+        LeftOut: {
+            /** Format: int64 */
+            collections: number;
+            /** @description Positions in books the other server had already forgotten. */
+            deleted_books: number;
+            ebook_positions: number;
+            /** Format: int64 */
+            playlists: number;
+            podcast_positions: number;
+        };
         Library: {
             id: string;
             /** Format: int64 */
@@ -800,12 +930,42 @@ export interface components {
             current_password: string;
             new_password: string;
         };
+        PersonChoice: {
+            action: components["schemas"]["Action"];
+            source_id: string;
+            /** @description The account to add to. Required with `link`. */
+            user_id?: string | null;
+        };
+        /** @enum {string} */
+        PersonNote: "username_taken" | "invalid_username" | "needs_password" | "limited_content" | "turned_off";
+        PersonReport: {
+            action: components["schemas"]["Action"];
+            /** Format: int64 */
+            bookmarks: number;
+            /** @description Libraries a new account may see. Missing when it sees all of them. */
+            libraries?: string[] | null;
+            /** Format: int64 */
+            listening_sessions: number;
+            notes: components["schemas"]["PersonNote"][];
+            /** @description Brought over by an earlier import. */
+            positions_already_here: number;
+            /** @description Left alone, because this person was somewhere else in the book more recently here. */
+            positions_newer_here: number;
+            positions_saved: number;
+            role: components["schemas"]["Role"];
+            source_id: string;
+            /** @description The account that receives everything. Missing for one that a trial run would make. */
+            user_id?: string | null;
+            username: string;
+        };
         PersonSummary: {
             id: string;
             name: string;
             /** Format: int64 */
             work_count: number;
         };
+        /** @enum {string} */
+        ProblemReason: "not_found" | "several" | "different_length";
         Progress: {
             finished: boolean;
             /** Format: int64 */
@@ -1572,6 +1732,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonSummary"][];
+                };
+            };
+        };
+    };
+    imports_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReport"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    imports_discard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    imports_apply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportChoices"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReport"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    imports_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportChoices"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReport"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

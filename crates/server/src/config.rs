@@ -78,6 +78,11 @@ impl Config {
         self.data_dir.join("covers")
     }
 
+    /// Uploaded backups of other servers, for as long as it takes to import them.
+    pub fn imports_dir(&self) -> PathBuf {
+        self.data_dir.join("imports")
+    }
+
     pub fn key_path(&self) -> PathBuf {
         self.data_dir.join("signing.key")
     }

@@ -1,6 +1,6 @@
 //! Places people marked in a recording. One per second of audio.
 
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::{FromRow, QueryBuilder, SqliteConnection};
 
 use crate::auth::Viewer;
 use crate::catalog;
@@ -31,13 +31,16 @@ pub async fn list(db: &Db, viewer: &Viewer, edition_id: Option<&str>) -> Result<
     Ok(query.build_query_as().fetch_all(&db.read).await?)
 }
 
+fn tidy(title: &str) -> String {
+    title.trim().chars().take(500).collect()
+}
+
 /// Adds a bookmark, or renames the one already at that second.
 pub async fn save(db: &Db, viewer: &Viewer, edition_id: &str, seconds: i64, title: &str) -> Result<Bookmark> {
     catalog::edition_length(&db.read, viewer, edition_id).await?;
     if seconds < 0 {
         return Err(AppError::invalid("invalid_bookmark", "A bookmark can't be before the start."));
     }
-    let title: String = title.trim().chars().take(500).collect();
     Ok(sqlx::query_as(
         "INSERT INTO bookmarks (user_id, edition_id, seconds, title, created_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (user_id, edition_id, seconds) DO UPDATE SET title = excluded.title
@@ -46,7 +49,7 @@ pub async fn save(db: &Db, viewer: &Viewer, edition_id: &str, seconds: i64, titl
     .bind(&viewer.user_id)
     .bind(edition_id)
     .bind(seconds)
-    .bind(title)
+    .bind(tidy(title))
     .bind(now_ms())
     .fetch_one(&db.write)
     .await?)
@@ -63,4 +66,28 @@ pub async fn remove(db: &Db, viewer: &Viewer, edition_id: &str, seconds: i64) ->
         return Err(AppError::not_found("bookmark_not_found", "There is no bookmark there."));
     }
     Ok(())
+}
+
+/// Adds a bookmark from another server, unless there is one at that second. Returns
+/// whether it was added.
+pub async fn bring(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    edition_id: &str,
+    seconds: i64,
+    title: &str,
+    created_at: i64,
+) -> Result<bool> {
+    let done = sqlx::query(
+        "INSERT INTO bookmarks (user_id, edition_id, seconds, title, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(edition_id)
+    .bind(seconds)
+    .bind(tidy(title))
+    .bind(created_at)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }

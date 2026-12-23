@@ -6,7 +6,7 @@ the browser.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SHELFPHONIC_DATA_DIR` | `data` (`/data` in the container) | Holds the database, covers and signing key |
+| `SHELFPHONIC_DATA_DIR` | `data` (`/data` in the container) | Holds the database, covers and signing key. An uploaded backup is kept in it while you import. |
 | `SHELFPHONIC_LISTEN` | `127.0.0.1:8484` (`0.0.0.0:8484` in the container) | Address and port |
 | `SHELFPHONIC_TRUSTED_PROXIES` | none | Addresses or networks, separated by commas, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. See [Installation](../installation/README.md#tell-shelfphonic-about-the-proxy). |
 | `SHELFPHONIC_MEDIA_ROOTS` | none | Folders, separated by commas. When set, libraries must be inside one of them. |

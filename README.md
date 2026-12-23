@@ -26,6 +26,8 @@ account to run.
 - Accounts for the people you live with, each limited to the libraries you choose
 - Scans that can be paused or cancelled, carry on after a restart, and never empty your
   library because a network drive was offline
+- [Moving from Audiobookshelf](docs/user-guide.md#moving-from-audiobookshelf): people, their place in
+  each audiobook, bookmarks and history, with a trial run first
 - A documented [HTTP API](docs/api/README.md)
 - Dark and light themes, phone to desktop, keyboard and screen reader support
 
@@ -54,7 +56,7 @@ Before letting other computers reach it, read
 
 - Reading ebooks in the browser
 - Converting audio that a browser can't play. The player says so and offers the file.
-- Tested support for Audiobookshelf apps, and importing from Audiobookshelf
+- Tested support for Audiobookshelf apps
 - Podcasts and comics
 - S3, WebDAV and other remote storage. Folders your system has mounted do work.
 - Looking up details online

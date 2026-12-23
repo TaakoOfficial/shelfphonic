@@ -143,6 +143,55 @@ pub async fn record(db: &Db, viewer: &Viewer, edition_id: &str, moment: Moment) 
     Ok((current, applied))
 }
 
+/// A position from another server.
+pub struct Past<'a> {
+    pub edition_id: &'a str,
+    pub position_ms: i64,
+    pub finished: bool,
+    pub at: i64,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
+}
+
+pub enum Brought {
+    Saved,
+    /// The same moment is already saved.
+    AlreadyHere,
+    /// This person was somewhere else in the book more recently.
+    NewerHere,
+}
+
+/// Stores a position from another server, by the same rule as any other: the newest wins.
+pub async fn bring(conn: &mut SqliteConnection, user_id: &str, past: &Past<'_>) -> Result<Brought> {
+    let done = sqlx::query(
+        "INSERT INTO progress (user_id, edition_id, position_ms, finished, updated_at, started_at, finished_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (user_id, edition_id) DO UPDATE SET position_ms = excluded.position_ms,
+           finished = excluded.finished, updated_at = excluded.updated_at,
+           started_at = MIN(progress.started_at, excluded.started_at), finished_at = excluded.finished_at
+         WHERE excluded.updated_at > progress.updated_at",
+    )
+    .bind(user_id)
+    .bind(past.edition_id)
+    .bind(past.position_ms)
+    .bind(past.finished)
+    .bind(past.at)
+    .bind(past.started_at)
+    .bind(past.finished_at)
+    .execute(&mut *conn)
+    .await?;
+    if done.rows_affected() == 1 {
+        return Ok(Brought::Saved);
+    }
+    let here: i64 =
+        sqlx::query_scalar("SELECT updated_at FROM progress WHERE user_id = ? AND edition_id = ?")
+            .bind(user_id)
+            .bind(past.edition_id)
+            .fetch_one(conn)
+            .await?;
+    Ok(if here == past.at { Brought::AlreadyHere } else { Brought::NewerHere })
+}
+
 pub async fn forget(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<()> {
     catalog::edition_length(&db.read, viewer, edition_id).await?;
     sqlx::query("DELETE FROM progress WHERE user_id = ? AND edition_id = ?")

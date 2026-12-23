@@ -19,6 +19,7 @@ use crate::error::{AppError, Result};
 use extract::ClientInfo;
 use limiter::Limiter;
 use password::Passwords;
+pub use password::{NO_PASSWORD, imported as imported_password};
 
 pub const ACCESS_TOKEN_SECS: i64 = 15 * 60;
 pub const SESSION_SECS: i64 = 30 * 24 * 60 * 60;
@@ -172,7 +173,15 @@ impl Auth {
         let stored = row.as_ref().map(|(_, hash, _)| hash.clone());
         let matches = self.passwords.verify(password, stored).await?;
         match row {
-            Some((id, _, true)) if matches => {
+            Some((id, hash, true)) if matches => {
+                if Passwords::is_outdated(&hash) {
+                    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?")
+                        .bind(self.passwords.hash(password).await?)
+                        .bind(&id)
+                        .bind(hash)
+                        .execute(&self.db.write)
+                        .await?;
+                }
                 self.limiter.forget(client.ip, username);
                 audit::record(&self.db, Some((&id, username)), "session.login", None, Some(client)).await;
                 self.start_session(&id, client).await

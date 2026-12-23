@@ -20,7 +20,7 @@ shell access to the host is out of scope.
 | Threat | Control | State |
 |---|---|---|
 | Password guessing | Argon2id; attempts limited per client address and per account; same work done for unknown users | Done |
-| Password hashing used to exhaust CPU or RAM | Concurrent hashes capped; password length capped | Done |
+| Password hashing used to exhaust CPU or RAM | Concurrent hashes capped; password length capped; costly imported hashes refused | Done |
 | Stolen refresh token | Single use, stored hashed; replaying an old one revokes the session once its successor has been used | Done |
 | Stolen access token | 15 minutes, and the session is checked on every request, so revocation is immediate | Done |
 | Someone else completes first-run setup | Optional `SHELFPHONIC_SETUP_TOKEN`; setup is atomic and closes for good | Done, opt-in |
@@ -30,6 +30,9 @@ shell access to the host is out of scope.
 | Path traversal | Validated key type, then resolved-path containment check | Done |
 | Admin session used to read arbitrary host folders | Optional `SHELFPHONIC_MEDIA_ROOTS` allow-list | Done, opt-in |
 | Decompression bomb in EPUB | Every entry read has a hard byte cap regardless of declared size; nothing is extracted to disk | Done |
+| Hostile or oversized backup to import | Administrators only; the upload and the database inside are each capped at 4 GB whatever size is declared; opened read-only with untrusted schema functions off | Done |
+| Password hashes in an uploaded backup | Only its database is kept, until imported or discarded, an hour at most; removed at start | Done |
+| Import used to widen someone's access | Rules in [ADR 0008](../decisions/0008-import.md); every new account is in the preview and the audit log | Done |
 | XML entity expansion | The parser does not expand custom entities | Done |
 | Image bomb | Dimension and allocation limits before decode | Done |
 | Hostile audio container | FFprobe in its own process with timeout, output cap, demuxer allow-list, `file` protocol only | Done |

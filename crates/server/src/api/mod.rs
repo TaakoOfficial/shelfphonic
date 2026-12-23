@@ -1,6 +1,7 @@
 //! The native HTTP API. Handlers parse, authorize and delegate; rules live elsewhere.
 
 mod files;
+mod imports;
 mod libraries;
 mod progress;
 mod session;
@@ -93,6 +94,10 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(files::cover))
         .routes(routes!(files::content))
         .routes(routes!(files::stream))
+        .routes(routes!(imports::upload))
+        .routes(routes!(imports::preview))
+        .routes(routes!(imports::apply))
+        .routes(routes!(imports::discard))
         .routes(routes!(progress::get, progress::report, progress::forget))
 }
 

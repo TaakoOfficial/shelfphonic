@@ -57,6 +57,19 @@ into the database. The server ran on Windows without a container. Median of eigh
 Lists count everything that matches on each request, which is what takes the time. A library
 of a few thousand books needs a small part of it.
 
+## Importing from Audiobookshelf
+
+100,000 books on both sides, a tenth of them moved; 20 people, 40,000 positions and 300,000
+listening sessions; a 321 MB database in a 24 MB backup. Windows, no container.
+
+| | Time | Peak memory |
+| --- | --- | --- |
+| Upload and trial run | 19.6 s | 231 MB |
+| Import | 20.4 s | 234 MB |
+
+About 15 of those seconds are the listening history. Other changes on the server wait meanwhile, and
+give up after 30 seconds. Import a much longer history when nobody is listening.
+
 ## Scanning
 
 | | Time |

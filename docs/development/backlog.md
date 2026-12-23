@@ -23,7 +23,7 @@ Ordered by priority within each phase.
 5. ~~ABS routes: handshake, auth, libraries, items, covers, play, sync, local sessions~~ (done, [ADR 0007](../decisions/0007-app-api.md))
 6. ~~Live progress for apps~~ (done)
 7. Bookmarks in the web player, collections, playlists
-8. Audiobookshelf import: dry run, path mapping, report
+8. ~~Audiobookshelf import: dry run, path mapping, report~~ (done, [ADR 0008](../decisions/0008-import.md)); try backups of older versions; bring collections and playlists once 7 is done
 9. Transcoding fallback for formats a client cannot play
 10. Filesystem watcher
 11. Service worker and offline shell

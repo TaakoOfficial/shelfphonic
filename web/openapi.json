@@ -634,6 +634,199 @@
         }
       }
     },
+    "/api/v1/imports/audiobookshelf": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Upload an Audiobookshelf backup and see what importing it would do",
+        "description": "The body is the backup file itself. Nothing is imported yet. The backup is kept for an\nhour, or until it is imported or discarded.",
+        "operationId": "imports_upload",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imports/audiobookshelf/{id}": {
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Throw an uploaded backup away",
+        "operationId": "imports_discard",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imports/audiobookshelf/{id}/apply": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Import",
+        "description": "Everything is brought over, or nothing if something goes wrong. Importing the same\nbackup again adds nothing twice.",
+        "operationId": "imports_apply",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportChoices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imports/audiobookshelf/{id}/preview": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "See what other choices would do",
+        "operationId": "imports_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportChoices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/jobs": {
       "get": {
         "tags": [
@@ -1965,6 +2158,34 @@
           }
         }
       },
+      "Action": {
+        "type": "string",
+        "description": "What to do with one of the backup's accounts.",
+        "enum": [
+          "create",
+          "link",
+          "skip"
+        ]
+      },
+      "BookProblem": {
+        "type": "object",
+        "required": [
+          "title",
+          "path",
+          "reason"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ProblemReason"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "Chapter": {
         "type": "object",
         "required": [
@@ -2212,6 +2433,129 @@
           }
         }
       },
+      "FolderMatch": {
+        "type": "object",
+        "required": [
+          "library",
+          "path",
+          "books"
+        ],
+        "properties": {
+          "books": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "library": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "FolderReport": {
+        "type": "object",
+        "required": [
+          "path",
+          "library",
+          "books",
+          "found_in"
+        ],
+        "properties": {
+          "books": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "found_in": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderMatch"
+            },
+            "description": "Where its books are here, most books first."
+          },
+          "library": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "As the other server knew it."
+          }
+        }
+      },
+      "ImportChoices": {
+        "type": "object",
+        "description": "People left out are matched by username, or get a new account.",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonChoice"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportReport": {
+        "type": "object",
+        "description": "What an import did, or what it would do.",
+        "required": [
+          "id",
+          "applied",
+          "people",
+          "folders",
+          "books_found",
+          "books_with_problems",
+          "problems",
+          "left_out"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "False for a trial run, which changes nothing."
+          },
+          "books_found": {
+            "type": "integer",
+            "description": "Books with something to bring over that were found here.",
+            "minimum": 0
+          },
+          "books_with_problems": {
+            "type": "integer",
+            "description": "Books with something to bring over that were not, or not fully.",
+            "minimum": 0
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderReport"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "left_out": {
+            "$ref": "#/components/schemas/LeftOut"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonReport"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookProblem"
+            },
+            "description": "The first 300 of those."
+          },
+          "source_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Job": {
         "type": "object",
         "required": [
@@ -2279,6 +2623,40 @@
           "failed",
           "cancelled"
         ]
+      },
+      "LeftOut": {
+        "type": "object",
+        "description": "Things in the backup that this server can't hold yet.",
+        "required": [
+          "ebook_positions",
+          "podcast_positions",
+          "deleted_books",
+          "collections",
+          "playlists"
+        ],
+        "properties": {
+          "collections": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deleted_books": {
+            "type": "integer",
+            "description": "Positions in books the other server had already forgotten.",
+            "minimum": 0
+          },
+          "ebook_positions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "playlists": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "podcast_positions": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       },
       "Library": {
         "type": "object",
@@ -2590,6 +2968,115 @@
         },
         "additionalProperties": false
       },
+      "PersonChoice": {
+        "type": "object",
+        "required": [
+          "source_id",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account to add to. Required with `link`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PersonNote": {
+        "type": "string",
+        "enum": [
+          "username_taken",
+          "invalid_username",
+          "needs_password",
+          "limited_content",
+          "turned_off"
+        ]
+      },
+      "PersonReport": {
+        "type": "object",
+        "required": [
+          "source_id",
+          "username",
+          "action",
+          "role",
+          "notes",
+          "positions_saved",
+          "positions_already_here",
+          "positions_newer_here",
+          "bookmarks",
+          "listening_sessions"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "bookmarks": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "libraries": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Libraries a new account may see. Missing when it sees all of them."
+          },
+          "listening_sessions": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonNote"
+            }
+          },
+          "positions_already_here": {
+            "type": "integer",
+            "description": "Brought over by an earlier import.",
+            "minimum": 0
+          },
+          "positions_newer_here": {
+            "type": "integer",
+            "description": "Left alone, because this person was somewhere else in the book more recently here.",
+            "minimum": 0
+          },
+          "positions_saved": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account that receives everything. Missing for one that a trial run would make."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "PersonSummary": {
         "type": "object",
         "required": [
@@ -2609,6 +3096,14 @@
             "format": "int64"
           }
         }
+      },
+      "ProblemReason": {
+        "type": "string",
+        "enum": [
+          "not_found",
+          "several",
+          "different_length"
+        ]
       },
       "Progress": {
         "type": "object",

@@ -237,6 +237,51 @@ test('plays M4B, and says so when a file cannot be played', async ({ page }) => 
 	await accessible(page);
 });
 
+test('imports from Audiobookshelf after showing what would happen', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/settings/import');
+	await accessible(page);
+	const file = page.getByLabel('Backup file');
+	const check = page.getByRole('button', { name: 'Check the backup' });
+	await file.setInputFiles({
+		name: 'x.audiobookshelf',
+		mimeType: '',
+		buffer: Buffer.from('nothing')
+	});
+	await check.click();
+	await expect(page.getByRole('alert')).toContainText("isn't a backup from Audiobookshelf");
+
+	await file.setInputFiles(join(import.meta.dirname, '.backup.audiobookshelf'));
+	await check.click();
+	await expect(page.getByText('Nothing has been imported yet.')).toBeVisible();
+	await expect(page.getByText(/2 of 3 audiobooks found in Classics/)).toBeVisible();
+	await page.getByText('1 book needs a look').click();
+	await expect(page.getByText(/Not in your libraries here/)).toBeVisible();
+	const root = page
+		.getByRole('listitem')
+		.filter({ has: page.getByRole('heading', { name: 'root' }) });
+	await expect(root).toContainText('1 book in progress or finished, 1 bookmark. Administrator.');
+	await accessible(page);
+	await page.getByLabel('What to do with root').selectOption('Add to admin');
+	await expect(root).not.toContainText('Administrator');
+	await page.getByLabel('What to do with guest').selectOption('Skip');
+	await expect(page.getByLabel('What to do with guest')).toBeEnabled();
+	await page.getByRole('button', { name: 'Import', exact: true }).click();
+	await expect(page.getByText('The import is finished.')).toBeVisible();
+	await expect(root).toContainText('Added to admin');
+	await accessible(page);
+
+	await page.goto('/settings/people');
+	await expect(page.getByRole('heading', { name: 'listener' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'guest' })).toHaveCount(0);
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'Continue listening' })).toBeVisible();
+	await expect(page.getByText('63% heard').first()).toBeVisible();
+	await page.getByRole('link', { name: 'Open book' }).click();
+	await page.getByRole('button', { name: 'Mark as not started' }).click();
+	await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
+});
+
 test('gives people only what they are allowed', async ({ page }) => {
 	await signIn(page, 'admin');
 	await page.goto('/settings/people');
@@ -261,7 +306,15 @@ test('gives people only what they are allowed', async ({ page }) => {
 test('works on a phone and by keyboard', async ({ page }) => {
 	await page.setViewportSize({ width: 375, height: 740 });
 	await signIn(page, 'admin');
-	for (const path of ['/', '/library', '/series', '/authors', '/settings/libraries', '/activity']) {
+	for (const path of [
+		'/',
+		'/library',
+		'/series',
+		'/authors',
+		'/settings/libraries',
+		'/settings/import',
+		'/activity'
+	]) {
 		await page.goto(path);
 		await expect(page.getByRole('main')).toBeVisible();
 		const overflow = await page.evaluate(

@@ -50,6 +50,33 @@ If your browser can't play a format, the player says so and offers the file.
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,
 but it can't stop a determined listener from saving what their browser plays.
 
+## Moving from Audiobookshelf
+
+1. Add your audiobook folders as libraries here, and let the scan finish.
+2. In Audiobookshelf, open **Settings, Backups**, create a backup and download it.
+3. Here, open **Settings, Import** and choose that file.
+4. Look through what the import would do. For each person, choose a new account, an account that is
+   already here, or to skip them. Your own is probably one to add to your account here.
+5. Choose **Import**.
+
+Nothing changes until the last step, and nothing ever changes on the other server. You can import
+again later: only what is new is added, and the most recent place in each book wins.
+
+People sign in with the password they already had. Someone who used single sign-on, or had no
+password, needs one from you under **People**.
+
+| Comes over | Stays behind |
+|---|---|
+| Accounts, with their rights to download, edit and see libraries | Limits by tag or explicit content. Those accounts start turned off. |
+| The place in each audiobook, and which are finished | Places in ebooks, and podcasts |
+| Bookmarks and listening history | Collections and playlists |
+| | Details you edited in Audiobookshelf, and covers you chose there |
+
+If a book isn't found, the report lists it. Books are recognised by their folder, or by ASIN, ISBN,
+or title and author together with their length.
+
+Only backups from Audiobookshelf 3.0.1 have been tried. Versions from 2.3 on should work.
+
 ## Phone apps
 
 Support for Audiobookshelf apps is experimental, and none has been tested on a phone yet. To try
