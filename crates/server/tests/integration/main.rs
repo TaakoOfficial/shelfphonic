@@ -2,5 +2,6 @@
 
 mod access;
 mod library;
+mod progress;
 mod recovery;
 mod support;

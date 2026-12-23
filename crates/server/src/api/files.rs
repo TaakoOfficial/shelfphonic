@@ -111,7 +111,7 @@ fn parse_range(header: Option<&str>, size: u64) -> Requested {
 }
 
 /// RFC 5987 encoding, so any file name survives.
-fn disposition(name: &str) -> String {
+fn disposition(kind: &str, name: &str) -> String {
     let mut encoded = String::new();
     for byte in name.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
@@ -120,7 +120,7 @@ fn disposition(name: &str) -> String {
             encoded.push_str(&format!("%{byte:02X}"));
         }
     }
-    format!("attachment; filename*=UTF-8''{encoded}")
+    format!("{kind}; filename*=UTF-8''{encoded}")
 }
 
 fn storage_error(error: StorageError) -> AppError {
@@ -147,6 +147,28 @@ pub async fn content(
     if !viewer.can_download() {
         return Err(AppError::forbidden());
     }
+    serve(file, "attachment", &request).await
+}
+
+/// Play an audio file. Needs no download permission. Supports byte ranges.
+#[utoipa::path(get, path = "/files/{id}/stream", tag = "files", params(("id" = String, Path)),
+    responses((status = 200, content_type = "audio/*"), (status = 206, content_type = "audio/*"),
+              (status = 404, body = ErrorBody), (status = 416), (status = 422, body = ErrorBody),
+              (status = 503, body = ErrorBody)))]
+pub async fn stream(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Path(id): Path<String>,
+    request: HeaderMap,
+) -> Result<Response> {
+    let file = catalog::file_location(&app.db.read, &viewer, &id).await?;
+    if !content_type(&file.format).starts_with("audio/") {
+        return Err(AppError::invalid("not_audio", "Only audio files can be played."));
+    }
+    serve(file, "inline", &request).await
+}
+
+async fn serve(file: catalog::FileLocation, kind: &str, request: &HeaderMap) -> Result<Response> {
     let storage = open_storage(&file.provider, &file.root).map_err(storage_error)?;
     let key = ObjectKey::new(file.path).map_err(AppError::internal)?;
     let meta = storage.stat(&key).await.map_err(storage_error)?;
@@ -176,7 +198,7 @@ pub async fn content(
         }
     };
     set(header::CONTENT_TYPE, content_type(&file.format))?;
-    set(header::CONTENT_DISPOSITION, &disposition(key.file_name()))?;
+    set(header::CONTENT_DISPOSITION, &disposition(kind, key.file_name()))?;
     let length = part.map_or(meta.size, |r| r.end - r.start);
     set(header::CONTENT_LENGTH, &length.to_string())?;
     if let Some(range) = part {
@@ -209,6 +231,9 @@ mod tests {
 
     #[test]
     fn file_names_cannot_break_the_header() {
-        assert_eq!(disposition("a\"\r\nb é.mp3"), "attachment; filename*=UTF-8''a%22%0D%0Ab%20%C3%A9.mp3");
+        assert_eq!(
+            disposition("attachment", "a\"\r\nb é.mp3"),
+            "attachment; filename*=UTF-8''a%22%0D%0Ab%20%C3%A9.mp3"
+        );
     }
 }

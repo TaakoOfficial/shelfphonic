@@ -137,6 +137,9 @@ impl Server {
     pub async fn patch(&self, path: &str, body: Value) -> Reply {
         self.send(Method::PATCH, path, &self.admin, Some(body)).await
     }
+    pub async fn put(&self, path: &str, body: Value) -> Reply {
+        self.send(Method::PUT, path, &self.admin, Some(body)).await
+    }
     pub async fn delete(&self, path: &str) -> Reply {
         self.send(Method::DELETE, path, &self.admin, None).await
     }

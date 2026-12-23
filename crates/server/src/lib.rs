@@ -8,6 +8,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod jobs;
+mod progress;
 pub mod scanner;
 mod web;
 

@@ -10,6 +10,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::auth::Viewer;
 use crate::error::{AppError, Result};
+use crate::progress::Progress;
 
 type Builder = QueryBuilder<Sqlite>;
 
@@ -65,6 +66,16 @@ pub struct WorkSummary {
     pub kinds: Vec<EditionKind>,
     /// False when none of its editions can be found in storage.
     pub available: bool,
+    /// Your place in the edition you listened to last.
+    pub progress: Option<WorkProgress>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct WorkProgress {
+    pub edition_id: String,
+    pub duration_ms: Option<i64>,
+    #[serde(flatten)]
+    pub progress: Progress,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -97,6 +108,8 @@ pub struct Edition {
     pub isbn: Option<String>,
     pub asin: Option<String>,
     pub duration_ms: Option<i64>,
+    /// Your place in it, if you have started.
+    pub progress: Option<Progress>,
     pub size: i64,
     pub narrators: Vec<NamedRef>,
     pub files: Vec<MediaFile>,
@@ -140,6 +153,16 @@ pub enum WorkSort {
     Sequence,
     /// Best match first. Needs `q`.
     Relevance,
+    /// When you last listened.
+    Listened,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgressFilter {
+    /// Started and not finished.
+    Started,
+    Finished,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
@@ -168,6 +191,9 @@ pub struct WorkQuery {
     pub kind: Option<EditionKind>,
     /// `true` for works in storage, `false` for works whose files are gone.
     pub available: Option<bool>,
+    /// Books you are in the middle of, or have finished.
+    #[param(inline)]
+    pub progress: Option<ProgressFilter>,
     #[param(inline)]
     pub sort: Option<WorkSort>,
     #[param(inline)]
@@ -274,6 +300,16 @@ fn push_work_filters(query: &mut Builder, viewer: &Viewer, filter: &WorkQuery, f
             .push_bind(kind)
             .push(")");
     }
+    if let Some(progress) = filter.progress {
+        query
+            .push(" AND w.id IN (SELECT e.work_id FROM progress p JOIN editions e ON e.id = p.edition_id")
+            .push(" WHERE p.user_id = ")
+            .push_bind(viewer.user_id.clone())
+            .push(match progress {
+                ProgressFilter::Started => " AND p.finished = 0 AND p.position_ms > 0)",
+                ProgressFilter::Finished => " AND p.finished = 1)",
+            });
+    }
     if let Some(available) = filter.available {
         query.push(if available { " AND EXISTS" } else { " AND NOT EXISTS" });
         query.push(" (SELECT 1 FROM editions e WHERE e.work_id = w.id AND e.status = 'present')");
@@ -341,6 +377,14 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
                 }
             }
         }
+        WorkSort::Listened => {
+            query
+                .push("(SELECT MAX(p.updated_at) FROM progress p JOIN editions e ON e.id = p.edition_id")
+                .push(" WHERE e.work_id = w.id AND p.user_id = ")
+                .push_bind(viewer.user_id.clone())
+                .push(")")
+                .push(direction);
+        }
         WorkSort::Relevance => {
             if fts.is_none() {
                 return Err(AppError::invalid("invalid_sort", "Sorting by relevance needs a search."));
@@ -352,11 +396,11 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
     query.push(", w.id").push(direction);
     query.push(" LIMIT ").push_bind(page_size).push(" OFFSET ").push_bind((page - 1) * page_size);
     let rows: Vec<WorkRow> = query.build_query_as().fetch_all(pool).await?;
-    Ok(WorkPage { items: summarize(pool, rows).await?, total, page, page_size })
+    Ok(WorkPage { items: summarize(pool, viewer, rows).await?, total, page, page_size })
 }
 
-/// Loads the related rows for a page of works in three queries, not three per work.
-async fn summarize(pool: &SqlitePool, rows: Vec<WorkRow>) -> Result<Vec<WorkSummary>> {
+/// Loads the related rows for a page of works in four queries, not four per work.
+async fn summarize(pool: &SqlitePool, viewer: &Viewer, rows: Vec<WorkRow>) -> Result<Vec<WorkSummary>> {
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
     let ids = serde_json::to_string(&ids).map_err(AppError::internal)?;
     let authors: Vec<(String, String, String)> = sqlx::query_as(
@@ -381,9 +425,26 @@ async fn summarize(pool: &SqlitePool, rows: Vec<WorkRow>) -> Result<Vec<WorkSumm
     .fetch_all(pool)
     .await?;
 
+    // Newest first, so the first match for a work is the one to show.
+    let progress: Vec<(String, String, Option<i64>, i64, bool, i64)> = sqlx::query_as(
+        "SELECT e.work_id, e.id, e.duration_ms, p.position_ms, p.finished, p.updated_at
+         FROM editions e JOIN progress p ON p.edition_id = e.id AND p.user_id = ?2
+         WHERE e.work_id IN (SELECT value FROM json_each(?1)) AND (p.position_ms > 0 OR p.finished)
+         ORDER BY p.updated_at DESC",
+    )
+    .bind(&ids)
+    .bind(&viewer.user_id)
+    .fetch_all(pool)
+    .await?;
+
     Ok(rows
         .into_iter()
         .map(|row| WorkSummary {
+            progress: progress.iter().find(|p| p.0 == row.id).map(|p| WorkProgress {
+                edition_id: p.1.clone(),
+                duration_ms: p.2,
+                progress: Progress { position_ms: p.3, finished: p.4, updated_at: p.5 },
+            }),
             authors: authors
                 .iter()
                 .filter(|a| a.0 == row.id)
@@ -420,7 +481,7 @@ pub async fn get_work(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<Wo
     query.push_bind(id.to_owned());
     push_scope(&mut query, viewer, "w.library_id");
     let row: WorkRow = query.build_query_as().fetch_optional(pool).await?.ok_or_else(work_not_found)?;
-    let summary = summarize(pool, vec![row]).await?.pop().ok_or_else(work_not_found)?;
+    let summary = summarize(pool, viewer, vec![row]).await?.pop().ok_or_else(work_not_found)?;
 
     let (description, locked): (Option<String>, String) =
         sqlx::query_as("SELECT description, locked_fields FROM works WHERE id = ?")
@@ -439,11 +500,11 @@ pub async fn get_work(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<Wo
         description,
         genres,
         locked_fields: parse_locks(&locked),
-        editions: load_editions(pool, id).await?,
+        editions: load_editions(pool, viewer, id).await?,
     })
 }
 
-async fn load_editions(pool: &SqlitePool, work_id: &str) -> Result<Vec<Edition>> {
+async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Result<Vec<Edition>> {
     #[derive(FromRow)]
     struct Row {
         id: String,
@@ -498,9 +559,24 @@ async fn load_editions(pool: &SqlitePool, work_id: &str) -> Result<Vec<Edition>>
     .fetch_all(pool)
     .await?;
 
+    let progress: Vec<(String, i64, bool, i64)> = sqlx::query_as(
+        "SELECT p.edition_id, p.position_ms, p.finished, p.updated_at
+         FROM progress p JOIN editions e ON e.id = p.edition_id
+         WHERE e.work_id = ? AND p.user_id = ? AND (p.position_ms > 0 OR p.finished)",
+    )
+    .bind(work_id)
+    .bind(&viewer.user_id)
+    .fetch_all(pool)
+    .await?;
+
     Ok(rows
         .into_iter()
         .map(|row| Edition {
+            progress: progress.iter().find(|p| p.0 == row.id).map(|p| Progress {
+                position_ms: p.1,
+                finished: p.2,
+                updated_at: p.3,
+            }),
             narrators: narrators
                 .iter()
                 .filter(|n| n.0 == row.id)
@@ -561,6 +637,24 @@ pub async fn file_location(pool: &SqlitePool, viewer: &Viewer, file_id: &str) ->
         .fetch_optional(pool)
         .await?
         .ok_or_else(|| AppError::not_found("file_not_found", "That file does not exist."))
+}
+
+/// What an edition is and how long it lasts, if the viewer may see it.
+pub async fn edition_length(
+    pool: &SqlitePool,
+    viewer: &Viewer,
+    id: &str,
+) -> Result<(EditionKind, Option<i64>)> {
+    let mut query = Builder::new(
+        "SELECT e.kind, e.duration_ms FROM editions e JOIN works w ON w.id = e.work_id WHERE e.id = ",
+    );
+    query.push_bind(id.to_owned());
+    push_scope(&mut query, viewer, "w.library_id");
+    query
+        .build_query_as()
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("edition_not_found", "That edition does not exist."))
 }
 
 pub async fn list_authors(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<PersonSummary>> {

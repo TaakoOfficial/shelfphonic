@@ -2,6 +2,7 @@
 
 mod files;
 mod libraries;
+mod progress;
 mod session;
 mod system;
 mod users;
@@ -91,14 +92,17 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(works::genres))
         .routes(routes!(files::cover))
         .routes(routes!(files::content))
+        .routes(routes!(files::stream))
+        .routes(routes!(progress::get, progress::report, progress::forget))
 }
 
 pub fn openapi() -> utoipa::openapi::OpenApi {
     let mut api = OpenApiRouter::with_openapi(Document::openapi()).nest("/api/v1", routes()).into_openapi();
     // Handlers in different modules share names; ids must be unique across the document.
     for item in api.paths.paths.values_mut() {
-        for operation in
-            [&mut item.get, &mut item.post, &mut item.patch, &mut item.delete].into_iter().flatten()
+        for operation in [&mut item.get, &mut item.post, &mut item.put, &mut item.patch, &mut item.delete]
+            .into_iter()
+            .flatten()
         {
             let tag = operation.tags.as_ref().and_then(|t| t.first()).map_or("api", String::as_str);
             let name = operation.operation_id.as_deref().unwrap_or_default();

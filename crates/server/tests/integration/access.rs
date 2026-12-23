@@ -147,6 +147,12 @@ async fn other_libraries_are_invisible() {
     get(format!("/works/{hidden}")).await.fails(404, "work_not_found");
     get(format!("/works/{hidden}/cover")).await.fails(404, "cover_not_found");
     get(format!("/files/{file}/content")).await.fails(404, "file_not_found");
+    get(format!("/files/{file}/stream")).await.fails(404, "file_not_found");
+    let edition = format!("/editions/{}/progress", book["editions"][0]["id"].as_str().unwrap());
+    get(edition.clone()).await.fails(404, "edition_not_found");
+    let report = Some(json!({ "position_ms": 1 }));
+    server.send(Method::PUT, &edition, &token, report).await.fails(404, "edition_not_found");
+    server.send(Method::DELETE, &edition, &token, None).await.fails(404, "edition_not_found");
     let libraries = get("/libraries".into()).await.ok();
     assert_eq!(libraries[0]["locations"], json!([]), "server paths are for administrators");
     server.send(Method::GET, &format!("/works/{hidden}/cover"), "", None).await.fails(401, "unauthorized");
