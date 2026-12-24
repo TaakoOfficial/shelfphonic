@@ -22,6 +22,21 @@ Retention runs only after publication. It considers regular files whose names ex
 the scheduler's timestamp and UUID format, ignores future dates and skips symbolic links.
 Keep this directory private to one instance. Operators should store manual copies elsewhere.
 
+## Encrypted copies
+
+A second folder can receive each verified snapshot, encrypted with
+[age](https://age-encryption.org). A folder was chosen over uploading to a service: anything that
+can be mounted or synced works, with no credentials for the server to hold. The format is a
+published one with its own tools, so recovery does not depend on Shelfphonic. Only a public key is
+accepted, and only encrypted copies are written there, so whoever takes over the server or the
+drive cannot read them.
+
+A copy is written under a temporary name and renamed when whole. A missing copy is made again from
+the latest snapshot, so a drive that was away catches up with that one. The server cannot decrypt
+a copy, so it cannot verify one after writing; the snapshot it encrypts has been verified.
+Retention there follows the same count and the same names, after a copy has been written. A
+temporary file left by a killed process starts with `.incoming-` and is not removed automatically.
+
 ## Consequences
 
 The schedule defaults to off because each snapshot takes roughly another database's worth
@@ -29,7 +44,8 @@ of disk space. A large database also needs time and I/O for the integrity check.
 reports failures in its log and exposes [backup metrics](../configuration/README.md#metrics).
 
 The snapshots are ordinary SQLite files. They contain private records. The operator handles
-off-site copies, encryption at rest, configuration, keys and media separately. A successful
+encryption of the data folder, where the copies go from their folder, configuration, keys and
+media separately. A successful
 local check cannot establish whether a different host has the keys or media needed to
 recover the installation. The container test restores a snapshot, signs in and checks the
 library against its original media volume.

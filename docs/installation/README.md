@@ -149,6 +149,43 @@ snapshot on the same volume cannot protect against losing that disk. Keep a sepa
 `secrets.key` as described below. Books, cover files and downloaded podcast episodes need
 their own copies.
 
+### Encrypted copies in a second folder
+
+Each scheduled snapshot can also be copied, encrypted, to another folder: a mounted network
+drive, a second disk, or a folder that a sync tool sends elsewhere. The encryption is
+[age](https://age-encryption.org), so the copies open with the ordinary `age` tool.
+
+1. On your own computer, not the server, make a key: `age-keygen -o shelfphonic-backups.key`.
+   It prints the public key. **Keep the file safe and away from the server. Without it the copies
+   cannot be opened, by anyone.**
+2. Mount the folder into the container by uncommenting the line in `docker-compose.yml`. It must
+   be writable by user 1000.
+3. Add to `.env`, beside the interval above, with your public key:
+
+   ```dotenv
+   SHELFPHONIC_BACKUP_COPY_DIR=/backup-copies
+   SHELFPHONIC_BACKUP_RECIPIENT=age1...
+   ```
+
+4. Run `docker compose up --detach`, then check that a file ending in `.db.age` appears in the
+   folder. The public key from a current `age` is about 2,000 characters long; keep it on one line.
+
+The server holds only the public key, so it can write copies and never read them. It does not
+create the folder: if it isn't there, the copy fails, is reported like any backup failure and is
+tried again every five minutes. A drive that is not mounted can leave an empty folder behind in its
+place, which looks present, so watch the
+[copy metric](../configuration/README.md#metrics) or look at the drive now and then. The same
+number of copies is kept as of snapshots. Give each installation its own folder.
+
+To restore, decrypt on your computer and then restore that file as below:
+
+```sh
+age -d -i shelfphonic-backups.key -o restored.db auto-....db.age
+```
+
+The copies hold the database only, so `secrets.key` and your media still need their own copies.
+A decrypted file is not protected: delete it when you are done.
+
 ### Manual backups and restore
 
 ```sh

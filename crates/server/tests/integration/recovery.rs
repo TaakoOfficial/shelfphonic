@@ -43,6 +43,91 @@ fn backup_settings_are_bounded() {
     }
 }
 
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> =
+        std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn backup_copies_need_a_folder_a_public_key_and_a_schedule() {
+    let dir = tempfile::tempdir().unwrap();
+    let identity = age::pq::Identity::generate();
+    let public = identity.to_public().to_string();
+    // Keys made before the quantum-resistant kind still work.
+    #[allow(deprecated)]
+    let classic = age::x25519::Identity::generate().to_public().to_string();
+    let private = age::secrecy::ExposeSecret::expose_secret(&identity.to_string()).to_owned();
+    for (folder, key, hours, valid) in [
+        (Some("x"), Some(public.as_str()), 24, true),
+        (Some("x"), Some(classic.as_str()), 24, true),
+        // As Compose passes variables that aren't set.
+        (Some(""), Some(""), 0, true),
+        (Some("x"), None, 24, false),
+        (None, Some(public.as_str()), 24, false),
+        (Some("x"), Some(public.as_str()), 0, false),
+        (Some("x"), Some("age1nonsense"), 24, false),
+        (Some("x"), Some(private.as_str()), 24, false),
+    ] {
+        let mut config = crate::support::config(dir.path());
+        config.backup_interval_hours = hours;
+        config.backup_copy_dir = folder.map(str::to_owned);
+        config.backup_recipient = key.map(str::to_owned);
+        let result = config.validate();
+        assert_eq!(result.is_ok(), valid, "{folder:?} {hours}");
+        assert!(!format!("{result:?}").contains(&private), "a private key is never repeated");
+    }
+}
+
+#[tokio::test]
+async fn encrypted_copies_restore_and_wait_for_their_folder() {
+    let server = Server::new().await;
+    let outside = tempfile::tempdir().unwrap();
+    let folder = outside.path().join("drive");
+    let identity = age::pq::Identity::generate();
+    let settings = |config: &mut shelfphonic_server::config::Config| {
+        scheduled(config);
+        config.backup_copy_dir = Some(folder.to_str().unwrap().to_owned());
+        config.backup_recipient = Some(identity.to_public().to_string());
+    };
+
+    // A drive that isn't there is a failure, and the local snapshot is still taken.
+    let server = server.restart(settings).await;
+    wait_for_metric(&server, "shelfphonic_backup_failures_total ").await;
+    let local = wait_for_backup(&server).await;
+    assert!(!folder.exists());
+
+    // Once it is, the next look copies the snapshot that was waiting and prunes older copies,
+    // leaving anything else alone.
+    std::fs::create_dir(&folder).unwrap();
+    let old = format!("auto-1000000000000-{}.db.age", db::new_id());
+    std::fs::write(folder.join(&old), b"old").unwrap();
+    std::fs::write(folder.join("holiday.jpg"), b"mine").unwrap();
+    let server = server.restart(settings).await;
+    wait_for_metric(&server, "shelfphonic_backup_copy_last_success_timestamp_seconds ").await;
+    let snapshot = local[0].file_name().unwrap().to_str().unwrap();
+    let copy = format!("{snapshot}.age");
+    // Retention follows publication, so give it a moment.
+    for _ in 0..200 {
+        if !folder.join(&old).exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(names(&folder), [copy.clone(), "holiday.jpg".to_owned()]);
+
+    let encrypted = std::fs::read(folder.join(&copy)).unwrap();
+    assert!(encrypted.starts_with(b"age-encryption.org/v1\n"));
+    assert!(!encrypted.windows(15).any(|w| w == b"SQLite format 3"));
+    let decryptor = age::Decryptor::new(&encrypted[..]).unwrap();
+    let mut reader = decryptor.decrypt(std::iter::once(&identity as &dyn age::Identity)).unwrap();
+    let restored = outside.path().join("restored.db");
+    std::io::copy(&mut reader, &mut std::fs::File::create(&restored).unwrap()).unwrap();
+    db::check(&restored).await.unwrap();
+    assert_eq!(std::fs::read(&restored).unwrap(), std::fs::read(&local[0]).unwrap());
+}
+
 #[tokio::test]
 async fn scheduled_snapshots_survive_restarts_and_rotate_only_their_own_files() {
     let server = Server::new().await;

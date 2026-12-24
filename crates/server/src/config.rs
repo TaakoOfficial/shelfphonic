@@ -22,6 +22,15 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_BACKUP_KEEP", default_value_t = 7, global = true)]
     pub backup_keep: usize,
 
+    /// An existing folder that gets an encrypted copy of each scheduled snapshot, such as a
+    /// mounted network drive. Needs the recipient too.
+    #[arg(long, env = "SHELFPHONIC_BACKUP_COPY_DIR", global = true)]
+    pub backup_copy_dir: Option<String>,
+
+    /// The age public key those copies are encrypted to, which starts with "age1".
+    #[arg(long, env = "SHELFPHONIC_BACKUP_RECIPIENT", global = true)]
+    pub backup_recipient: Option<String>,
+
     /// Address and port to listen on.
     #[arg(long, env = "SHELFPHONIC_LISTEN", default_value = "127.0.0.1:8484", global = true)]
     pub listen: SocketAddr,
@@ -177,9 +186,39 @@ pub enum LogFormat {
 }
 
 impl Config {
+    /// Either kind of public key that `age-keygen` makes: the quantum-resistant one, which
+    /// starts with "age1pq1", or the older short one.
+    pub(crate) fn backup_recipient(&self) -> anyhow::Result<Box<dyn age::Recipient + Send>> {
+        let text = self.backup_recipient.as_deref().context("no backup recipient is set")?.trim();
+        if let Ok(key) = text.parse::<age::pq::Recipient>() {
+            return Ok(Box::new(key));
+        }
+        // The older kind is marked deprecated to steer new keys, but keys in use still work.
+        #[allow(deprecated)]
+        if let Ok(key) = text.parse::<age::x25519::Recipient>() {
+            return Ok(Box::new(key));
+        }
+        // The value is not repeated: someone may have pasted the private key.
+        anyhow::bail!("SHELFPHONIC_BACKUP_RECIPIENT must be an age public key starting with \"age1\"")
+    }
+
     pub fn validate(&mut self) -> anyhow::Result<()> {
         ensure!(self.backup_interval_hours <= 8760, "SHELFPHONIC_BACKUP_INTERVAL_HOURS must be 0 to 8760");
         ensure!((1..=365).contains(&self.backup_keep), "SHELFPHONIC_BACKUP_KEEP must be 1 to 365");
+        // Compose passes a variable that isn't set as an empty one.
+        self.backup_copy_dir.take_if(|v| v.is_empty());
+        self.backup_recipient.take_if(|v| v.is_empty());
+        ensure!(
+            self.backup_copy_dir.is_some() == self.backup_recipient.is_some(),
+            "SHELFPHONIC_BACKUP_COPY_DIR and SHELFPHONIC_BACKUP_RECIPIENT go together"
+        );
+        if self.backup_copy_dir.is_some() {
+            ensure!(
+                self.backup_interval_hours > 0,
+                "backup copies need SHELFPHONIC_BACKUP_INTERVAL_HOURS to be set"
+            );
+            self.backup_recipient()?;
+        }
         ensure!((1..=32).contains(&self.scan_workers), "SHELFPHONIC_SCAN_WORKERS must be between 1 and 32");
         ensure!(self.max_transcodes <= 64, "SHELFPHONIC_MAX_TRANSCODES must be 64 or less");
         ensure!(self.watch_delay <= 3600, "SHELFPHONIC_WATCH_DELAY must be 3600 or less");

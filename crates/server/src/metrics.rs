@@ -136,6 +136,13 @@ async fn render(app: &App) -> Result<String> {
     );
     single(
         &mut out,
+        "shelfphonic_backup_copy_last_success_timestamp_seconds",
+        "gauge",
+        "Start time of the snapshot held by the latest encrypted copy, or zero if unknown.",
+        app.backups.copied_ms.load(Ordering::Relaxed) / 1000,
+    );
+    single(
+        &mut out,
         "shelfphonic_backup_failures_total",
         "counter",
         "Scheduled backup and retention failures since startup.",

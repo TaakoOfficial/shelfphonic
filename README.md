@@ -54,7 +54,7 @@ account to run.
   between an e-reader and the web app. No device has been tested yet.
 - A documented [HTTP API](docs/api/README.md)
 - [Scheduled database backups](docs/installation/README.md#scheduled-backups) with integrity
-  checks and configurable retention
+  checks and configurable retention, and encrypted copies to a second drive
 - Dark and light themes, phone to desktop, keyboard and screen reader support
 
 ## Quick start

@@ -9,6 +9,8 @@ the browser.
 | `SHELFPHONIC_DATA_DIR` | `data` (`/data` in the container) | Holds the database, covers, keys and cached files. An uploaded backup is kept in it while you import. |
 | `SHELFPHONIC_BACKUP_INTERVAL_HOURS` | `0` | Hours between [verified database snapshots](../installation/README.md#scheduled-backups), 1 to 8760. Zero disables the schedule. |
 | `SHELFPHONIC_BACKUP_KEEP` | `7` | Number of scheduled snapshots to keep, 1 to 365. Older copies are removed after the next successful backup. |
+| `SHELFPHONIC_BACKUP_COPY_DIR` | none | An existing folder that gets an [encrypted copy](../installation/README.md#encrypted-copies-in-a-second-folder) of each scheduled snapshot. |
+| `SHELFPHONIC_BACKUP_RECIPIENT` | none | The age public key the copies are encrypted to. Set together with the folder. |
 | `SHELFPHONIC_LISTEN` | `127.0.0.1:8484` (`0.0.0.0:8484` in the container) | Address and port |
 | `SHELFPHONIC_TRUSTED_PROXIES` | none | Addresses or networks, separated by commas, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. See [Installation](../installation/README.md#tell-shelfphonic-about-the-proxy). |
 | `SHELFPHONIC_MEDIA_ROOTS` | none | Folders, separated by commas. When set, libraries must be inside one of them. |
@@ -69,6 +71,7 @@ to Shelfphonic does not open it.
 | `shelfphonic_database_bytes` | Size of the database file |
 | `shelfphonic_backup_interval_seconds` | Configured backup interval, zero when disabled |
 | `shelfphonic_backup_last_success_timestamp_seconds` | Unix time when the latest verified scheduled snapshot began, zero until one is known |
+| `shelfphonic_backup_copy_last_success_timestamp_seconds` | Unix time of the snapshot in the latest encrypted copy, zero until one is known |
 | `shelfphonic_backup_failures_total` | Scheduled backup and retention failures since startup |
 | `shelfphonic_start_time_seconds`, `shelfphonic_build_info` | When it started, and which version |
 

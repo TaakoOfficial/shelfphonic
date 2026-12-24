@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 shelfphonic-media.workspace = true
 shelfphonic-storage.workspace = true
+age = "0.13"
 anyhow = "1"
 argon2 = "0.6"
 async-trait.workspace = true

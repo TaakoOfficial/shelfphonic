@@ -27,6 +27,7 @@ those as a choice, except the WebAuthn packages, which are under MPL-2.0 and nam
 | API description | utoipa, utoipa-axum | MIT/Apache-2.0 |
 | Limiting FFmpeg and FFprobe (Unix) | rustix; on Linux landlock, seccompiler, libc | MIT/Apache-2.0, Apache-2.0/BSD-3-Clause |
 | Stopping media tools and their child processes (Windows) | process-wrap | MIT/Apache-2.0 |
+| Encrypted backup copies | age (with age-core) | MIT/Apache-2.0 |
 | Watching folders | notify, same-file | CC0-1.0, MIT/Unlicense |
 | Remote storage | object_store, reqwest, with aws-lc for TLS and signing | MIT/Apache-2.0, ISC |
 | WebDAV listings | quick-xml, percent-encoding, httpdate | MIT, MIT/Apache-2.0 |

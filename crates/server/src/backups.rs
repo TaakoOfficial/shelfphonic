@@ -6,7 +6,7 @@ use std::sync::Weak;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
-use anyhow::ensure;
+use anyhow::{Context, ensure};
 use tokio::fs;
 
 use crate::{App, db};
@@ -14,6 +14,8 @@ use crate::{App, db};
 #[derive(Default)]
 pub(crate) struct Status {
     pub latest_ms: AtomicI64,
+    /// When the snapshot that the newest encrypted copy holds was taken.
+    pub copied_ms: AtomicI64,
     pub failures: AtomicU64,
 }
 
@@ -90,6 +92,7 @@ async fn run(app: &App, now: i64) -> anyhow::Result<Duration> {
             match db::check(path).await {
                 Ok(()) => {
                     app.backups.latest_ms.store(*at, Ordering::Relaxed);
+                    copy(app, path, *at, now).await?;
                     return Ok(interval - age);
                 }
                 Err(error) => {
@@ -110,5 +113,66 @@ async fn run(app: &App, now: i64) -> anyhow::Result<Duration> {
         }
     }
     app.backups.latest_ms.store(now, Ordering::Relaxed);
+    copy(app, &target, now, now).await?;
     Ok(interval)
+}
+
+/// Puts an encrypted copy of a verified snapshot in the other folder, unless it is there
+/// already, then applies the same retention to the copies. A failure here is retried soon and
+/// never touches the snapshots in the data folder.
+async fn copy(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result<()> {
+    let Some(dir) = app.config.backup_copy_dir.as_deref().map(Path::new) else { return Ok(()) };
+    // It is never created: a drive that isn't mounted must not be filled in for.
+    ensure!(
+        fs::metadata(dir).await.is_ok_and(|m| m.is_dir()),
+        "the backup copy folder {} is not there",
+        dir.display()
+    );
+    let name = snapshot.file_name().and_then(|n| n.to_str()).context("a snapshot has no name")?;
+    let target = dir.join(format!("{name}.age"));
+    if !fs::try_exists(&target).await? {
+        let recipient = app.config.backup_recipient()?;
+        let (from, to) = (snapshot.to_owned(), target.clone());
+        tokio::task::spawn_blocking(move || encrypt(&from, &to, recipient.as_ref()))
+            .await?
+            .with_context(|| format!("cannot write {}", target.display()))?;
+        tracing::info!(file = %target.display(), "encrypted backup copy written");
+    }
+    app.backups.copied_ms.store(at, Ordering::Relaxed);
+
+    let mut files = fs::read_dir(dir).await?;
+    let mut copies = Vec::new();
+    while let Some(entry) = files.next_entry().await? {
+        let taken = entry.file_name().to_str().and_then(|n| n.strip_suffix(".age")).and_then(timestamp);
+        if let Some(taken) = taken
+            && taken <= now
+            && entry.file_type().await?.is_file()
+        {
+            copies.push((taken, entry.path()));
+        }
+    }
+    copies.sort_unstable_by_key(|(taken, _)| std::cmp::Reverse(*taken));
+    for (_, old) in copies.into_iter().skip(app.config.backup_keep) {
+        if old != target
+            && let Err(error) = fs::remove_file(&old).await
+        {
+            app.backups.failures.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(%error, file = %old.display(), "could not remove old backup copy");
+        }
+    }
+    Ok(())
+}
+
+/// Written under a temporary name and renamed when complete, so a file with the final name is
+/// always a whole copy.
+fn encrypt(from: &Path, to: &Path, recipient: &dyn age::Recipient) -> anyhow::Result<()> {
+    let dir = to.parent().context("the copy has no folder")?;
+    let mut incoming = tempfile::Builder::new().prefix(".incoming-").tempfile_in(dir)?;
+    let encryptor = age::Encryptor::with_recipients(std::iter::once(recipient))?;
+    let mut out = encryptor.wrap_output(incoming.as_file_mut())?;
+    std::io::copy(&mut std::fs::File::open(from)?, &mut out)?;
+    out.finish()?;
+    incoming.as_file().sync_all()?;
+    incoming.persist(to)?;
+    Ok(())
 }
