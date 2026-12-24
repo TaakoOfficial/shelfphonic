@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 
-use crate::launcher::{Launcher, Limits, NOT_STARTED, Reach};
+use crate::launcher::{Launcher, Limits, NOT_STARTED, Reach, ToolChild};
 use crate::text::{self, clean, split_people};
 use crate::{BookTags, MediaError, SeriesTag, cover};
 
@@ -134,7 +134,8 @@ impl AudioTools {
             return false;
         };
         command.arg("-version").stdout(Stdio::null()).stderr(Stdio::null());
-        tokio::time::timeout(TIMEOUT, command.status())
+        let Ok(mut child) = ToolChild::spawn(command) else { return false };
+        tokio::time::timeout(TIMEOUT, child.wait())
             .await
             .is_ok_and(|status| status.is_ok_and(|s| s.success()))
     }
@@ -158,7 +159,7 @@ impl AudioTools {
 
     /// Starts converting the first audio stream to MP3, from a point in it, on its standard
     /// output. Dropping the child stops it.
-    pub fn convert(&self, path: &Path, start_ms: i64) -> io::Result<Child> {
+    pub fn convert(&self, path: &Path, start_ms: i64) -> io::Result<ToolChild> {
         let source = Source::new(Input::File(path))?;
         let mut command = self.command(&self.ffmpeg, &source, LONG)?;
         command.args(["-nostdin", "-filter_threads", "1", "-ss", &seconds(start_ms)]);
@@ -169,8 +170,8 @@ impl AudioTools {
             // at all comes out from a point past the end.
             .args(["-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1"])
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
+            .stderr(Stdio::null());
+        ToolChild::spawn(command)
     }
 
     /// Converts one stretch of the first audio stream to MP3 in an MPEG-TS wrapper, stamped
@@ -232,11 +233,8 @@ async fn run(
     limit: u64,
     timeout: Duration,
 ) -> Result<Vec<u8>, MediaError> {
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| MediaError::ToolUnavailable(name))?;
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = ToolChild::spawn(command).map_err(|_| MediaError::ToolUnavailable(name))?;
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(MediaError::ToolUnavailable(name));
     };
@@ -485,7 +483,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_tool_that_takes_too_long_is_stopped() {
-        let command = endless(&["-re"], &["-f", "null", "-"]);
+        // Bound the fixture too, so a leaked FFmpeg cannot hang the test runtime forever.
+        let command = endless(&["-re"], &["-t", "12", "-f", "null", "-"]);
         let result = run(command, "ffmpeg", 100, Duration::from_secs(2)).await;
         assert!(matches!(result, Err(MediaError::Timeout)), "{result:?}");
     }

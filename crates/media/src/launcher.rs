@@ -9,9 +9,9 @@ mod confine;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 
-use tokio::process::Command;
+use tokio::process::{ChildStderr, ChildStdout, Command};
 
 #[cfg(unix)]
 pub use confine::run;
@@ -21,6 +21,39 @@ pub const RUNNER_ARG: &str = "__run-media-tool";
 
 /// What a tool stopped by `launcher::run` before it began exits with.
 pub const NOT_STARTED: i32 = 126;
+
+/// Owns the tool until it exits or its caller stops waiting. A Windows package manager
+/// may put a forwarding executable on PATH. Killing only that process leaves the actual
+/// decoder running, holding the output pipes open even after a timeout.
+pub struct ToolChild {
+    #[cfg(windows)]
+    child: Box<dyn process_wrap::tokio::ChildWrapper>,
+    #[cfg(not(windows))]
+    child: tokio::process::Child,
+    pub stdout: Option<ChildStdout>,
+    pub(crate) stderr: Option<ChildStderr>,
+}
+
+impl ToolChild {
+    pub fn spawn(command: Command) -> io::Result<Self> {
+        #[cfg(windows)]
+        {
+            use process_wrap::tokio::{CommandWrap, JobObject, KillOnDrop};
+            let mut child = CommandWrap::from(command).wrap(KillOnDrop).wrap(JobObject).spawn()?;
+            Ok(Self { stdout: child.stdout().take(), stderr: child.stderr().take(), child })
+        }
+        #[cfg(not(windows))]
+        {
+            let mut command = command;
+            let mut child = command.kill_on_drop(true).spawn()?;
+            Ok(Self { stdout: child.stdout.take(), stderr: child.stderr.take(), child })
+        }
+    }
+
+    pub async fn wait(&mut self) -> io::Result<ExitStatus> {
+        self.child.wait().await
+    }
+}
 
 /// Variables of the server's own that a tool keeps: where its libraries are, and what
 /// Windows needs to open a socket. Nothing else, so no token or proxy setting reaches it.

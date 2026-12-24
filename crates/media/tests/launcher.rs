@@ -45,6 +45,17 @@ fn stand_in(what: &OsString, target: Option<&OsString>) {
         "udp" => said(std::net::UdpSocket::bind("127.0.0.1:0").is_ok()),
         "spawn" => said(Command::new("/bin/true").status().is_ok()),
         "thread" => said(std::thread::spawn(|| ()).join().is_ok()),
+        #[cfg(windows)]
+        "forward" => {
+            let program = std::env::current_exe().expect("the stand-in");
+            Command::new(program).args([STAND_IN, "hold-output"]).status().expect("the forwarded tool");
+        }
+        #[cfg(windows)]
+        "hold-output" => {
+            println!("ready");
+            std::io::stdout().flush().expect("signal readiness");
+            std::thread::sleep(std::time::Duration::from_secs(12));
+        }
         #[cfg(target_os = "linux")]
         "signal-check" => said(rustix::process::test_kill_process(rustix::process::getpid()).is_ok()),
         #[cfg(target_os = "linux")]
@@ -80,6 +91,8 @@ async fn tests() {
         playlists_in_disguise_open_nothing,
         only_this_machine_is_read_over_the_network,
     );
+    #[cfg(windows)]
+    run!(dropping_a_forwarder_also_stops_the_tool);
     #[cfg(target_os = "linux")]
     run!(
         a_tool_can_open_only_what_it_was_asked_about,
@@ -89,6 +102,28 @@ async fn tests() {
         a_tool_has_limited_memory_and_cpu_time,
         a_tool_that_cannot_start_is_unavailable,
     );
+}
+
+/// Like a Chocolatey shim, the first process starts the real tool with inherited pipes.
+#[cfg(windows)]
+async fn dropping_a_forwarder_also_stops_the_tool() {
+    use std::time::Duration;
+
+    use shelfphonic_media::launcher::{Reach, ToolChild};
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let bench = Bench::new();
+    let me = std::env::current_exe().expect("this program");
+    let mut command =
+        bench.launcher.command(me.to_str().expect("path"), Reach::Nothing, LIMITS).expect("a tool");
+    command.args([STAND_IN, "forward"]).stdout(Stdio::piped());
+    let mut child = ToolChild::spawn(command).expect("start the forwarder");
+    let mut lines = BufReader::new(child.stdout.take().expect("output")).lines();
+    let ready = tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await;
+    assert_eq!(ready.expect("the tool starts").expect("readiness").as_deref(), Some("ready"));
+    drop(child);
+    let end = tokio::time::timeout(Duration::from_secs(3), lines.next_line()).await;
+    assert!(end.expect("a descendant kept the pipe open").expect("end of output").is_none());
 }
 
 struct Bench {

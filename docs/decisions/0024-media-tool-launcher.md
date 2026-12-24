@@ -17,6 +17,11 @@ through `shelfphonic_media::launcher`, which limits what the tool can reach and 
 | An empty working folder, `tool-work` in the data folder | Inputs and programs are named by full path |
 | 60 seconds for a read or a segment; capped output | Enforced by the server; a conversion ends when nothing moves, and at 4 GiB |
 
+**On Windows**, a Job Object owns the whole process tree. Chocolatey starts a forwarding
+program that runs the decoder as a child. Killing the forwarder alone can leave FFmpeg
+running with both pipes open. The launcher assigns the job before the program runs and
+closes it when the operation ends, including on timeout or cancellation.
+
 **On Unix**, the server starts itself as a small runner that lowers its own limits and then
 becomes the tool: 2 GiB of address space, 120 seconds of CPU time (an hour for a conversion), no
 growing of any file, 64 open files, no core dump.
@@ -42,8 +47,8 @@ neither problem. It is the server's own program, so nothing has to be installed.
 
 ## What is not covered
 
-- **Windows** gets no memory, CPU or file limits and no sandbox: those need job objects or
-  restricted tokens, which the standard library does not offer without `unsafe` code.
+- **Windows** uses its job only to manage process lifetime. It has no OS-level memory, CPU,
+  network or filesystem limits for media tools.
 - **macOS** gets the Unix limits only, as far as it honours them (the address space limit
   usually not), and no sandbox. It is not tried in CI.
 - The tool still runs as the server's user, without a namespace of its own.

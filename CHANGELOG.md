@@ -4,6 +4,8 @@
 
 First working version.
 
+- On Windows a canceled or timed-out media operation also stops FFmpeg when it was
+  launched through a forwarding program such as Chocolatey's.
 - The Docker image now includes CA certificates so the server can create its outbound
   HTTP client for remote libraries and other integrations.
 - Audiobookshelf-compatible apps must send a valid access token for covers. Book covers
