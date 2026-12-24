@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use shelfphonic_media::reading::{self as epub, Resource};
-use shelfphonic_media::{MediaError, comic};
+use shelfphonic_media::{MediaError, comic, fb2_pages};
 use shelfphonic_storage::ObjectKey;
 use utoipa::{IntoParams, ToSchema};
 
@@ -80,12 +80,14 @@ pub struct ResourceQuery {
 
 fn format_of(kind: EditionKind, file: &FileLocation) -> Result<BookFormat> {
     match (kind, file.format.as_str()) {
-        (EditionKind::Ebook, "epub" | "kepub") => Ok(BookFormat::Epub),
+        // An FB2 is served in the same shape as an EPUB, so the reader needs to know no difference.
+        (EditionKind::Ebook, "epub" | "kepub" | "fb2") => Ok(BookFormat::Epub),
         (EditionKind::Ebook, "pdf") => Ok(BookFormat::Pdf),
         (EditionKind::Ebook, "cbz") => Ok(BookFormat::Comic),
-        _ => {
-            Err(AppError::invalid("not_readable", "Only EPUB, PDF and CBZ books can be read in the browser."))
-        }
+        _ => Err(AppError::invalid(
+            "not_readable",
+            "Only EPUB, FB2, PDF and CBZ books can be read in the browser.",
+        )),
     }
 }
 
@@ -191,9 +193,10 @@ pub async fn open(
     let mut book = Book { format, chapters: vec![], contents: vec![], pages: 0, right_to_left: false };
     match format {
         BookFormat::Epub => {
+            let outliner = if file.format == "fb2" { fb2_pages::outline } else { epub::outline };
             let path = local(&app, file).await?;
             let _turn = turn(&app).await?;
-            let outline = parse(path, epub::outline).await?;
+            let outline = parse(path, outliner).await?;
             book.chapters =
                 outline.chapters.into_iter().map(|c| BookChapter { path: c.path, size: c.size }).collect();
             book.contents = outline
@@ -243,9 +246,10 @@ pub async fn resource(
     Query(query): Query<ResourceQuery>,
 ) -> Result<Response> {
     let file = book(&app, &viewer, &id, BookFormat::Epub).await?;
+    let entry = if file.format == "fb2" { fb2_pages::resource } else { epub::resource };
     let path = local(&app, file).await?;
     let turn = turn(&app).await?;
-    let found = parse(path, move |path| epub::resource(path, &query.path)).await?;
+    let found = parse(path, move |path| entry(path, &query.path)).await?;
     Ok(match found.ok_or_else(no_entry)? {
         Resource::Text(bytes) => sealed("text/plain; charset=utf-8", bytes, turn),
         Resource::Image(bytes, kind) => sealed(kind, bytes, turn),

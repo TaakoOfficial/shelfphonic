@@ -4,6 +4,7 @@
 
 First working version.
 
+- FB2 books can be read in the web app.
 - Scheduled backups can also be copied to a second folder, encrypted with age.
 - Details and covers are read from FB2, MOBI and AZW3 books. Those already in a library get
   them at the next scan.

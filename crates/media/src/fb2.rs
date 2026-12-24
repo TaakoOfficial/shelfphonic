@@ -16,7 +16,7 @@ use crate::{BookTags, EbookInfo, MediaError, SeriesTag, cover};
 
 /// Real books with their pictures are a few megabytes. A larger one is left undescribed.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
-const MAX_DEPTH: usize = 100;
+pub(crate) const MAX_DEPTH: usize = 100;
 const MAX_PEOPLE: usize = 50;
 const MAX_NAME: usize = 1_000;
 const MAX_DESCRIPTION: usize = 64 * 1024;
@@ -25,13 +25,20 @@ const MAX_ENCODED_COVER: usize = cover::MAX_SOURCE_BYTES as usize * 3 / 2;
 
 /// Blocking: call from the blocking pool.
 pub fn read(path: &Path) -> Result<EbookInfo, MediaError> {
+    match text_of(path)? {
+        Some(text) => parse(&text),
+        None => {
+            tracing::warn!(path = %path.display(), "too large to read details from");
+            Ok(EbookInfo::default())
+        }
+    }
+}
+
+/// The whole file as text, or None if it is too large to take into memory.
+pub(crate) fn text_of(path: &Path) -> Result<Option<String>, MediaError> {
     let mut bytes = Vec::new();
     File::open(path)?.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_FILE {
-        tracing::warn!(path = %path.display(), "too large to read details from");
-        return Ok(EbookInfo::default());
-    }
-    parse(&decode(&bytes))
+    Ok((bytes.len() as u64 <= MAX_FILE).then(|| decode(&bytes).into_owned()))
 }
 
 /// By its byte order mark, else by what the XML declaration says, else as UTF-8.

@@ -38,7 +38,8 @@ sending the totals so far, so that sending it twice changes nothing. It does not
 
 **Reading.** `GET /api/v1/editions/{id}/book` says what an ebook or comic is made of. An EPUB's
 parts come from `…/book/resource?path=`, a comic's pages from `…/book/pages/{page}` counted from 1,
-and a PDF from `…/book/file`, with byte ranges. These need access to the library, not the download
+and a PDF from `…/book/file`, with byte ranges. An FB2 is given out as an EPUB is, with
+`format` set to `epub` and parts the server makes from it. These need access to the library, not the download
 permission. `GET`, `PUT` and `DELETE` on `…/editions/{id}/reading` hold the place, with `age_ms` as
 for listening.
 

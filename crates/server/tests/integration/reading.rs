@@ -204,3 +204,34 @@ async fn the_place_read_follows_the_newest_action() {
 fn sound_title(started: &[Value]) -> Value {
     started.iter().find(|w| w["kinds"][0] == "audiobook").unwrap()["title"].clone()
 }
+
+#[tokio::test]
+async fn an_fb2_is_read_the_same_way() {
+    let server = Server::new().await;
+    let book = r##"<?xml version="1.0" encoding="utf-8"?><FictionBook xmlns:l="http://www.w3.org/1999/xlink">
+        <description><title-info><book-title>Embers</book-title></title-info></description>
+        <body><section><title><p>One</p></title><p>Text<script>alert(1)</script></p></section>
+        <section><title><p>Two</p></title><image l:href="#dot.png"/></section></body>
+        <binary id="dot.png" content-type="image/png">iVBORw0KGgo=</binary></FictionBook>"##;
+    std::fs::create_dir_all(server.media("lib/Embers")).unwrap();
+    std::fs::write(server.media("lib/Embers/Embers.fb2"), book).unwrap();
+    server.library("Books", "lib").await;
+
+    let id = edition(&server, "Embers").await["id"].as_str().unwrap().to_owned();
+    let outline = server.get(&format!("/editions/{id}/book")).await.ok();
+    assert_eq!(outline["format"], "epub");
+    assert_eq!(outline["chapters"][1]["path"], "section-1.xhtml");
+    assert_eq!(outline["contents"][1], json!({ "title": "Two", "chapter": 1, "anchor": null, "depth": 0 }));
+
+    let part = |name: &str| format!("/editions/{id}/book/resource?path={name}");
+    let chapter = server.get(&part("section-0.xhtml")).await;
+    assert_eq!(chapter.headers["content-type"], "text/plain; charset=utf-8");
+    assert!(chapter.headers["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+    let text = String::from_utf8(chapter.bytes).unwrap();
+    assert!(text.contains("Text") && !text.contains("<script"), "{text}");
+    let picture = server.get(&part("image-0.png")).await;
+    assert_eq!(picture.headers["content-type"], "image/png");
+    for missing in ["section-9.xhtml", "Embers.fb2"] {
+        server.get(&part(missing)).await.fails(404, "entry_not_found");
+    }
+}

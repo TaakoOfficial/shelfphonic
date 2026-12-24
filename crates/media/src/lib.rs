@@ -7,6 +7,7 @@ pub mod comic;
 pub mod cover;
 pub mod epub;
 pub mod fb2;
+pub mod fb2_pages;
 pub mod feed;
 pub mod fingerprint;
 pub mod launcher;

@@ -56,6 +56,7 @@ shell access to the host is out of scope.
 | Password hashes in an uploaded backup | Only its database is kept, until imported or discarded, an hour at most; removed at start | Done |
 | Import used to widen someone's access | Rules in [ADR 0008](../decisions/0008-import.md); every new account is in the preview and the audit log | Done |
 | Script in a book, taking over the reader's session | The chapter is never shown as sent: a new page is built from an allow-list, in a frame that can't run scripts. Entries are sent only as plain text or images, with `sandbox; default-src 'none'` in case one is opened by itself; see [ADR 0010](../decisions/0010-reading.md) | Done |
+| Markup smuggled through an FB2 | The server writes the pages itself: only named elements, with all of the book's text escaped; they are then rebuilt like an EPUB chapter; see [ADR 0027](../decisions/0027-fb2-reading.md). The file, its nesting and its elements are capped | Done |
 | A book calling out to the internet | Only pictures from inside the book are given an address; stylesheets keep typography and nothing that loads; links out of the book don't open. The app's content security policy is unchanged and allows its own origin only | Done |
 | Oversized EPUB or CBZ read in the browser | At most 50,000 entries, a cap on every entry read and on the pages of a comic; a picture is sent only if its first bytes say it is one | Done |
 | Hostile PDF | Drawn by pdf.js with no document scripts, forms or WebAssembly, and a cap on picture size; links and annotations aren't shown | Done |

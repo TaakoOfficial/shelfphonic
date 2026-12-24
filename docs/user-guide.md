@@ -155,12 +155,12 @@ but it can't stop a determined listener from saving what their browser plays.
 
 ## Reading
 
-Choose **Read** on a book to open an EPUB, PDF or CBZ comic. Turn pages with the arrows at the
+Choose **Read** on a book to open an EPUB, FB2, PDF or CBZ comic. Turn pages with the arrows at the
 bottom, the arrow keys, Page Up and Page Down or the space bar, or by tapping the sides of the page
 or swiping. The slider goes anywhere in the book, and books with a table of contents have it at the
 top.
 
-The settings button chooses a light, sepia or dark page. EPUBs also have a text size. PDFs and
+The settings button chooses a light, sepia or dark page. EPUBs and FB2 books also have a text size. PDFs and
 comics can fill the width of the screen, and comics can show two pages side by side or read right
 to left. These choices stay on the device.
 

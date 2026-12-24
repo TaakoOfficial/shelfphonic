@@ -14,13 +14,25 @@ account to run.
 > in the browser. Support for Audiobookshelf apps is
 > [experimental](docs/abs-compatibility/README.md): no phone app has been tested. See [what is missing](#what-is-missing).
 
+![The home page, with books to carry on listening to and recently added ones](docs/images/home.png)
+
+| Library | Book and player |
+| --- | --- |
+| ![A grid of book covers marked as audiobook, ebook or both](docs/images/library.png) | ![A book's page with the audio player and its list of chapters](docs/images/player.png) |
+
+| Reader | On a phone |
+| --- | --- |
+| ![An ebook chapter open in the browser reader](docs/images/reader.png) | <img src="docs/images/phone.png" alt="The home page on a phone" width="260"> |
+
+<sub>Screenshots of the web app with a demonstration library. The books, people and covers in it are invented.</sub>
+
 ## What works
 
 - An audiobook player with chapters, speed, a sleep timer and media keys. It remembers your place
   on every device, and saves what you heard without a connection once you are back online
 - Audiobooks as single files or folders of tracks, with chapters, covers, series and
   narrators taken from tags, EPUB details or [folder names](docs/user-guide.md#organising-your-files)
-- A reader for EPUB, PDF and CBZ books: contents, text size, light, sepia and dark pages, two-page
+- A reader for EPUB, FB2, PDF and CBZ books: contents, text size, light, sepia and dark pages, two-page
   and right-to-left comics, and your place on every device. Books can't run code or call out
 - [Offline copies](docs/user-guide.md#without-a-connection) of books and podcast episodes in the
   browser, removed when you sign out. Tried in Chromium only.
@@ -97,7 +109,7 @@ Before letting other computers reach it, read
   books have only been tried against stand-ins, not the real services.
 - Video podcasts
 - Telling someone their book request was answered, other than on the Requests page
-- MOBI, AZW3 and FB2 can't be read in the browser, only downloaded
+- MOBI and AZW3 can't be read in the browser, only downloaded
 - Remote storage besides S3 and WebDAV. Folders your system has mounted do work.
 - WebDAV has been tested with rclone 1.70.3. Nextcloud and NAS servers are still untested.
 - Passkeys have only been tried with Chromium's virtual authenticator, and provider sign-in only
