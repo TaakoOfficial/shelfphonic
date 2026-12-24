@@ -9,7 +9,7 @@ A household install needs that process, a data directory, FFmpeg, and nothing el
 | Crate | Owns | Must not know about |
 |---|---|---|
 | `shelfphonic-storage` | `StorageProvider` trait, object keys, local filesystem provider | database, HTTP, media formats |
-| `shelfphonic-media` | FFprobe/FFmpeg calls, EPUB and comic parsing, folder-name parsing, cover processing | database, HTTP, libraries |
+| `shelfphonic-media` | FFprobe/FFmpeg calls through [one launcher](../decisions/0024-media-tool-launcher.md), EPUB and comic parsing, folder-name parsing, cover processing | database, HTTP, libraries |
 | `shelfphonic-server` | everything else, split into the modules below | - |
 
 Server modules:
@@ -28,6 +28,7 @@ Server modules:
 | `lists` | Collections and playlists, and who may change them |
 | `podcasts` | Feeds, episodes, downloads, streaming, and places in episodes |
 | `content` | Sources of free books, the queue of books being fetched, and where they are put |
+| `matching` | Looking up many books: the saved run, its worker, and the rule for a certain match |
 | `smart` | Smart collections; the rules themselves are compiled in `catalog` |
 | `statistics` | A person's own numbers, from listening sessions and finished books |
 | `import` | Reads an Audiobookshelf backup and matches its people and books to those here |

@@ -1,14 +1,17 @@
 //! Reads audio files by running FFprobe and FFmpeg as separate, constrained processes.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 
+use crate::launcher::{Launcher, Limits, NOT_STARTED, Reach};
 use crate::text::{self, clean, split_people};
 use crate::{BookTags, MediaError, SeriesTag, cover};
 
@@ -18,6 +21,14 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// Far more than a segment of seconds comes to.
 const MAX_SEGMENT: u64 = 8 * 1024 * 1024;
 const MAX_PROBE_OUTPUT: u64 = 16 * 1024 * 1024;
+/// The most one allocation inside a tool may be, which holds on every platform.
+const MAX_ALLOC: &str = "268435456";
+/// Far more address space than FFmpeg and its libraries need.
+const MEMORY: u64 = 2 * 1024 * 1024 * 1024;
+/// For reading a file or making a segment, which the timeout ends anyway.
+const BRIEF: Limits = Limits { memory: MEMORY, cpu_seconds: 120 };
+/// For converting a whole book, which takes minutes of CPU time at most.
+const LONG: Limits = Limits { memory: MEMORY, cpu_seconds: 3600 };
 
 /// Where FFprobe and FFmpeg find a file.
 #[derive(Debug, Clone, Copy)]
@@ -39,22 +50,46 @@ impl<'a> From<&'a PathBuf> for Input<'a> {
     }
 }
 
-impl Input<'_> {
-    /// Adds what comes last on the command line before the output, allowing only the protocol
-    /// this input needs.
-    fn add_to(self, command: &mut Command) {
-        match self {
-            Self::File(path) => {
-                command
-                    .args(["-protocol_whitelist", "file,pipe", "-format_whitelist", DEMUXERS, "-i"])
-                    .arg(path);
-            }
-            Self::Http(url) => {
-                // A proxy set for the server must not be asked for an address on this machine.
-                command.env_remove("http_proxy");
-                command.args(["-protocol_whitelist", "http,tcp", "-format_whitelist", DEMUXERS, "-i", url]);
-            }
+/// An input made safe to name: a full path, or a port on the loopback address.
+enum Source {
+    File(PathBuf),
+    Http(String, u16),
+}
+
+impl Source {
+    fn new(input: Input<'_>) -> io::Result<Self> {
+        match input {
+            // The tool stands in a folder of its own, so a path must not depend on ours.
+            Input::File(path) => Ok(Self::File(std::path::absolute(path)?)),
+            Input::Http(url) => url
+                .strip_prefix("http://127.0.0.1:")
+                .and_then(|rest| rest.split('/').next()?.parse().ok())
+                .map(|port| Self::Http(url.to_owned(), port))
+                .ok_or_else(|| io::Error::other("only addresses on this machine are read")),
         }
+    }
+
+    fn reach(&self) -> Reach<'_> {
+        match self {
+            Self::File(path) => Reach::File(path),
+            Self::Http(_, port) => Reach::Loopback(*port),
+        }
+    }
+
+    /// Adds what comes last on the command line before the output, allowing only the protocol
+    /// this input needs and only the demuxers for plain audio.
+    fn add_to(&self, command: &mut Command) {
+        let (protocols, name) = match self {
+            // Said outright, so that nothing in the path is taken for another protocol.
+            Self::File(path) => {
+                let mut name = OsString::from("file:");
+                name.push(path);
+                ("file", name)
+            }
+            Self::Http(url, _) => ("http,tcp", OsString::from(url)),
+        };
+        command.args(["-threads", "1", "-protocol_whitelist", protocols]);
+        command.args(["-format_whitelist", DEMUXERS, "-i"]).arg(name);
     }
 }
 
@@ -62,6 +97,7 @@ impl Input<'_> {
 pub struct AudioTools {
     pub ffprobe: String,
     pub ffmpeg: String,
+    pub launcher: Launcher,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,46 +130,46 @@ pub struct AudioTags {
 
 impl AudioTools {
     pub async fn available(&self) -> bool {
-        Command::new(&self.ffprobe)
-            .arg("-version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
+        let Ok(mut command) = self.launcher.command(&self.ffprobe, Reach::Nothing, BRIEF) else {
+            return false;
+        };
+        command.arg("-version").stdout(Stdio::null()).stderr(Stdio::null());
+        tokio::time::timeout(TIMEOUT, command.status())
             .await
-            .is_ok_and(|s| s.success())
+            .is_ok_and(|status| status.is_ok_and(|s| s.success()))
+    }
+
+    /// A tool that may get at `source` and nothing else, with the options every call shares.
+    fn command(&self, tool: &str, source: &Source, limits: Limits) -> io::Result<Command> {
+        let mut command = self.launcher.command(tool, source.reach(), limits)?;
+        command.args(["-v", "error", "-max_alloc", MAX_ALLOC]);
+        Ok(command)
     }
 
     pub async fn probe(&self, input: impl Into<Input<'_>>) -> Result<AudioInfo, MediaError> {
-        let mut command = Command::new(&self.ffprobe);
-        command.args(["-v", "error"]).args([
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            "-show_chapters",
-        ]);
-        input.into().add_to(&mut command);
-        let output = run(command, "ffprobe", MAX_PROBE_OUTPUT).await?;
+        let unavailable = |_| MediaError::ToolUnavailable("ffprobe");
+        let source = Source::new(input.into())?;
+        let mut command = self.command(&self.ffprobe, &source, BRIEF).map_err(unavailable)?;
+        command.args(["-print_format", "json", "-show_format", "-show_streams", "-show_chapters"]);
+        source.add_to(&mut command);
+        let output = run(command, "ffprobe", MAX_PROBE_OUTPUT, TIMEOUT).await?;
         parse_probe(&output)
     }
 
     /// Starts converting the first audio stream to MP3, from a point in it, on its standard
     /// output. Dropping the child stops it.
-    pub fn convert(&self, path: &Path, start_ms: i64) -> std::io::Result<Child> {
-        Command::new(&self.ffmpeg)
-            .args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"])
-            .args(["-format_whitelist", DEMUXERS])
-            .args(["-ss", &format!("{}.{:03}", start_ms / 1000, start_ms % 1000), "-i"])
-            .arg(path)
+    pub fn convert(&self, path: &Path, start_ms: i64) -> io::Result<Child> {
+        let source = Source::new(Input::File(path))?;
+        let mut command = self.command(&self.ffmpeg, &source, LONG)?;
+        command.args(["-nostdin", "-filter_threads", "1", "-ss", &seconds(start_ms)]);
+        source.add_to(&mut command);
+        command
             .args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "96k"])
             // No header frame or tag: a length can't be known for a pipe, and with neither, nothing
             // at all comes out from a point past the end.
             .args(["-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1"])
-            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
             .spawn()
     }
 
@@ -146,35 +182,59 @@ impl AudioTools {
         length_ms: i64,
         at_ms: i64,
     ) -> Result<Vec<u8>, MediaError> {
-        let time = |ms: i64| format!("{}.{:03}", ms.max(0) / 1000, ms.max(0) % 1000);
-        let mut command = Command::new(&self.ffmpeg);
+        let unavailable = |_| MediaError::ToolUnavailable("ffmpeg");
+        let source = Source::new(Input::File(path))?;
+        let mut command = self.command(&self.ffmpeg, &source, BRIEF).map_err(unavailable)?;
+        command.args(["-nostdin", "-filter_threads", "1"]);
+        command.args(["-ss", &seconds(start_ms), "-t", &seconds(length_ms)]);
+        source.add_to(&mut command);
         command
-            .args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"])
-            .args(["-format_whitelist", DEMUXERS])
-            .args(["-ss", &time(start_ms), "-t", &time(length_ms), "-i"])
-            .arg(path)
             .args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "96k"])
-            .args(["-muxdelay", "0", "-muxpreload", "0", "-output_ts_offset", &time(at_ms)])
+            .args(["-muxdelay", "0", "-muxpreload", "0", "-output_ts_offset", &seconds(at_ms)])
             .args(["-f", "mpegts", "pipe:1"]);
-        run(command, "ffmpeg", MAX_SEGMENT).await
+        run(command, "ffmpeg", MAX_SEGMENT, TIMEOUT).await
     }
 
     /// Returns the embedded artwork exactly as stored in the file.
     pub async fn extract_cover(&self, input: impl Into<Input<'_>>) -> Result<Vec<u8>, MediaError> {
-        let mut command = Command::new(&self.ffmpeg);
-        command.args(["-v", "error", "-nostdin"]);
-        input.into().add_to(&mut command);
+        let unavailable = |_| MediaError::ToolUnavailable("ffmpeg");
+        let source = Source::new(input.into())?;
+        let mut command = self.command(&self.ffmpeg, &source, BRIEF).map_err(unavailable)?;
+        command.arg("-nostdin");
+        source.add_to(&mut command);
         command.args(["-map", "0:v:0", "-c", "copy", "-frames:v", "1", "-f", "image2pipe", "pipe:1"]);
-        run(command, "ffmpeg", cover::MAX_SOURCE_BYTES).await
+        run(command, "ffmpeg", cover::MAX_SOURCE_BYTES, TIMEOUT).await
     }
 }
 
-async fn run(mut command: Command, name: &'static str, limit: u64) -> Result<Vec<u8>, MediaError> {
+fn seconds(ms: i64) -> String {
+    format!("{}.{:03}", ms.max(0) / 1000, ms.max(0) % 1000)
+}
+
+/// Stopped for using too much, which may say more about a busy machine than about the file.
+fn ran_out(status: ExitStatus) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        // SIGKILL and SIGXCPU.
+        matches!(status.signal(), Some(9 | 24))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        false
+    }
+}
+
+async fn run(
+    mut command: Command,
+    name: &'static str,
+    limit: u64,
+    timeout: Duration,
+) -> Result<Vec<u8>, MediaError> {
     let mut child = command
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
         .spawn()
         .map_err(|_| MediaError::ToolUnavailable(name))?;
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
@@ -185,15 +245,28 @@ async fn run(mut command: Command, name: &'static str, limit: u64) -> Result<Vec
         let mut stdout = stdout.take(limit + 1);
         let mut stderr_head = stderr.take(4096);
         // Drain both pipes together, or a chatty stderr would block the child.
-        tokio::try_join!(stdout.read_to_end(&mut out), async {
-            let n = stderr_head.read_to_end(&mut err).await?;
-            tokio::io::copy(&mut stderr_head.into_inner(), &mut tokio::io::sink()).await?;
-            Ok(n)
-        })?;
-        if out.len() as u64 > limit {
-            return Err(MediaError::Corrupt("the file contains too much metadata".into()));
-        }
+        tokio::try_join!(
+            async {
+                stdout.read_to_end(&mut out).await?;
+                // Given up at once: the tool is blocked writing the rest and would never end.
+                if out.len() as u64 > limit {
+                    return Err(MediaError::Corrupt("the file contains too much metadata".into()));
+                }
+                Ok(())
+            },
+            async {
+                stderr_head.read_to_end(&mut err).await?;
+                tokio::io::copy(&mut stderr_head.into_inner(), &mut tokio::io::sink()).await?;
+                Ok(())
+            }
+        )?;
         let status = child.wait().await?;
+        if status.code() == Some(NOT_STARTED) {
+            return Err(MediaError::ToolUnavailable(name));
+        }
+        if ran_out(status) {
+            return Err(MediaError::Timeout);
+        }
         if !status.success() {
             let reason = String::from_utf8_lossy(&err);
             // The last line names the cause; earlier ones may repeat the full path.
@@ -202,7 +275,7 @@ async fn run(mut command: Command, name: &'static str, limit: u64) -> Result<Vec
         }
         Ok(out)
     };
-    tokio::time::timeout(TIMEOUT, work).await.map_err(|_| MediaError::Timeout)?
+    tokio::time::timeout(timeout, work).await.map_err(|_| MediaError::Timeout)?
 }
 
 #[derive(Deserialize)]
@@ -385,9 +458,35 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_tool_is_reported_as_such() {
-        let tools = AudioTools { ffprobe: "no-such-ffprobe".into(), ffmpeg: "no-such-ffmpeg".into() };
+        let tools = AudioTools {
+            ffprobe: "no-such-ffprobe".into(),
+            ffmpeg: "no-such-ffmpeg".into(),
+            launcher: Launcher::new(std::env::temp_dir(), None, true),
+        };
         assert!(!tools.available().await);
         let result = tools.probe(Path::new("x.mp3")).await;
         assert!(matches!(result, Err(MediaError::ToolUnavailable("ffprobe"))));
+    }
+
+    /// FFmpeg making silence for ever, as a tool that won't stop.
+    fn endless(pace: &[&str], to: &[&str]) -> Command {
+        let launcher = Launcher::new(std::env::temp_dir(), None, true);
+        let mut command = launcher.command("ffmpeg", Reach::Nothing, BRIEF).expect("these tests need FFmpeg");
+        command.args(["-v", "error", "-nostdin"]).args(pace).args(["-f", "lavfi", "-i", "anullsrc"]).args(to);
+        command
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_writes_too_much_is_stopped() {
+        let command = endless(&[], &["-f", "s16le", "pipe:1"]);
+        let result = run(command, "ffmpeg", 100_000, Duration::from_secs(120)).await;
+        assert!(matches!(result, Err(MediaError::Corrupt(_))), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_takes_too_long_is_stopped() {
+        let command = endless(&["-re"], &["-f", "null", "-"]);
+        let result = run(command, "ffmpeg", 100, Duration::from_secs(2)).await;
+        assert!(matches!(result, Err(MediaError::Timeout)), "{result:?}");
     }
 }

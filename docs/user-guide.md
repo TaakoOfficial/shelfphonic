@@ -102,6 +102,30 @@ published, genres, description and cover. Empty fields are ticked for you; tick 
 them. Fields you edited by hand are marked and never ticked for you. What you take is kept
 through later scans, as if you had typed it.
 
+### Looking up many books
+
+Open **Library** and choose **Look up many books** to do a whole library's books that lack a
+description, cover, year, genre or author. To choose books yourself, choose **Pick books**, tick
+them, then **Look up picked books**. Each book's title and first author are sent to Open Library.
+
+Books are looked up one at a time, slowly, so that the service is not overloaded: allow a few
+seconds each, and at most 500 books in one go. You can leave the page; it carries on, also after
+the server restarts. **Stop looking** ends it and keeps what was found. Looking up a single book
+still works meanwhile.
+
+Under **To review**, open **Compare and choose** on a book to see what differs, tick what to take
+and choose **Use chosen details**, or **Skip** it. To take several at once, tick the books and
+choose **Accept selected**. That fills only empty details. Covers accepted this way arrive one by
+one. Nothing you edited by hand is ever changed, and your files are only read.
+
+**Use certain matches without asking** is off unless you tick it. A match is certain only when
+the title is the same (apart from capitals, accents and punctuation), it names exactly the same
+authors, spelled the same way, no other result fits as well, and it wasn't first published after
+the year your book gives. Such a match fills empty details; everything else waits for you.
+
+You have one lookup at a time. Finish reviewing it, or choose **Discard this lookup**, before
+starting another. Books keep what was already applied.
+
 ## Listening
 
 Choose **Listen** on a book, or a chapter in its list. The player stays open while you look around.
@@ -391,6 +415,26 @@ The first Project Gutenberg search fetches its whole catalogue, which can take a
 within what the services ask, the server fetches one book at a time, at most 100 a day from each
 ebook source and 50 from LibriVox, and each person other than an administrator can add a
 quarter of that. Whether a book is free to copy depends on where you live.
+
+## Asking for a book
+
+Anyone signed in can ask for a book that isn't here: **Requests** in the top bar (on a phone, the
+button on the **Library** page), or **ask for it** under a search that found nothing. Give the
+title, the author and whether you want an ebook or an audiobook; a note can name an edition or a
+narrator. The page shows what is still waiting, what was declined and why, and what was fulfilled,
+with a link to the book where there is one. **Withdraw** takes a waiting request back; **Clear**
+removes an answered one. You can have 20 waiting.
+
+Administrators see everyone's requests, and the number waiting on the **Requests** button.
+
+- **Mark fulfilled** searches the libraries of the person who asked for a book in their format.
+  Link it, or mark the request fulfilled without a link.
+- **Decline** asks for a reason, which the person sees.
+- **Search free sources** appears when a [source of free books](#adding-free-books) with that
+  format is on. It opens **Add books** and searches for the title. Adding the book does not answer
+  the request: go back and mark it fulfilled.
+
+Nothing is searched for or downloaded by itself, and no one is sent a message.
 
 ## Activity
 

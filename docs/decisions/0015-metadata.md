@@ -26,7 +26,8 @@ each edition remembers the size and time of the record and cover it was read wit
 **Decision.** Open Library is the only provider. An administrator turns it on; until then the
 server sends nothing. A person who may edit books searches from a book's edit screen, compares,
 and chooses fields. Text goes through the ordinary edit, so what was applied is locked against
-scans; a chosen cover is locked too. Nothing is matched or applied automatically.
+scans; a chosen cover is locked too. Looking up many books at once is
+[ADR 0023](0023-matching-many-books.md).
 
 **Why only Open Library.** It needs no key and its database may be reused. Google Books requires a
 key and its terms forbid keeping copies of what it returns. Audnexus republishes what it collects

@@ -11,6 +11,7 @@
 		HardDriveDownload,
 		Headphones,
 		House,
+		Inbox,
 		Layers,
 		LibraryBig,
 		ListMusic,
@@ -21,9 +22,11 @@
 		Users
 	} from '@lucide/svelte';
 	import Player from '#lib/components/Player.svelte';
+	import { picked } from '#lib/matching.svelte.ts';
 	import { downloads } from '#lib/offline/downloads.svelte.ts';
 	import { outbox } from '#lib/outbox.ts';
 	import { player } from '#lib/player.svelte.ts';
+	import { requests } from '#lib/requests.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 
 	let { data, children } = $props();
@@ -74,6 +77,14 @@
 		void goto(q ? `/library?q=${encodeURIComponent(q)}` : '/library');
 	}
 
+	// Asked again on each page, so that the number keeps up without a timer.
+	const admin = $derived(session.user?.role === 'admin');
+	const route = $derived(page.url.pathname);
+	$effect(() => {
+		if (admin && route) void requests.refresh();
+	});
+	const waiting = $derived(admin ? requests.waiting : 0);
+
 	let connected = $state(navigator.onLine);
 
 	// The session can end while a page is open, for example from another device.
@@ -83,6 +94,7 @@
 		if (session.user) void outbox.flush().then(() => untrack(() => downloads.reconnected()));
 		else {
 			player.close();
+			picked.clear();
 			void goto(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
 		}
 	});
@@ -166,7 +178,11 @@
 				>
 					<PanelLeft size={19} />
 				</button>
-				<a href="/" class="shrink-0 pl-2 md:hidden" aria-label="Shelfphonic home">
+				<a
+					href="/"
+					class={['shrink-0 pl-2 md:hidden', { spare: waiting }]}
+					aria-label="Shelfphonic home"
+				>
 					<img src="/icon.svg" alt="" width="30" height="30" />
 				</a>
 				<form role="search" class="relative w-full max-w-sm" onsubmit={search}>
@@ -192,6 +208,17 @@
 							<BookPlus size={19} />
 						</a>
 					{/if}
+					<a
+						href="/requests"
+						class={['icon relative', { add: !waiting }]}
+						aria-label={waiting ? `Requests, ${waiting} waiting` : 'Requests'}
+						title="Requests"
+					>
+						<Inbox size={19} />
+						{#if waiting}
+							<span class="badge" aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>
+						{/if}
+					</a>
 					<a href="/downloads" class="icon" aria-label="On this device" title="On this device">
 						<HardDriveDownload size={19} />
 					</a>
@@ -272,6 +299,24 @@
 		.add {
 			display: none;
 		}
+		/* Home is in the tabs below, so the mark makes way for the requests that are waiting. */
+		.spare {
+			display: none;
+		}
+	}
+	.badge {
+		position: absolute;
+		top: 0.125rem;
+		right: 0;
+		min-width: 1.125rem;
+		border-radius: 999px;
+		background: var(--accent);
+		padding: 0 0.25rem;
+		color: var(--on-accent);
+		font-size: 0.6875rem;
+		font-weight: 600;
+		line-height: 1.125rem;
+		text-align: center;
 	}
 	.icon:hover {
 		background: var(--raised);

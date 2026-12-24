@@ -2,6 +2,7 @@
 	import type { WorkSummary } from '#lib/api/client.ts';
 	import { fraction, names } from '#lib/format.ts';
 	import { BookOpen, Headphones } from '@lucide/svelte';
+	import type { SvelteSet } from 'svelte/reactivity';
 	import Cover from './Cover.svelte';
 
 	interface Props {
@@ -11,8 +12,15 @@
 		/** One row that scrolls sideways, instead of as many rows as needed. */
 		single?: boolean;
 		label: string;
+		/** When given, each book can be picked. */
+		picked?: SvelteSet<string>;
 	}
-	let { works, seriesId = null, single = false, label }: Props = $props();
+	let { works, seriesId = null, single = false, label, picked }: Props = $props();
+
+	function pick(id: string, on: boolean) {
+		if (on) picked?.add(id);
+		else picked?.delete(id);
+	}
 
 	/** Real proportions, within reason: a panorama must not take the whole shelf. */
 	function ratio(work: WorkSummary): number {
@@ -33,6 +41,17 @@
 <ul class={['shelf', { single }]} aria-label={label}>
 	{#each works as work (work.id)}
 		<li style:--ratio={ratio(work)}>
+			{#if picked}
+				<label class="flex min-h-11 items-center gap-2 text-sm font-medium">
+					<input
+						type="checkbox"
+						class="size-4"
+						checked={picked.has(work.id)}
+						onchange={(e) => pick(work.id, e.currentTarget.checked)}
+					/>
+					Pick<span class="sr-only"> {work.title}</span>
+				</label>
+			{/if}
 			<a href="/book/{work.id}" class="book">
 				<span class={['stand', { absent: !work.available }]}>
 					<Cover id={work.id} title={work.title} author={names(work.authors)} cover={work.cover} />

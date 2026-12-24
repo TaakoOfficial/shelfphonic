@@ -24,6 +24,7 @@ those as a choice, except the WebAuthn packages, which are under MPL-2.0 and nam
 | OpenID Connect | openidconnect (with oauth2), url, http | MIT, MIT/Apache-2.0 |
 | QR code for two-step sign-in | qrcode, without its image features | MIT/Apache-2.0 |
 | API description | utoipa, utoipa-axum | MIT/Apache-2.0 |
+| Limiting FFmpeg and FFprobe (Unix) | rustix; on Linux landlock, seccompiler, libc | MIT/Apache-2.0, Apache-2.0/BSD-3-Clause |
 | Watching folders | notify, same-file | CC0-1.0, MIT/Unlicense |
 | Remote storage | object_store, reqwest, with aws-lc for TLS and signing | MIT/Apache-2.0, ISC |
 | WebDAV listings | quick-xml, percent-encoding, httpdate | MIT, MIT/Apache-2.0 |

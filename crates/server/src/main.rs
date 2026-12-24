@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
+use shelfphonic_media::launcher;
 use shelfphonic_server::config::{Config, LogFormat};
 use shelfphonic_server::{
     App,
@@ -47,9 +48,24 @@ enum Command {
     Healthcheck,
 }
 
+fn main() -> anyhow::Result<std::process::ExitCode> {
+    // Started by the server itself to limit a media tool. Dealt with before anything else,
+    // so that the tool is given nothing of the server's.
+    #[cfg(unix)]
+    {
+        let mut args = std::env::args_os().skip(1);
+        if args.next().is_some_and(|a| a.as_os_str() == launcher::RUNNER_ARG) {
+            return Ok(launcher::run(args));
+        }
+    }
+    shelfphonic()?;
+    Ok(std::process::ExitCode::SUCCESS)
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let Cli { config, command } = Cli::parse();
+async fn shelfphonic() -> anyhow::Result<()> {
+    let Cli { mut config, command } = Cli::parse();
+    config.tool_runner = launcher::Runner::this_program();
     let filter = EnvFilter::try_new(&config.log).context("SHELFPHONIC_LOG is not a valid filter")?;
     let log = tracing_subscriber::fmt()
         .with_env_filter(filter)

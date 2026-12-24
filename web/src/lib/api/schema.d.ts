@@ -1363,6 +1363,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matching": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How your lookup of many books is going */
+        get: operations["matching_status"];
+        put?: never;
+        /** Look up many books. Their titles and first authors are sent to Open Library. */
+        post: operations["matching_start"];
+        /** Forget your lookup and what it proposed */
+        delete: operations["matching_discard"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take several proposals, filling only what is empty */
+        post: operations["matching_accept_many"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop looking. What was found stays to be reviewed. */
+        post: operations["matching_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Books of your lookup, with what was found for them */
+        get: operations["matching_items"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/items/{work_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take what you chose from one proposal */
+        post: operations["matching_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matching/items/{work_id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave one book as it is */
+        post: operations["matching_skip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/metadata": {
         parameters: {
             query?: never;
@@ -1554,6 +1658,115 @@ export interface paths {
         put?: never;
         /** Read the feed again now */
         post: operations["podcasts_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Books asked for: your own, or everyone's for administrators */
+        get: operations["requests_list"];
+        put?: never;
+        /**
+         * Ask for a book
+         * @description One person can have 20 requests waiting.
+         */
+        post: operations["requests_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many requests are waiting for an answer */
+        get: operations["requests_waiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraw one of your requests, or clear an answered one */
+        delete: operations["requests_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Books that could answer a request
+         * @description Only those in the format asked for, in a library the person who asked can see.
+         */
+        get: operations["requests_books"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline a request, saying why */
+        post: operations["requests_decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}/fulfil": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a request fulfilled */
+        post: operations["requests_fulfil"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1981,6 +2194,25 @@ export interface components {
             reason: components["schemas"]["ProblemReason"];
             title: string;
         };
+        BookRequest: {
+            author: string;
+            book?: components["schemas"]["RequestedBook"] | null;
+            /** Format: int64 */
+            closed_at?: number | null;
+            /** Format: int64 */
+            created_at: number;
+            id: string;
+            kind: components["schemas"]["EditionKind"];
+            /** @description Whether you asked for it. */
+            mine: boolean;
+            note?: string | null;
+            /** @description Why it was declined. */
+            reason?: string | null;
+            /** @description Who asked. Only administrators are told. */
+            requested_by?: string | null;
+            state: components["schemas"]["RequestState"];
+            title: string;
+        };
         Bookmark: {
             /** Format: int64 */
             created_at: number;
@@ -2070,6 +2302,12 @@ export interface components {
             library_id: string;
             name: string;
         };
+        CreateRequest: {
+            author: string;
+            kind: components["schemas"]["EditionKind"];
+            note?: string | null;
+            title: string;
+        };
         CreateSmartCollection: {
             description?: string | null;
             library_id: string;
@@ -2087,6 +2325,9 @@ export interface components {
             day: string;
             /** Format: int64 */
             listened_ms: number;
+        };
+        DeclineRequest: {
+            reason: string;
         };
         Destination: {
             /** @description The folder added books go to. Only shown to administrators. */
@@ -2257,6 +2498,10 @@ export interface components {
             /** @description As the other server knew it. */
             path: string;
         };
+        FulfilRequest: {
+            /** @description The book in the library that answers it. */
+            work_id?: string | null;
+        };
         Group: {
             conditions: components["schemas"]["Condition"][];
             match: components["schemas"]["MatchMode"];
@@ -2308,6 +2553,8 @@ export interface components {
             /** @description Addresses that may not be connected to. */
             refused: number;
         };
+        /** @enum {string} */
+        ItemState: "waiting" | "proposed" | "unmatched" | "applied" | "skipped" | "failed";
         Job: {
             /** Format: int64 */
             created_at: number;
@@ -2458,6 +2705,11 @@ export interface components {
         LookupChange: {
             enabled: boolean;
         };
+        /**
+         * @description A part of a book's details that a match can supply.
+         * @enum {string}
+         */
+        LookupField: "title" | "subtitle" | "authors" | "published_year" | "genres" | "description" | "cover";
         LookupSettings: {
             /** @description Whether searches may be sent to Open Library. */
             enabled: boolean;
@@ -2481,11 +2733,109 @@ export interface components {
             subtitle?: string | null;
             title: string;
         };
+        MatchAccept: {
+            /** @description What to take. Fields edited by hand are left alone whatever is asked. */
+            fields: components["schemas"]["LookupField"][];
+        };
+        MatchAcceptMany: {
+            work_ids: string[];
+        };
+        MatchAccepted: {
+            /** Format: int64 */
+            accepted: number;
+        };
+        MatchChange: {
+            /** @description What the book says now. Absent when it says nothing. */
+            current?: string | null;
+            /** @description Edited by hand, so never changed from here. */
+            edited: boolean;
+            field: components["schemas"]["LookupField"];
+            /** @description What Open Library says. Empty for a cover. */
+            found: string;
+        };
+        MatchCounts: {
+            /** Format: int64 */
+            applied: number;
+            /**
+             * Format: int64
+             * @description Covers accepted and not fetched yet.
+             */
+            covers_waiting: number;
+            /** Format: int64 */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Found, and waiting for somebody to look.
+             */
+            proposed: number;
+            /** Format: int64 */
+            skipped: number;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            unmatched: number;
+            /** Format: int64 */
+            waiting: number;
+        };
         MatchDetail: {
             description?: string | null;
         };
+        MatchItem: {
+            authors: string[];
+            /** @description What differs, for a proposal. */
+            changes: components["schemas"]["MatchChange"][];
+            /** @description Met the strict rule: same title and authors, and no other result that also fits. */
+            confident: boolean;
+            cover?: components["schemas"]["Cover"] | null;
+            match_authors: string[];
+            /**
+             * Format: int64
+             * @description Ask `/metadata/covers/{match_cover_id}` to see it.
+             */
+            match_cover_id?: number | null;
+            /** @description The match's title and authors, to tell whether it is the same book. */
+            match_title?: string | null;
+            /** Format: int64 */
+            match_year?: number | null;
+            note?: string | null;
+            state: components["schemas"]["ItemState"];
+            title: string;
+            work_id: string;
+        };
+        MatchItemPage: {
+            items: components["schemas"]["MatchItem"][];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+        };
         /** @enum {string} */
         MatchMode: "all" | "any";
+        MatchRun: {
+            apply_confident: boolean;
+            counts: components["schemas"]["MatchCounts"];
+            /** Format: int64 */
+            created_at: number;
+            /** @description Why nothing is being asked for the moment. */
+            note?: string | null;
+            state: components["schemas"]["RunState"];
+        };
+        /** @description Give `work_ids` or `missing_in`, not both. */
+        MatchStart: {
+            /** @description Fill the empty fields of books whose match is certain, without asking. */
+            apply_confident?: boolean;
+            /** @description A library whose books that lack details are looked up, at most 500 at a time. */
+            missing_in?: string | null;
+            /** @description The books to look up, at most 500. */
+            work_ids?: string[] | null;
+        };
+        MatchStatus: {
+            /** @description Whether looking up online is turned on. */
+            enabled: boolean;
+            run?: components["schemas"]["MatchRun"] | null;
+        };
         Me: {
             can_add_books: boolean;
             can_download: boolean;
@@ -2871,6 +3221,22 @@ export interface components {
              */
             refresh_token?: string | null;
         };
+        /** @description A book that could answer a request. */
+        RequestCandidate: {
+            authors: string[];
+            id: string;
+            title: string;
+        };
+        RequestPage: {
+            has_more: boolean;
+            items: components["schemas"]["BookRequest"][];
+        };
+        /** @enum {string} */
+        RequestState: "open" | "declined" | "fulfilled";
+        RequestedBook: {
+            id: string;
+            title: string;
+        };
         /** @enum {string} */
         Role: "admin" | "user";
         /** @description Conditions, and groups of conditions that each count as one. */
@@ -2879,6 +3245,8 @@ export interface components {
             groups?: components["schemas"]["Group"][];
             match: components["schemas"]["MatchMode"];
         };
+        /** @enum {string} */
+        RunState: "looking" | "done" | "cancelled";
         S3Keys: {
             access_key: string;
             secret_key: string;
@@ -3130,6 +3498,10 @@ export interface components {
             password?: string | null;
             role?: components["schemas"]["Role"] | null;
             username?: string | null;
+        };
+        WaitingRequests: {
+            /** Format: int64 */
+            open: number;
         };
         WebDavLogin: {
             password: string;
@@ -6609,6 +6981,298 @@ export interface operations {
             };
         };
     };
+    matching_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchStatus"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    matching_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchStart"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchStatus"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    matching_discard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchStatus"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    matching_accept_many: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchAcceptMany"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchAccepted"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    matching_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchStatus"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    matching_items: {
+        parameters: {
+            query?: {
+                show?: "review" | "applied" | "rest" | "waiting";
+                /** @description From 1. */
+                page?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchItemPage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    matching_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchAccept"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchStatus"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    matching_skip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchStatus"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     metadata_settings: {
         parameters: {
             query?: never;
@@ -7175,6 +7839,284 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    requests_list: {
+        parameters: {
+            query?: {
+                /** @description Those waiting for an answer when true, the default; otherwise those answered. */
+                open?: boolean | null;
+                /** @description From 0. */
+                page?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestPage"];
+                };
+            };
+        };
+    };
+    requests_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookRequest"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    requests_waiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingRequests"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    requests_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    requests_books: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestCandidate"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    requests_decline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclineRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookRequest"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    requests_fulfil: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FulfilRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookRequest"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

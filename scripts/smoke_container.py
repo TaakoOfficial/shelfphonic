@@ -20,6 +20,10 @@ with Server(sys.argv[1]) as server:
     assert job["progress"]["added"] == 2 and not job["progress"]["unreadable_files"], job
     print("ok: runs as an ordinary user on a read-only system and scans")
 
+    applied = [line for line in server.log().splitlines() if "FFmpeg and FFprobe are limited" in line]
+    assert applied and "system calls: enforced" in applied[0], server.log()
+    print(f"ok: {applied[0].split('sandbox=')[-1]}")
+
     for _ in range(60):
         health = docker("inspect", "--format", "{{.State.Health.Status}}", server.name)
         if health == "healthy":

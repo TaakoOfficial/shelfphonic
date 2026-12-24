@@ -1860,3 +1860,146 @@ test('adds a free book once an administrator allows it', async ({ page }) => {
 		});
 	}).toPass({ timeout: 30_000 });
 });
+
+test('looks up many books and applies only what is accepted', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/library');
+	await page.getByRole('button', { name: 'Pick books' }).click();
+	for (const title of ['Alice', 'Frankenstein', 'The Time Machine']) {
+		await page.getByRole('checkbox', { name: `Pick ${title}`, exact: true }).check();
+	}
+	await expect(page.getByRole('status').filter({ hasText: 'picked' })).toHaveText('3 books picked');
+	await accessible(page);
+	await page.getByRole('link', { name: 'Look up picked books' }).click();
+
+	await expect(
+		page.getByRole('checkbox', { name: 'Use certain matches without asking' })
+	).toBeVisible();
+	await page.getByRole('button', { name: 'Look up 3 picked books' }).press('Enter');
+	await expect(page.getByRole('heading', { name: 'Finished' })).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByRole('button', { name: 'To review (3)' })).toBeVisible();
+	const books = page.getByRole('list', { name: 'Books' });
+	// The stand-in offers another book for all of them, so none is certain.
+	await expect(books.getByText('Check this is the same book:')).toHaveCount(3);
+	await expect(page.getByRole('button', { name: 'Select certain matches' })).toBeDisabled();
+
+	await books.locator('summary').filter({ hasText: 'Frankenstein' }).click();
+	await expect(books.getByRole('checkbox', { name: /^Title/ })).not.toBeChecked();
+	await expect(books.getByRole('checkbox', { name: /^Description/ })).toBeChecked();
+	await accessible(page);
+	await page.setViewportSize({ width: 375, height: 740 });
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await books.getByRole('button', { name: 'Use chosen details' }).click();
+	await expect(page.getByRole('button', { name: 'To review (2)' })).toBeVisible();
+
+	await books.getByRole('button', { name: /^Skip ?Alice$/ }).click();
+	await expect(page.getByRole('button', { name: 'To review (1)' })).toBeVisible();
+	await books.getByRole('checkbox', { name: 'Select The Time Machine' }).check();
+	await page.getByRole('button', { name: 'Accept selected (1)' }).click();
+	await expect(page.getByRole('button', { name: 'Updated (2)' })).toBeVisible();
+	await expect(page.getByText('Nothing is waiting for you.')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Discard this lookup' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click();
+	await expect(page.getByRole('heading', { name: 'Choose books' })).toBeVisible();
+});
+
+test('takes requests for books, and lets an administrator answer', async ({ page }) => {
+	await signIn(page, 'admin');
+	const account = { username: 'asker', password: PASSWORD, role: 'user' };
+	const signedIn = await page.request.post('/api/v1/auth/login', {
+		data: { username: 'admin', password: PASSWORD, token_delivery: 'body' }
+	});
+	const { access_token: token } = await signedIn.json();
+	const made = await page.request.post('/api/v1/users', {
+		headers: { authorization: `Bearer ${token}` },
+		data: { ...account, can_download: false, can_edit: false, all_libraries: true }
+	});
+	expect(made.ok()).toBe(true);
+	await page.context().clearCookies();
+	await signIn(page, 'asker');
+
+	// From a search that found nothing.
+	await page.goto('/library?q=Northanger');
+	await page.getByRole('link', { name: 'ask for it' }).click();
+	await expect(page.getByLabel('Title')).toHaveValue('Northanger');
+	await expect(page.getByText('You have nothing waiting.')).toBeVisible();
+	await accessible(page);
+	const form = page.getByRole('form', { name: 'Ask for a book' });
+	const ask = async (title: string, author: string, format = 'Ebook') => {
+		await form.getByLabel('Title').fill(title);
+		await form.getByLabel('Author').fill(author);
+		await form.getByLabel(format, { exact: true }).check();
+		// By keyboard.
+		await form.getByLabel('Author').press('Enter');
+		await expect(form.getByRole('status')).toContainText(title);
+	};
+	await ask('Northanger Abbey', 'Jane Austen');
+	await ask('Frankenstein', 'Mary Shelley', 'Audiobook');
+	await form.getByLabel('Note (optional)').fill('Any edition will do.');
+	await ask('Pride and Prejudice', 'Jane Austen');
+	const waiting = page.getByRole('list', { name: 'Waiting requests' });
+	await expect(waiting.getByRole('listitem')).toHaveCount(3);
+	await ask('Sanditon', 'Jane Austen');
+	await ask('Sanditon', 'Jane Austen', 'Audiobook');
+	await waiting.getByRole('button', { name: 'Withdraw Sanditon' }).first().click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Withdraw' }).click();
+	await expect(waiting.getByRole('listitem')).toHaveCount(4);
+	await accessible(page);
+
+	await page.context().clearCookies();
+	await signIn(page, 'admin');
+	await page.getByRole('link', { name: 'Requests, 4 waiting' }).click();
+	await expect(waiting).toContainText('asked by asker');
+	await accessible(page);
+
+	await waiting.getByRole('button', { name: 'Decline Northanger Abbey' }).click();
+	await expect(page.getByLabel('Why not?')).toBeFocused();
+	await page.getByLabel('Why not?').fill('No free copy to be had.');
+	await accessible(page);
+	await page.getByRole('button', { name: 'Decline request' }).click();
+	await expect(waiting.getByRole('listitem')).toHaveCount(3);
+	await expect(page.getByRole('link', { name: 'Requests, 3 waiting' })).toBeVisible();
+
+	await waiting.getByRole('button', { name: 'Mark fulfilled: Frankenstein' }).click();
+	const books = page.getByRole('list', { name: 'Books for Frankenstein' });
+	await expect(books.getByRole('listitem')).toHaveCount(1);
+	await accessible(page);
+	await books.getByRole('button', { name: 'Link this book: Frankenstein' }).press('Enter');
+	await expect(waiting.getByRole('listitem')).toHaveCount(2);
+	const answered = page.getByRole('list', { name: 'Answered requests' });
+	await expect(answered.getByRole('link', { name: 'Frankenstein' })).toBeVisible();
+
+	// The source that is on has ebooks, so only an ebook can be looked for there.
+	await expect(waiting.getByRole('link', { name: 'Search free sources for Sanditon' })).toHaveCount(
+		0
+	);
+	await waiting.getByRole('link', { name: 'Search free sources for Pride and Prejudice' }).click();
+	await expect(page.getByLabel('Search Project Gutenberg')).toHaveValue('Pride and Prejudice');
+	await expect(page.getByRole('list', { name: 'Results' })).toContainText('Pride and Prejudice');
+
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto('/requests');
+	await expect(waiting.getByRole('listitem')).toHaveCount(2);
+	await waiting.getByRole('button', { name: 'Mark fulfilled: Sanditon' }).click();
+	await expect(page.getByText('No matching audiobook')).toBeVisible();
+	await accessible(page);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+	const search = await page.getByRole('searchbox', { name: 'Search your books' }).boundingBox();
+	expect(search?.width).toBeGreaterThan(60);
+	// By keyboard: the screenshots just taken can still be scrolling the page under a pointer.
+	await page.getByRole('button', { name: 'Fulfilled, without a link' }).press('Enter');
+	await expect(waiting.getByRole('listitem')).toHaveCount(1);
+
+	await page.context().clearCookies();
+	await signIn(page, 'asker');
+	await page.goto('/requests');
+	await expect(answered).toContainText('Declined: No free copy to be had.');
+	await answered.getByRole('button', { name: 'Clear Northanger Abbey' }).click();
+	await expect(answered.getByRole('listitem')).toHaveCount(2);
+	await accessible(page);
+});

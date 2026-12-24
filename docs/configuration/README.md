@@ -29,6 +29,7 @@ the browser.
 | `SHELFPHONIC_WATCH_DELAY` | `30` | Seconds a library folder must be quiet after a change before it is scanned, up to 3600. A folder that never goes quiet is scanned after ten times this. `0` turns watching off. |
 | `SHELFPHONIC_MAX_TRANSCODES` | `4` | Audio files converted at once for browsers that can't play them, up to 64. Each uses about one FFmpeg process. `0` turns converting off. |
 | `SHELFPHONIC_FFPROBE`, `SHELFPHONIC_FFMPEG` | `ffprobe`, `ffmpeg` | Where to find FFmpeg |
+| `SHELFPHONIC_TOOL_SANDBOX` | `true` | On Linux, shuts FFmpeg and FFprobe off from other files, the network and new processes, as far as the kernel allows; the log says at start how far that is. Limits on time and memory stay when this is `false`. See [ADR 0024](../decisions/0024-media-tool-launcher.md). |
 | `SHELFPHONIC_LOG` | `info` | Level, or a filter such as `info,shelfphonic_server=debug` |
 | `SHELFPHONIC_LOG_FORMAT` | `text` | `text` or `json` |
 

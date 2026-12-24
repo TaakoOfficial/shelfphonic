@@ -26,8 +26,9 @@
 	<h2 class="title-section">Looking up book details</h2>
 	<p class="mt-2 text-soft">
 		When this is on, people who may edit books can search Open Library, an outside service, from a
-		book's edit screen. A search sends the book's title and author to it, as typed. Nothing is sent
-		on its own, and nothing about who is searching.
+		book's edit screen, or <a class="link underline" href="/match">look up many books</a> at once. A search
+		sends the book's title and author to it, and nothing about who is searching. Nothing is sent until
+		somebody asks.
 	</p>
 	<label class="mt-3 flex min-h-11 items-center gap-3">
 		<input

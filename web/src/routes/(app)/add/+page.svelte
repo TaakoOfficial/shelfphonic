@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import { api, ok, type QueuedBook } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { bytes } from '#lib/format.ts';
@@ -11,9 +12,14 @@
 	const admin = $derived(session.user?.role === 'admin');
 	const sources = $derived(data.providers.filter((p) => p.enabled));
 	const libraries = $derived(data.destinations.filter((d) => d.ready));
+	// Arriving from a request: what to look for, and in which kind of source.
+	const find = $derived(page.url.searchParams.get('find') ?? '');
+	const kind = $derived(page.url.searchParams.get('kind'));
 	let chosen = $state('');
 	let target = $state('');
-	const source = $derived(sources.find((s) => s.id === chosen) ?? sources[0]);
+	const source = $derived(
+		sources.find((s) => s.id === chosen) ?? sources.find((s) => s.kind === `${kind}s`) ?? sources[0]
+	);
 	const library = $derived(libraries.find((l) => l.library_id === target) ?? libraries[0]);
 
 	const running = (d: QueuedBook) => d.state === 'queued' || d.state === 'downloading';
@@ -96,7 +102,7 @@
 	</div>
 	{#if source}
 		{#key source.id}
-			<SourceSearch provider={source} library={library?.library_id ?? ''} {taken} />
+			<SourceSearch provider={source} library={library?.library_id ?? ''} {taken} {find} />
 		{/key}
 	{/if}
 {/if}

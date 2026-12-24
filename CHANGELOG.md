@@ -4,6 +4,11 @@
 
 First working version.
 
+- FFmpeg and FFprobe are started with limits: no environment, their own empty folder, caps on
+  memory and CPU time on Linux and macOS, and on Linux no other files, network or new processes
+  where the kernel allows. `SHELFPHONIC_TOOL_SANDBOX=false` turns the Linux sandbox off
+- Requests: anyone signed in can ask for a book the server doesn't have, and administrators
+  decline it with a reason or mark it fulfilled, linking the book
 - Free books from Project Gutenberg, Standard Ebooks (its newest releases) and LibriVox can be
   added to a library, once an administrator turns a source on and chooses a folder
 - Apps made for Audiobookshelf are offered podcasts, converted audio for files they can't play,
@@ -17,6 +22,9 @@ First working version.
 - Calibre libraries are read with their titles, series, tags, descriptions, identifiers and covers
 - Details and covers can be looked up on Open Library from a book's edit screen, once an
   administrator turns it on
+- Many books can be looked up at once, picked in the library or those lacking details, then
+  reviewed one by one or several together. Matches that are certain can be used without asking,
+  and only to fill empty details. Edits made by hand are never changed.
 - Podcasts: subscribe to RSS feeds, play episodes through the server or download them to it, with
   show notes, places and history of your own, automatic downloads and retention, and OPML
 - A page of your own statistics: time listened by day, week and month, streaks, books finished,

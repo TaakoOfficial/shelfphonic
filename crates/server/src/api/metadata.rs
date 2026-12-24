@@ -13,7 +13,7 @@ use crate::auth::Viewer;
 use crate::auth::extract::{Admin, ClientInfo};
 use crate::catalog::{self, WorkDetail, edit};
 use crate::error::{AppError, ErrorBody, Result};
-use crate::metadata::{self, Match};
+use crate::metadata::{self, Match, Pace};
 
 #[derive(Serialize, ToSchema)]
 pub struct LookupSettings {
@@ -48,7 +48,7 @@ pub struct CoverChoice {
     cover_id: u64,
 }
 
-async fn require_lookup(app: &Shared, viewer: &Viewer) -> Result<()> {
+pub(super) async fn require_lookup(app: &Shared, viewer: &Viewer) -> Result<()> {
     require_editor(viewer)?;
     if metadata::enabled(&app.db).await? {
         Ok(())
@@ -94,6 +94,7 @@ pub async fn save_settings(
     Body(body): Body<LookupChange>,
 ) -> Result<Private<LookupSettings>> {
     metadata::set_enabled(&app.db, body.enabled).await?;
+    app.matching.wake();
     let action = if body.enabled { "metadata.enable" } else { "metadata.disable" };
     let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
     audit::record(&app.db, actor, action, Some("openlibrary"), Some(&client)).await;
@@ -117,7 +118,7 @@ pub async fn matches(
         .ok_or_else(|| AppError::invalid("title_required", "Give a title of at most 300 characters."))?;
     let author = query.author.as_deref().and_then(|a| fits(a, 200));
     let server = app.clone();
-    in_turn(&app, &viewer, async move { server.lookup.search(&title, author.as_deref()).await })
+    in_turn(&app, &viewer, async move { server.lookup.search(&title, author.as_deref(), Pace::Person).await })
         .await
         .map(Private)
 }
@@ -139,7 +140,8 @@ pub async fn match_detail(
     }
     let server = app.clone();
     let description =
-        in_turn(&app, &viewer, async move { server.lookup.description(&match_id).await }).await?;
+        in_turn(&app, &viewer, async move { server.lookup.description(&match_id, Pace::Person).await })
+            .await?;
     Ok(Private(MatchDetail { description }))
 }
 
@@ -155,7 +157,9 @@ pub async fn preview(
 ) -> Result<Response> {
     require_lookup(&app, &viewer).await?;
     let server = app.clone();
-    let bytes = in_turn(&app, &viewer, async move { server.lookup.cover(cover_id, false).await }).await?;
+    let bytes =
+        in_turn(&app, &viewer, async move { server.lookup.cover(cover_id, false, Pace::Person).await })
+            .await?;
     let jpeg = tokio::task::spawn_blocking(move || cover::preview(&bytes))
         .await
         .map_err(AppError::internal)?
@@ -182,7 +186,9 @@ pub async fn use_cover(
     require_lookup(&app, &viewer).await?;
     catalog::get_work(&app.db.read, &viewer, &id).await?;
     let server = app.clone();
-    let bytes = in_turn(&app, &viewer, async move { server.lookup.cover(body.cover_id, true).await }).await?;
+    let bytes =
+        in_turn(&app, &viewer, async move { server.lookup.cover(body.cover_id, true, Pace::Person).await })
+            .await?;
     let dir = app.config.covers_dir();
     let stored = tokio::task::spawn_blocking(move || cover::store(&dir, &bytes))
         .await

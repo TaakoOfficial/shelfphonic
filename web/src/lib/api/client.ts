@@ -20,6 +20,11 @@ export type TwoFactorSetup = Schemas['TwoFactorSetup'];
 export type OwnSignIn = Schemas['OwnSignIn'];
 export type Cover = Schemas['Cover'];
 export type Match = Schemas['Match'];
+export type MatchStatus = Schemas['MatchStatus'];
+export type MatchRun = Schemas['MatchRun'];
+export type MatchItem = Schemas['MatchItem'];
+export type MatchItemPage = Schemas['MatchItemPage'];
+export type LookupField = Schemas['LookupField'];
 export type ListeningReport = Schemas['ListeningReport'];
 export type Mark = Schemas['Bookmark'];
 export type List = Schemas['List'];
@@ -35,6 +40,8 @@ export type ContentProvider = Schemas['ContentProviderInfo'];
 export type ContentResults = Schemas['ContentResults'];
 export type Destination = Schemas['Destination'];
 export type QueuedBook = Schemas['QueuedBook'];
+export type BookRequest = Schemas['BookRequest'];
+export type RequestCandidate = Schemas['RequestCandidate'];
 
 export class ApiError extends Error {
 	constructor(

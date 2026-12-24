@@ -8,12 +8,14 @@ mod imports;
 mod libraries;
 mod listening;
 mod lists;
+mod matching;
 mod metadata;
 mod oidc;
 mod passkeys;
 mod podcasts;
 mod progress;
 mod reading;
+mod requests;
 mod session;
 mod smart;
 mod statistics;
@@ -152,6 +154,12 @@ fn catalog(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(metadata::matches))
         .routes(routes!(metadata::match_detail))
         .routes(routes!(metadata::preview))
+        .routes(routes!(matching::status, matching::start, matching::discard))
+        .routes(routes!(matching::items))
+        .routes(routes!(matching::accept))
+        .routes(routes!(matching::skip))
+        .routes(routes!(matching::accept_many))
+        .routes(routes!(matching::cancel))
         .routes(routes!(files::content))
         .routes(routes!(files::stream))
         .routes(routes!(files::converted))
@@ -206,6 +214,12 @@ fn discovery(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(content::set_destination))
         .routes(routes!(content::downloads, content::add))
         .routes(routes!(content::dismiss))
+        .routes(routes!(requests::list, requests::create))
+        .routes(routes!(requests::waiting))
+        .routes(routes!(requests::remove))
+        .routes(routes!(requests::decline))
+        .routes(routes!(requests::fulfil))
+        .routes(routes!(requests::books))
 }
 
 pub fn openapi() -> utoipa::openapi::OpenApi {

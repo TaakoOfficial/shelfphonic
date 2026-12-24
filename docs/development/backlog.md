@@ -38,7 +38,7 @@ Ordered by priority within each phase.
 5. ~~Ranged probing of remote media~~
 6. ~~Content-provider interface; Gutenberg, Standard Ebooks and LibriVox connectors~~ (done,
    [ADR 0019](../decisions/0019-content-sources.md); try them against the real services)
-7. ~~Looking up details on Open Library, choosing field by field~~ (done, [ADR 0015](../decisions/0015-metadata.md)); more providers, matching many books at once
+7. ~~Looking up details on Open Library, choosing field by field~~ (done, [ADR 0015](../decisions/0015-metadata.md)); ~~matching many books at once~~ (done, [ADR 0023](../decisions/0023-matching-many-books.md); try it against the real service); more providers
 8. PostgreSQL at full parity
 
 ## Phase 4: reading
@@ -47,7 +47,7 @@ Ordered by priority within each phase.
 ~~EPUB, PDF and CBZ readers~~ (done, [ADR 0010](../decisions/0010-reading.md)); try them in Safari
 and on real phones; ~~report reading places to apps~~ (done; saving them from apps is left); CBR, ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
 feeds, then video; ~~the app API~~ (done, try it with real apps), converting episodes not downloaded), ~~KOReader progress sync~~ (done, [ADR 0021](../decisions/0021-koreader-sync.md); try it on devices),
-Kobo sync (left out, see ADR 0021), requests,
+Kobo sync (left out, see ADR 0021), ~~requests~~ (done, [ADR 0022](../decisions/0022-book-requests.md)),
 ~~smart collections, statistics, typo-tolerant search~~ (done,
 [ADR 0014](../decisions/0014-statistics-and-smart-collections.md); ~~show smart collections to apps~~ (done, read-only)), ~~Calibre libraries~~ (done,
 [ADR 0015](../decisions/0015-metadata.md)); try one that Calibre itself made.
@@ -66,4 +66,5 @@ Decide after Phase 2 shows which gaps existing clients leave.
 
 ## Unscheduled
 
-FFmpeg sandboxing, plugin system, M4B tools, read-along.
+~~FFmpeg sandboxing~~ (done on Linux, [ADR 0024](../decisions/0024-media-tool-launcher.md); try
+it on real kernels and ARM, and limit memory and files on Windows too), plugin system, M4B tools, read-along.

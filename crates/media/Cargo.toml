@@ -18,6 +18,19 @@ quick-xml = "0.43"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 unicode-normalization = "0.1.26"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["process", "stdio"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+landlock = "0.4.8"
+seccompiler = "0.5"
+
+# Runs itself as the tool runner and as a stand-in tool, so it brings its own `main`.
+[[test]]
+name = "launcher"
+harness = false
+
 [dev-dependencies]
 tempfile.workspace = true
 

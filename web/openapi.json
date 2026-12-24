@@ -4399,6 +4399,377 @@
         }
       }
     },
+    "/api/v1/matching": {
+      "get": {
+        "tags": [
+          "matching"
+        ],
+        "summary": "How your lookup of many books is going",
+        "operationId": "matching_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "matching"
+        ],
+        "summary": "Look up many books. Their titles and first authors are sent to Open Library.",
+        "operationId": "matching_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "matching"
+        ],
+        "summary": "Forget your lookup and what it proposed",
+        "operationId": "matching_discard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matching/accept": {
+      "post": {
+        "tags": [
+          "matching"
+        ],
+        "summary": "Take several proposals, filling only what is empty",
+        "operationId": "matching_accept_many",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchAcceptMany"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchAccepted"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matching/cancel": {
+      "post": {
+        "tags": [
+          "matching"
+        ],
+        "summary": "Stop looking. What was found stays to be reviewed.",
+        "operationId": "matching_cancel",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matching/items": {
+      "get": {
+        "tags": [
+          "matching"
+        ],
+        "summary": "Books of your lookup, with what was found for them",
+        "operationId": "matching_items",
+        "parameters": [
+          {
+            "name": "show",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Which books of a run to list.",
+              "enum": [
+                "review",
+                "applied",
+                "rest",
+                "waiting"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 1.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchItemPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matching/items/{work_id}/accept": {
+      "post": {
+        "tags": [
+          "matching"
+        ],
+        "summary": "Take what you chose from one proposal",
+        "operationId": "matching_accept",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matching/items/{work_id}/skip": {
+      "post": {
+        "tags": [
+          "matching"
+        ],
+        "summary": "Leave one book as it is",
+        "operationId": "matching_skip",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/metadata": {
       "get": {
         "tags": [
@@ -5084,6 +5455,382 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Books asked for: your own, or everyone's for administrators",
+        "operationId": "requests_list",
+        "parameters": [
+          {
+            "name": "open",
+            "in": "query",
+            "description": "Those waiting for an answer when true, the default; otherwise those answered.",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 0.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Ask for a book",
+        "description": "One person can have 20 requests waiting.",
+        "operationId": "requests_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookRequest"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/waiting": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "How many requests are waiting for an answer",
+        "operationId": "requests_waiting",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingRequests"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}": {
+      "delete": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Withdraw one of your requests, or clear an answered one",
+        "operationId": "requests_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}/books": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Books that could answer a request",
+        "description": "Only those in the format asked for, in a library the person who asked can see.",
+        "operationId": "requests_books",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RequestCandidate"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}/decline": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Decline a request, saying why",
+        "operationId": "requests_decline",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}/fulfil": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Mark a request fulfilled",
+        "operationId": "requests_fulfil",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FulfilRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -6819,6 +7566,81 @@
           }
         }
       },
+      "BookRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "author",
+          "kind",
+          "state",
+          "mine",
+          "created_at"
+        ],
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "book": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RequestedBook",
+                "description": "The book that answered it, if one was linked and you can see it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EditionKind"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Whether you asked for it."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was declined."
+          },
+          "requested_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked. Only administrators are told."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RequestState"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "Bookmark": {
         "type": "object",
         "required": [
@@ -7130,6 +7952,35 @@
         },
         "additionalProperties": false
       },
+      "CreateRequest": {
+        "type": "object",
+        "required": [
+          "title",
+          "author",
+          "kind"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EditionKind"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateSmartCollection": {
         "type": "object",
         "required": [
@@ -7195,6 +8046,19 @@
             "format": "int64"
           }
         }
+      },
+      "DeclineRequest": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false
       },
       "Destination": {
         "type": "object",
@@ -7750,6 +8614,19 @@
           }
         }
       },
+      "FulfilRequest": {
+        "type": "object",
+        "properties": {
+          "work_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The book in the library that answers it."
+          }
+        },
+        "additionalProperties": false
+      },
       "Group": {
         "type": "object",
         "required": [
@@ -7932,6 +8809,17 @@
             "minimum": 0
           }
         }
+      },
+      "ItemState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "proposed",
+          "unmatched",
+          "applied",
+          "skipped",
+          "failed"
+        ]
       },
       "Job": {
         "type": "object",
@@ -8380,6 +9268,19 @@
         },
         "additionalProperties": false
       },
+      "LookupField": {
+        "type": "string",
+        "description": "A part of a book's details that a match can supply.",
+        "enum": [
+          "title",
+          "subtitle",
+          "authors",
+          "published_year",
+          "genres",
+          "description",
+          "cover"
+        ]
+      },
       "LookupSettings": {
         "type": "object",
         "required": [
@@ -8446,6 +9347,127 @@
           }
         }
       },
+      "MatchAccept": {
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LookupField"
+            },
+            "description": "What to take. Fields edited by hand are left alone whatever is asked."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MatchAcceptMany": {
+        "type": "object",
+        "required": [
+          "work_ids"
+        ],
+        "properties": {
+          "work_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "MatchAccepted": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "MatchChange": {
+        "type": "object",
+        "required": [
+          "field",
+          "found",
+          "edited"
+        ],
+        "properties": {
+          "current": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the book says now. Absent when it says nothing."
+          },
+          "edited": {
+            "type": "boolean",
+            "description": "Edited by hand, so never changed from here."
+          },
+          "field": {
+            "$ref": "#/components/schemas/LookupField"
+          },
+          "found": {
+            "type": "string",
+            "description": "What Open Library says. Empty for a cover."
+          }
+        }
+      },
+      "MatchCounts": {
+        "type": "object",
+        "required": [
+          "total",
+          "waiting",
+          "proposed",
+          "unmatched",
+          "applied",
+          "skipped",
+          "failed",
+          "covers_waiting"
+        ],
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "covers_waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Covers accepted and not fetched yet."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "proposed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Found, and waiting for somebody to look."
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unmatched": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MatchDetail": {
         "type": "object",
         "properties": {
@@ -8457,12 +9479,208 @@
           }
         }
       },
+      "MatchItem": {
+        "type": "object",
+        "required": [
+          "work_id",
+          "title",
+          "authors",
+          "state",
+          "confident",
+          "match_authors",
+          "changes"
+        ],
+        "properties": {
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchChange"
+            },
+            "description": "What differs, for a proposal."
+          },
+          "confident": {
+            "type": "boolean",
+            "description": "Met the strict rule: same title and authors, and no other result that also fits."
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cover"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "match_authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "match_cover_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Ask `/metadata/covers/{match_cover_id}` to see it.",
+            "minimum": 0
+          },
+          "match_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The match's title and authors, to tell whether it is the same book."
+          },
+          "match_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "title": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        }
+      },
+      "MatchItemPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchItem"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MatchMode": {
         "type": "string",
         "enum": [
           "all",
           "any"
         ]
+      },
+      "MatchRun": {
+        "type": "object",
+        "required": [
+          "state",
+          "apply_confident",
+          "created_at",
+          "counts"
+        ],
+        "properties": {
+          "apply_confident": {
+            "type": "boolean"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/MatchCounts"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why nothing is being asked for the moment."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          }
+        }
+      },
+      "MatchStart": {
+        "type": "object",
+        "description": "Give `work_ids` or `missing_in`, not both.",
+        "properties": {
+          "apply_confident": {
+            "type": "boolean",
+            "description": "Fill the empty fields of books whose match is certain, without asking."
+          },
+          "missing_in": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A library whose books that lack details are looked up, at most 500 at a time."
+          },
+          "work_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The books to look up, at most 500."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MatchStatus": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether looking up online is turned on."
+          },
+          "run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchRun",
+                "description": "Your lookup of many books, if you have one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "Me": {
         "type": "object",
@@ -9694,6 +10912,70 @@
         },
         "additionalProperties": false
       },
+      "RequestCandidate": {
+        "type": "object",
+        "description": "A book that could answer a request.",
+        "required": [
+          "id",
+          "title",
+          "authors"
+        ],
+        "properties": {
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "RequestPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookRequest"
+            }
+          }
+        }
+      },
+      "RequestState": {
+        "type": "string",
+        "enum": [
+          "open",
+          "declined",
+          "fulfilled"
+        ]
+      },
+      "RequestedBook": {
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "Role": {
         "type": "string",
         "enum": [
@@ -9725,6 +11007,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "RunState": {
+        "type": "string",
+        "enum": [
+          "looking",
+          "done",
+          "cancelled"
+        ]
       },
       "S3Keys": {
         "type": "object",
@@ -10466,6 +11756,18 @@
           }
         },
         "additionalProperties": false
+      },
+      "WaitingRequests": {
+        "type": "object",
+        "required": [
+          "open"
+        ],
+        "properties": {
+          "open": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "WebDavLogin": {
         "type": "object",

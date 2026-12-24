@@ -1,0 +1,179 @@
+//! The one way a media tool is started. FFmpeg and FFprobe read files that may have been made
+//! to attack them, so each gets an empty environment and an empty folder to stand in. On Unix
+//! it also gets limits on memory, CPU time and writing, and on Linux it can open nothing but
+//! the file it was asked about. See docs/decisions/0024-media-tool-launcher.md.
+
+#[cfg(unix)]
+mod confine;
+
+use std::ffi::OsString;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use tokio::process::Command;
+
+#[cfg(unix)]
+pub use confine::run;
+
+/// The first argument of a program started to confine itself and then become a media tool.
+pub const RUNNER_ARG: &str = "__run-media-tool";
+
+/// What a tool stopped by `launcher::run` before it began exits with.
+pub const NOT_STARTED: i32 = 126;
+
+/// Variables of the server's own that a tool keeps: where its libraries are, and what
+/// Windows needs to open a socket. Nothing else, so no token or proxy setting reaches it.
+const KEPT: &[&str] = if cfg!(windows) { &["SystemRoot", "windir"] } else { &["LD_LIBRARY_PATH"] };
+
+/// Variables a tool is given, to keep it from starting a thread or a memory pool per core.
+const GIVEN: &[(&str, &str)] =
+    &[("MALLOC_ARENA_MAX", "2"), ("OMP_NUM_THREADS", "1"), ("OPENBLAS_NUM_THREADS", "1")];
+
+/// The program that applies the limits, which is this server itself. Only Unix needs one.
+#[derive(Debug, Clone)]
+pub struct Runner {
+    program: PathBuf,
+    args: Vec<OsString>,
+}
+
+impl Runner {
+    pub fn new(program: impl Into<PathBuf>, args: impl IntoIterator<Item = impl Into<OsString>>) -> Self {
+        Self { program: program.into(), args: args.into_iter().map(Into::into).collect() }
+    }
+
+    /// The running program, for one whose `main` hands [`RUNNER_ARG`] to `launcher::run`.
+    pub fn this_program() -> Option<Self> {
+        if cfg!(target_os = "linux") {
+            // Still the right file if it has been replaced by an upgrade.
+            Some(Self::new("/proc/self/exe", [RUNNER_ARG]))
+        } else if cfg!(unix) {
+            Some(Self::new(std::env::current_exe().ok()?, [RUNNER_ARG]))
+        } else {
+            None
+        }
+    }
+}
+
+/// The one thing a tool has to get at.
+#[derive(Debug, Clone, Copy)]
+pub enum Reach<'a> {
+    Nothing,
+    /// A file, which must be given as a full path.
+    File(&'a Path),
+    /// A server on this machine's loopback address.
+    Loopback(u16),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Bytes of address space.
+    pub memory: u64,
+    pub cpu_seconds: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct Launcher {
+    /// An empty folder the tools run in.
+    work_dir: PathBuf,
+    runner: Option<Runner>,
+    /// Whether the runner shuts off files, the network and new processes, where it can.
+    sandbox: bool,
+}
+
+impl Launcher {
+    pub fn new(work_dir: impl Into<PathBuf>, runner: Option<Runner>, sandbox: bool) -> Self {
+        Self { work_dir: work_dir.into(), runner, sandbox }
+    }
+
+    /// A command for `tool`, ready for its arguments. Fails if there is no such program.
+    pub fn command(&self, tool: &str, reach: Reach<'_>, limits: Limits) -> io::Result<Command> {
+        let tool = find(tool)?;
+        let mut command = match &self.runner {
+            Some(runner) if cfg!(unix) => {
+                let mut command = Command::new(&runner.program);
+                command.args(&runner.args);
+                command.arg(format!("--memory={}", limits.memory));
+                command.arg(format!("--cpu={}", limits.cpu_seconds));
+                if !self.sandbox {
+                    command.arg("--open");
+                }
+                match reach {
+                    Reach::Nothing => {}
+                    Reach::File(path) => {
+                        command.arg("--read").arg(path);
+                    }
+                    Reach::Loopback(port) => {
+                        command.arg(format!("--connect={port}"));
+                    }
+                }
+                command.arg("--").arg(tool);
+                command
+            }
+            _ => Command::new(tool),
+        };
+        command.env_clear();
+        for name in KEPT {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        command.envs(GIVEN.iter().copied());
+        command.current_dir(&self.work_dir).stdin(Stdio::null()).kill_on_drop(true);
+        Ok(command)
+    }
+
+    /// What the kernel lets the runner enforce, or None where there is no runner.
+    pub async fn report(&self) -> Option<String> {
+        let runner = self.runner.as_ref().filter(|_| cfg!(unix))?;
+        let mut command = Command::new(&runner.program);
+        command.args(&runner.args).arg("--report");
+        if !self.sandbox {
+            command.arg("--open");
+        }
+        command.env_clear().stdin(Stdio::null()).kill_on_drop(true);
+        let output = tokio::time::timeout(std::time::Duration::from_secs(10), command.output());
+        let output = output.await.ok()?.ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+}
+
+/// The full path of a program, found before the tool gets its own folder and no `PATH`.
+/// Entries of `PATH` that depend on the folder the server stands in are passed over.
+fn find(tool: &str) -> io::Result<PathBuf> {
+    let missing = || io::Error::new(io::ErrorKind::NotFound, "no such program");
+    let named = Path::new(tool);
+    let candidates: Vec<PathBuf> = if named.components().count() > 1 || named.is_absolute() {
+        vec![std::path::absolute(named)?]
+    } else {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        // Windows has always found a program put beside the server's own, too.
+        let beside = std::env::current_exe().ok().filter(|_| cfg!(windows));
+        std::env::split_paths(&path)
+            .chain(beside.and_then(|exe| exe.parent().map(Path::to_owned)))
+            .filter(|d| d.is_absolute())
+            .map(|d| d.join(named))
+            .collect()
+    };
+    candidates
+        .into_iter()
+        .flat_map(|candidate| {
+            // Never a script that a command shell would have to read.
+            let exe =
+                (cfg!(windows) && candidate.extension().is_none()).then(|| candidate.with_extension("exe"));
+            [exe, Some(candidate)].into_iter().flatten()
+        })
+        .find(|candidate| runs(candidate))
+        .ok_or_else(missing)
+}
+
+#[cfg(unix)]
+fn runs(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn runs(path: &Path) -> bool {
+    path.is_file()
+}

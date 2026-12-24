@@ -54,6 +54,13 @@ class Server:
         )  # fmt: skip
         self.wait_ready()
 
+    def log(self):
+        """What the server has written, to either stream."""
+        result = subprocess.run(
+            ["docker", "logs", self.name], capture_output=True, text=True, encoding="utf-8"
+        )
+        return result.stdout + result.stderr
+
     def command(self, *args):
         """Runs a one-off command against the data of the stopped server."""
         return docker("run", "--rm", *self.options, self.image, *args)

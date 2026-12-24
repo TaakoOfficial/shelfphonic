@@ -584,6 +584,19 @@ impl Auth {
         .await?)
     }
 
+    /// An account's permissions as they are now, without it being signed in.
+    pub async fn account(&self, user_id: &str) -> Result<Option<Viewer>> {
+        Ok(sqlx::query_as(
+            "SELECT id AS user_id, username, role, '' AS session_id, created_at, can_download, can_edit,
+                    all_libraries, can_manage_podcasts, can_add_books, 0 AS last_used_at,
+                    0 AS rotated_at, 0 AS rotation_seen
+             FROM users WHERE id = ?",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.db.read)
+        .await?)
+    }
+
     /// Ends the session a refresh token belongs to. Unknown tokens are not an error.
     pub async fn logout(&self, refresh: &str) -> Result<()> {
         sqlx::query(

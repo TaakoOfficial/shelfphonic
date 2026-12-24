@@ -30,6 +30,8 @@ account to run.
 - Smart collections that fill themselves from rules you save
 - Your own statistics: time listened, streaks, books finished, favourite authors and narrators
 - Corrections that scans never undo, and that survive moving or renaming files
+- [Looking up details](docs/user-guide.md#looking-up-details) and covers on Open Library, for one
+  book or many, with your review before anything changes, off until you turn it on
 - Accounts for the people you live with, each limited to the libraries you choose
 - Scans that can be paused or cancelled, carry on after a restart, and never empty your
   library because a network drive was offline
@@ -38,6 +40,7 @@ account to run.
 - Metrics for Prometheus, off unless you turn them on
 - [Free books](docs/user-guide.md#adding-free-books) from Project Gutenberg, Standard Ebooks and
   LibriVox, fetched into your library, each source off until you turn it on
+- [Requests](docs/user-guide.md#asking-for-a-book): people ask for a book you don't have, and you answer
 - [Podcasts](docs/user-guide.md#podcasts) from RSS feeds, played through your server or downloaded
   to it, with OPML import and export
 - A private history of what you listened to and for how long
@@ -88,14 +91,18 @@ Before letting other computers reach it, read
 - Searching the whole of Standard Ebooks, which is open to its supporters only. The sources of free
   books have only been tried against stand-ins, not the real services.
 - Video podcasts
+- Telling someone their book request was answered, other than on the Requests page
 - MOBI, AZW3 and FB2 can't be read in the browser, only downloaded
 - Remote storage besides S3 and WebDAV. Folders your system has mounted do work.
 - WebDAV has only been tried against stand-ins in the tests, not against a real server
 - Passkeys have only been tried with Chromium's virtual authenticator, and provider sign-in only
   against a test provider
 - Requiring two-step sign-in or passkeys of administrators
-- Looking up details from providers other than Open Library, and matching many books at once
+- Looking up details from providers other than Open Library. Looking up many books at once has
+  only been tried against stand-ins, not the real service.
 - PostgreSQL. SQLite is the only database.
+- A sandbox for FFmpeg on Windows and macOS
+  ([what they get](docs/decisions/0024-media-tool-launcher.md#what-is-not-covered))
 - Tested offline copies in Safari, Firefox or on real phones, and downloads that carry on after the
   tab is closed
 

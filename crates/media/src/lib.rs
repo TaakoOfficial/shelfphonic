@@ -8,6 +8,7 @@ pub mod cover;
 pub mod epub;
 pub mod feed;
 pub mod fingerprint;
+pub mod launcher;
 pub mod naming;
 pub mod reading;
 pub mod text;

@@ -66,9 +66,11 @@ shell access to the host is out of scope.
 | Smart collections used to see into other libraries | Their books come from the same scoped query as every list; rules name one library the viewer can see | Done |
 | Search or saved rules used to exhaust the server | Words and conditions are capped; correcting a spelling reads the index's words, two at a time | Done |
 | Image bomb | Dimension and allocation limits before decode | Done |
-| Hostile audio container | FFprobe in its own process with timeout, output cap, demuxer allow-list, `file` protocol only, or `http` only for a file in a bucket | Done |
+| Hostile audio container | FFprobe and FFmpeg run in their own processes through one launcher: demuxer and protocol allow-lists (`file` only, or loopback `http` only for a remote file), time, output and allocation caps, a cleared environment and an empty working folder; see [ADR 0024](../decisions/0024-media-tool-launcher.md) | Done |
+| A media tool taken over by a file, reaching the database, keys, other books or the network | Linux limits reads to system paths and the open input with Landlock, including on Docker Desktop shares. Seccomp blocks new processes and sockets (except TCP for a remote file). Windows and macOS have neither | Done on Linux, as far as the kernel allows |
+| A file that makes a tool use up memory, CPU or disk | Unix: caps on address space and CPU time, no file may grow. Windows: only the caps above | Done, partly on Windows and macOS |
 | Other programs reading a remote file through the address a scan opens | Loopback only, at a random 256-bit path, closed once the file is read. Someone with a shell on the host could see the path, which is out of scope | Done |
-| Hostile audio while converting it | FFmpeg in its own process with the same demuxer and protocol allow-lists; output goes to one listener, nothing is written to disk | Done |
+| Hostile audio while converting it | The same launcher and limits as for reading; output goes to one listener, at most 4 GiB, nothing is written to disk | Done |
 | Converting used to exhaust the server | Signed-in people with access to the book only; a limit on conversions at once; one is ended when nothing is read for 10 minutes | Done |
 | Converted segments for apps used to exhaust the server | Only through an open playback session; the same limit on conversions; three in hand per account; each at most 20 seconds of audio, with a time limit and an output cap | Done |
 | Show notes running as markup in an app | Apps show descriptions as HTML, so the server escapes all text and links only `http(s)` | Done |
@@ -89,6 +91,7 @@ shell access to the host is out of scope.
 | Private feed address leaking | Shown only to those who manage podcasts; left out of errors and logs; no password form accepted | Done |
 | Provider credentials at rest | AES-256-GCM with a key file outside the database, bound to the row; never returned by the API or logged | Done |
 | Looking up details telling an outside service about the household | Off until an administrator turns it on; only people who may edit; only what they type into the search is sent, with a `User-Agent` naming the application; covers are fetched by the server; see [ADR 0015](../decisions/0015-metadata.md) | Done, opt-in |
+| Looking up many books sending much of a library to an outside service, flooding it, or writing wrong details | Same switch and permission; a person starts each run and is told what is sent (title and first author); 500 books a run, one run a person, one worker, behind single lookups; only empty fields unless chosen per book; hand edits never written; permissions checked again at each step; see [ADR 0023](../decisions/0023-matching-many-books.md) | Done, opt-in |
 | A provider's answer or redirect used to reach or exhaust the server | Guarded client; caps on size and time; one request a second with a short queue; redirects only to the provider and the Internet Archive; covers decoded within limits and re-encoded | Done |
 | Hostile Calibre record | The EPUB package parser: no custom entities, 8 MiB cap; descriptions reduced to text | Done |
 | A source of free books telling outsiders about the household | Each off until an administrator turns it on; only people given the permission; only what they type and which book they chose are sent, under the application's name; see [ADR 0019](../decisions/0019-content-sources.md) | Done, opt-in |
@@ -96,12 +99,17 @@ shell access to the host is out of scope.
 | A source's names used to write outside the chosen folder or over files | Each name reduced to one safe component; books assembled in a hidden folder and moved to one that must not exist; links in the way are refused; only an administrator chooses the folder, which must belong to one library | Done |
 | Adding books used to fill the disk or get the server blocked | Its own permission; queue, daily, size and time limits; one book and one request at a time; a source that says to stop is left alone. There is no total quota beyond these | Done |
 | A source sending something other than a book | First bytes checked against EPUB, MP3 or JPEG; web pages refused; what arrives is then treated as any scanned file | Done |
+| Requests for books used to fill the database | 20 waiting for each person, every field capped, withdrawn requests deleted, none written to the audit log; see [ADR 0022](../decisions/0022-book-requests.md) | Done |
+| A request used to learn about other people or libraries | People see only their own; answering is for administrators; a linked book is named only to someone who can see its library | Done |
 | Malicious plugin | WebAssembly isolation, declared permissions | Later |
 
 ## Accepted risks
 
-- FFmpeg runs with the server's own privileges. The container's non-root user and a
-  read-only media mount limit the damage. A stronger sandbox is in the backlog.
+- FFmpeg runs as the server's user. On Linux it is shut off from other files and the network
+  as far as the kernel allows: before 5.13 files are not limited, and before 6.7 the one used for
+  a remote file may connect to any TCP port. On Windows and macOS a file that takes over FFmpeg
+  gets what the server can get. The container's non-root user and a read-only media mount limit
+  the damage.
 - The PDF and picture code of pdf.js and of the browser parses hostile input. They are kept up to
   date rather than contained further.
 - A comic's picture is decoded by the reader's browser. A huge one can use up its memory.

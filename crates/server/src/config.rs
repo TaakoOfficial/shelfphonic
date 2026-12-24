@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context, ensure};
 use clap::{Args, ValueEnum};
 use ipnet::IpNet;
+use shelfphonic_media::launcher::Runner;
 use url::Url;
 
 /// Every option is also an environment variable. See docs/configuration.
@@ -141,6 +142,18 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_FFMPEG", default_value = "ffmpeg", global = true)]
     pub ffmpeg: String,
 
+    /// Shuts FFmpeg and FFprobe off from other files, the network and new processes, where
+    /// the system can (Linux). Turn off only if an unusual FFmpeg install won't start.
+    #[arg(
+        long, env = "SHELFPHONIC_TOOL_SANDBOX", default_value_t = true, action = clap::ArgAction::Set,
+        global = true
+    )]
+    pub tool_sandbox: bool,
+
+    /// The program that limits FFmpeg and FFprobe on Unix. Set by `main`, not by a user.
+    #[arg(skip)]
+    pub tool_runner: Option<Runner>,
+
     /// For example `info`, or `shelfphonic_server=debug`.
     #[arg(long, env = "SHELFPHONIC_LOG", default_value = "info", global = true)]
     pub log: String,
@@ -222,6 +235,11 @@ impl Config {
     /// Catalogues kept from sources of free books. Safe to delete at any time.
     pub fn content_dir(&self) -> PathBuf {
         self.data_dir.join("content")
+    }
+
+    /// Where FFmpeg and FFprobe run. Kept empty.
+    pub fn tool_dir(&self) -> PathBuf {
+        self.data_dir.join("tool-work")
     }
 
     /// Downloaded podcast episodes.

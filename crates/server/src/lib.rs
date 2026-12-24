@@ -16,6 +16,7 @@ pub mod jobs;
 mod koreader;
 mod listening;
 mod lists;
+mod matching;
 mod metadata;
 mod metrics;
 mod opds;
@@ -24,6 +25,7 @@ mod progress;
 mod reading;
 mod relay;
 mod remote;
+mod requests;
 pub mod scanner;
 mod secrets;
 mod smart;
@@ -37,6 +39,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::Router;
 use shelfphonic_media::audio::AudioTools;
+use shelfphonic_media::launcher::Launcher;
 use shelfphonic_storage::Outbound;
 use tokio::sync::broadcast;
 
@@ -52,6 +55,7 @@ pub struct App {
     pub jobs: Jobs,
     storage: remote::Remotes,
     lookup: metadata::OpenLibrary,
+    matching: matching::Matching,
     /// Held while an import runs, so that there is only one.
     importing: tokio::sync::Mutex<()>,
     started_at: i64,
@@ -96,6 +100,8 @@ impl App {
         config.validate()?;
         std::fs::create_dir_all(config.covers_dir())
             .with_context(|| format!("cannot write to {}", config.data_dir.display()))?;
+        std::fs::create_dir_all(config.tool_dir())
+            .with_context(|| format!("cannot write to {}", config.data_dir.display()))?;
         import::clear(&config.imports_dir()).context("cannot remove old uploads")?;
         let db = Db::open(&config.database_path()).await?;
         let app = Arc::new(Self {
@@ -104,6 +110,7 @@ impl App {
             jobs: Jobs::new(db.clone()),
             storage: remote::Remotes::new(&config)?,
             lookup: metadata::OpenLibrary::new(&config)?,
+            matching: matching::Matching::default(),
             importing: tokio::sync::Mutex::default(),
             started_at: db::now_ms(),
             metrics: metrics::Metrics::default(),
@@ -126,6 +133,10 @@ impl App {
         tokio::spawn(podcasts::download_work(Arc::downgrade(&app)));
         tokio::spawn(koreader::work(Arc::downgrade(&app)));
         tokio::spawn(content::download_work(Arc::downgrade(&app)));
+        tokio::spawn(matching::work(Arc::downgrade(&app)));
+        if let Some(applied) = app.audio_tools().launcher.report().await {
+            tracing::info!(sandbox = applied, "FFmpeg and FFprobe are limited");
+        }
         if app.config.watch_delay > 0 {
             tokio::spawn(watch::run(Arc::downgrade(&app)));
         }
@@ -133,7 +144,14 @@ impl App {
     }
 
     fn audio_tools(&self) -> AudioTools {
-        AudioTools { ffprobe: self.config.ffprobe.clone(), ffmpeg: self.config.ffmpeg.clone() }
+        let config = &self.config;
+        // Absolute, because the tools are started from inside it.
+        let dir = std::path::absolute(config.tool_dir()).unwrap_or_else(|_| config.tool_dir());
+        AudioTools {
+            ffprobe: config.ffprobe.clone(),
+            ffmpeg: config.ffmpeg.clone(),
+            launcher: Launcher::new(dir, config.tool_runner.clone(), config.tool_sandbox),
+        }
     }
 
     fn progress_changed(&self, viewer: &Viewer, edition_id: &str, listening_session: Option<&str>) {

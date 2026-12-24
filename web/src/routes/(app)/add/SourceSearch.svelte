@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { ExternalLink, Plus } from '@lucide/svelte';
 	import { api, ok, type ContentProvider, type ContentResults } from '#lib/api/client.ts';
@@ -11,12 +12,16 @@
 		library: string;
 		/** Books of this source that are queued or have arrived, per library. */
 		taken: Set<string>;
+		/** A title to search for straight away, or nothing. */
+		find: string;
 	}
-	let { provider, library, taken }: Props = $props();
+	let { provider, library, taken, find }: Props = $props();
 
 	const byLabels = { any: 'Title or author', title: 'Title', author: 'Author’s family name' };
-	let query = $state('');
-	let by = $state<ContentProvider['search_by'][number]>();
+	let query = $state(untrack(() => find.slice(0, 200)));
+	let by = $state<ContentProvider['search_by'][number] | undefined>(
+		untrack(() => (find && provider.search_by.includes('title') ? 'title' : undefined))
+	);
 	let page = $state(0);
 	let asked = $state('');
 	let results = $state<ContentResults>();
@@ -40,6 +45,10 @@
 			page = at;
 		});
 	}
+
+	onMount(() => {
+		if (query) void search(query, 0);
+	});
 
 	function submit(event: SubmitEvent) {
 		event.preventDefault();

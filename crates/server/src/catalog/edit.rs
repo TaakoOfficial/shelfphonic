@@ -122,6 +122,50 @@ fn update_locks(current: &str, edited: &[&str], unlock: &[String]) -> String {
 pub async fn edit_work(db: &Db, viewer: &Viewer, id: &str, patch: WorkPatch) -> Result<()> {
     let mut tx = db.write.begin().await?;
     let library_id = library_of(&mut tx, viewer, id).await?;
+    write_work(&mut tx, &library_id, id, patch).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Copies what a lookup found into a book, deciding in the same transaction that writes.
+/// Fields edited by hand are never written; with `only_gaps`, nor are fields that already
+/// say something. What is written is locked like any edit.
+pub async fn fill_work(
+    db: &Db,
+    viewer: &Viewer,
+    id: &str,
+    mut patch: WorkPatch,
+    only_gaps: bool,
+) -> Result<()> {
+    let mut tx = db.write.begin().await?;
+    let library_id = library_of(&mut tx, viewer, id).await?;
+    let (subtitle, description, year, locks, authors, genres): (bool, bool, bool, String, bool, bool) =
+        sqlx::query_as(
+            "SELECT subtitle IS NOT NULL, description IS NOT NULL, published_year IS NOT NULL, locked_fields,
+                    EXISTS (SELECT 1 FROM work_authors WHERE work_id = works.id),
+                    EXISTS (SELECT 1 FROM work_genres WHERE work_id = works.id)
+             FROM works WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let locks = parse_locks(&locks);
+    let kept = |field: &str, filled: bool| locks.iter().any(|l| l == field) || (only_gaps && filled);
+    // A book always has a title.
+    patch.title = patch.title.filter(|_| !kept("title", true));
+    patch.subtitle = patch.subtitle.filter(|_| !kept("subtitle", subtitle));
+    patch.description = patch.description.filter(|_| !kept("description", description));
+    patch.published_year = patch.published_year.filter(|_| !kept("published_year", year));
+    patch.authors = patch.authors.filter(|_| !kept("authors", authors));
+    patch.genres = patch.genres.filter(|_| !kept("genres", genres));
+    patch.series = None;
+    patch.unlock.clear();
+    write_work(&mut tx, &library_id, id, patch).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn write_work(tx: &mut SqliteConnection, library_id: &str, id: &str, patch: WorkPatch) -> Result<()> {
     let mut edited = Vec::new();
 
     if let Some(title) = patch.title {
@@ -164,7 +208,7 @@ pub async fn edit_work(db: &Db, viewer: &Viewer, id: &str, patch: WorkPatch) -> 
         edited.push("published_year");
     }
     if let Some(authors) = patch.authors {
-        write::set_authors(&mut tx, id, &names(authors)?).await?;
+        write::set_authors(tx, id, &names(authors)?).await?;
         edited.push("authors");
     }
     if let Some(series) = patch.series {
@@ -174,11 +218,11 @@ pub async fn edit_work(db: &Db, viewer: &Viewer, id: &str, patch: WorkPatch) -> 
                 clean.push((name, short(entry.sequence)?));
             }
         }
-        write::set_series(&mut tx, &library_id, id, &clean).await?;
+        write::set_series(tx, library_id, id, &clean).await?;
         edited.push("series");
     }
     if let Some(genres) = patch.genres {
-        write::set_genres(&mut tx, id, &names(genres)?).await?;
+        write::set_genres(tx, id, &names(genres)?).await?;
         edited.push("genres");
     }
 
@@ -192,9 +236,8 @@ pub async fn edit_work(db: &Db, viewer: &Viewer, id: &str, patch: WorkPatch) -> 
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    write::reindex(&mut tx, id).await?;
-    write::delete_orphans(&mut tx).await?;
-    tx.commit().await?;
+    write::reindex(tx, id).await?;
+    write::delete_orphans(tx).await?;
     Ok(())
 }
 
@@ -277,6 +320,36 @@ pub async fn edit_edition(db: &Db, viewer: &Viewer, id: &str, patch: EditionPatc
 pub async fn set_cover(db: &Db, viewer: &Viewer, id: &str, cover: &StoredCover) -> Result<()> {
     let mut tx = db.write.begin().await?;
     library_of(&mut tx, viewer, id).await?;
+    write_cover(&mut tx, id, cover).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Gives a work a cover that a lookup found, unless a person chose its cover, or it has one
+/// and only gaps are being filled.
+pub async fn fill_cover(
+    db: &Db,
+    viewer: &Viewer,
+    id: &str,
+    cover: &StoredCover,
+    only_gaps: bool,
+) -> Result<()> {
+    let mut tx = db.write.begin().await?;
+    library_of(&mut tx, viewer, id).await?;
+    let (locks, has_cover): (String, bool) =
+        sqlx::query_as("SELECT locked_fields, cover_hash IS NOT NULL FROM works WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if parse_locks(&locks).iter().any(|l| l == "cover") || (only_gaps && has_cover) {
+        return Ok(());
+    }
+    write_cover(&mut tx, id, cover).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn write_cover(tx: &mut SqliteConnection, id: &str, cover: &StoredCover) -> Result<()> {
     let locks: String = sqlx::query_scalar("SELECT locked_fields FROM works WHERE id = ?")
         .bind(id)
         .fetch_one(&mut *tx)
@@ -293,7 +366,6 @@ pub async fn set_cover(db: &Db, viewer: &Viewer, id: &str, cover: &StoredCover) 
     .bind(id)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
     Ok(())
 }
 
@@ -326,6 +398,12 @@ pub async fn merge(db: &Db, viewer: &Viewer, target: &str, sources: &[String]) -
         .bind(source)
         .execute(&mut *tx)
         .await?;
+        // A request answered by this book now points at the one it became.
+        sqlx::query("UPDATE book_requests SET work_id = ? WHERE work_id = ?")
+            .bind(target)
+            .bind(source)
+            .execute(&mut *tx)
+            .await?;
         write::delete_if_empty(&mut tx, source).await?;
     }
     sqlx::query("UPDATE editions SET work_pinned = 1 WHERE work_id = ?")

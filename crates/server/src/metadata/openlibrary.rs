@@ -32,8 +32,16 @@ const RESULTS: usize = 8;
 /// Lookups one person may have waiting at once, so that nobody fills the queue.
 const PER_PERSON: u8 = 2;
 
+/// Who is waiting for the answer. A person's own lookup always goes before a run over many
+/// books, which only takes a place in the queue when nobody else is in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    Person,
+    Batch,
+}
+
 /// One book that might be the one searched for.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct Match {
     /// Its Open Library work key, such as `OL45883W`.
     pub id: String,
@@ -210,7 +218,7 @@ impl OpenLibrary {
         take_turn(&self.waiting, person)
     }
 
-    pub async fn search(&self, title: &str, author: Option<&str>) -> Result<Vec<Match>> {
+    pub async fn search(&self, title: &str, author: Option<&str>, pace: Pace) -> Result<Vec<Match>> {
         let mut url = below(&self.api, &["search.json"]);
         {
             let mut query = url.query_pairs_mut();
@@ -222,14 +230,14 @@ impl OpenLibrary {
                 .append_pair("fields", "key,title,subtitle,author_name,first_publish_year,cover_i,subject")
                 .append_pair("limit", &RESULTS.to_string());
         }
-        let found: Search = serde_json::from_slice(&self.cached(url).await?).map_err(|_| unusable())?;
+        let found: Search = serde_json::from_slice(&self.cached(url, pace).await?).map_err(|_| unusable())?;
         Ok(found.docs.into_iter().filter_map(read).take(RESULTS).collect())
     }
 
     /// The description of one work, which a search does not give. `id` is a work key.
-    pub async fn description(&self, id: &str) -> Result<Option<String>> {
+    pub async fn description(&self, id: &str, pace: Pace) -> Result<Option<String>> {
         let url = below(&self.api, &["works", &format!("{id}.json")]);
-        let work: Work = serde_json::from_slice(&self.cached(url).await?).map_err(|_| unusable())?;
+        let work: Work = serde_json::from_slice(&self.cached(url, pace).await?).map_err(|_| unusable())?;
         let text = match work.description {
             Some(Text::Plain(text) | Text::Typed { value: text }) => text,
             None => return Ok(None),
@@ -240,15 +248,15 @@ impl OpenLibrary {
     }
 
     /// The bytes of a cover, small for looking at or large for keeping.
-    pub async fn cover(&self, id: u64, large: bool) -> Result<Vec<u8>> {
+    pub async fn cover(&self, id: u64, large: bool, pace: Pace) -> Result<Vec<u8>> {
         let size = if large { "L" } else { "M" };
         let mut url = below(&self.covers, &["b", "id", &format!("{id}-{size}.jpg")]);
         // Without this a missing cover comes as a blank picture.
         url.query_pairs_mut().append_pair("default", "false");
-        self.fetch(url, MAX_COVER).await
+        self.fetch(url, MAX_COVER, pace).await
     }
 
-    async fn cached(&self, url: Url) -> Result<Arc<Vec<u8>>> {
+    async fn cached(&self, url: Url, pace: Pace) -> Result<Arc<Vec<u8>>> {
         let key = url.as_str().to_owned();
         {
             let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
@@ -258,7 +266,7 @@ impl OpenLibrary {
                 return Ok(body.clone());
             }
         }
-        let body = Arc::new(self.fetch(url, MAX_JSON).await?);
+        let body = Arc::new(self.fetch(url, MAX_JSON, pace).await?);
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         cache.retain(|_, (at, _)| at.elapsed() < CACHE_FOR);
         if cache.len() >= CACHE_ENTRIES {
@@ -268,7 +276,25 @@ impl OpenLibrary {
         Ok(body)
     }
 
-    async fn fetch(&self, url: Url, max_bytes: u64) -> Result<Vec<u8>> {
+    /// Waits until the queue is empty and takes the next place, so that a run never stands
+    /// in front of a person.
+    async fn behind_everyone(&self) {
+        loop {
+            let wait = {
+                let mut next = self.next.lock().unwrap_or_else(PoisonError::into_inner);
+                let now = Instant::now();
+                if *next <= now {
+                    *next = now + SPACING;
+                    return;
+                }
+                *next - now
+            };
+            tokio::time::sleep(wait).await;
+        }
+    }
+
+    /// A person's place in the queue: a second after the one before.
+    async fn in_line(&self) -> Result<()> {
         let at = {
             let mut next = self.next.lock().unwrap_or_else(PoisonError::into_inner);
             let now = Instant::now();
@@ -280,6 +306,14 @@ impl OpenLibrary {
             at
         };
         tokio::time::sleep_until(at).await;
+        Ok(())
+    }
+
+    async fn fetch(&self, url: Url, max_bytes: u64, pace: Pace) -> Result<Vec<u8>> {
+        match pace {
+            Pace::Person => self.in_line().await?,
+            Pace::Batch => self.behind_everyone().await,
+        }
         // Covers may be handed on to the Internet Archive, which runs Open Library.
         let origin = url.origin();
         let follow = move |to: &Url| {

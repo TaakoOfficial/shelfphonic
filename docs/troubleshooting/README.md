@@ -24,6 +24,9 @@ says `cannot watch a library folder` on Linux, the limit on watched folders is p
 raise `fs.inotify.max_user_watches` on the host.
 
 **"FFprobe could not be started".** Install FFmpeg, or set `SHELFPHONIC_FFPROBE` to its path.
+On Linux, an FFmpeg installed outside the system folders, or started by a wrapper script, may not
+run inside its sandbox: set `SHELFPHONIC_TOOL_SANDBOX=false` to check, and prefer your system's
+package.
 
 **An import can't find the books.** Add the same folders as libraries and let the scan finish, then
 choose the backup again. The report shows, for each folder of the other server, where its books

@@ -72,9 +72,12 @@ time step used and the count of wrong codes; `recovery_codes` holds hashes. See
 the server's copy, `episode_progress` each person's place, and `episode_sessions` their history.
 See [ADR 0013](../decisions/0013-podcasts.md).
 
+**Requests.** `book_requests` is what people have asked for, with the answer and, where one was
+linked, the work. See [ADR 0022](../decisions/0022-book-requests.md).
+
 **Free books.** `content_providers` says which sources are on and `content_downloads` is the queue
 and history of added books; `libraries.added_books_folder` is where they go. See
 [ADR 0019](../decisions/0019-content-sources.md).
 
 Planned tables, not present: `provider_credentials`, `cache_entries`
-(Phase 3); `annotations`, `requests` (Phase 4).
+(Phase 3); `annotations` (Phase 4).

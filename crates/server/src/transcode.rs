@@ -18,6 +18,8 @@ use crate::delivery::storage_error;
 use crate::error::{AppError, Result};
 
 const CHUNK: usize = 64 * 1024;
+/// The most one conversion sends: about ninety hours of it.
+const MOST: u64 = 4 * 1024 * 1024 * 1024;
 /// How long FFmpeg may take to produce something.
 const STALLED: Duration = Duration::from_secs(60);
 /// A listener who pauses stops reading. After this long FFmpeg is stopped, so that others
@@ -139,7 +141,8 @@ pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Respo
         Arc::clone(&app.transcodes).try_acquire_owned().map_err(|_| AppError::busy())?;
     let path = on_this_machine(app, &file).await?;
     let mut child = app.audio_tools().convert(&path, start_ms.max(0)).map_err(AppError::internal)?;
-    let mut output = child.stdout.take().ok_or_else(cannot)?;
+    // A file made to seem endless stops here.
+    let mut output = child.stdout.take().ok_or_else(cannot)?.take(MOST);
     // Waiting for the first piece lets a failure answer with an error instead of silence.
     let first = next_piece(&mut output).await.ok_or_else(cannot)?;
 

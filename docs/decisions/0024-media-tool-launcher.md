@@ -1,0 +1,72 @@
+# 0024: One launcher for FFmpeg and FFprobe
+
+## Decision
+
+FFmpeg and FFprobe parse files that may have been made to attack them. Every start of either goes
+through `shelfphonic_media::launcher`, which limits what the tool can reach and use.
+
+**Everywhere**, including Windows:
+
+| Limit | How |
+|---|---|
+| Plain audio containers only, so no playlist is followed | `-format_whitelist mov,mp3,flac,ogg,wav,aac` |
+| One protocol: `file:` for a file, `http` and `tcp` for a file behind the server's own loopback relay | `-protocol_whitelist`; any other address is refused before a tool starts |
+| No single allocation over 256 MiB | `-max_alloc` |
+| One decoding and filtering thread | `-threads 1`, `-filter_threads 1` |
+| None of the server's environment | Cleared. Kept: `LD_LIBRARY_PATH`, or `SystemRoot` and `windir` on Windows |
+| An empty working folder, `tool-work` in the data folder | Inputs and programs are named by full path |
+| 60 seconds for a read or a segment; capped output | Enforced by the server; a conversion ends when nothing moves, and at 4 GiB |
+
+**On Unix**, the server starts itself as a small runner that lowers its own limits and then
+becomes the tool: 2 GiB of address space, 120 seconds of CPU time (an hour for a conversion), no
+growing of any file, 64 open files, no core dump.
+
+**On Linux**, the runner also applies, on x86-64, ARM64 and RISC-V for the second:
+
+- **Landlock**: the tool can read the system's program and library folders (`/usr`, `/lib`,
+  `/bin`, the Nix and Guix stores), a few files under `/proc`, `/sys` and `/dev` that libraries
+  look at, and the one input. It can write only to `/dev/null`. The database, the keys and other
+  books can't be opened. Needs Linux 5.13; TCP ports are limited from 6.7, and signals and
+  abstract sockets from 6.12.
+- **Seccomp**: no new processes (threads are allowed), no `ptrace`, `kill` or `io_uring`, and no
+  sockets at all for a file. For the loopback relay, IPv4 TCP sockets only.
+
+Both are applied as far as the kernel allows, and the log says at start what that is.
+`SHELFPHONIC_TOOL_SANDBOX=false` turns these two off, and nothing else.
+
+## Why a runner
+
+Limits set on a child after it has started leave a moment without them, and setting them between
+`fork` and `exec` needs `unsafe` code. A program that limits itself and then calls `exec` has
+neither problem. It is the server's own program, so nothing has to be installed.
+
+## What is not covered
+
+- **Windows** gets no memory, CPU or file limits and no sandbox: those need job objects or
+  restricted tokens, which the standard library does not offer without `unsafe` code.
+- **macOS** gets the Unix limits only, as far as it honours them (the address space limit
+  usually not), and no sandbox. It is not tried in CI.
+- The tool still runs as the server's user, without a namespace of its own.
+- There is no limit on the number of threads: the kernel counts them per user, so it would
+  limit the server too.
+- Landlock leaves a file's name, size and times visible, and everything in the system folders
+  readable. Media or data kept under `/usr` is not shut off.
+- FFmpeg installed outside the system folders finds its own file and the `lib` folders beside
+  its `bin`. An install that needs more, such as a wrapper script that starts other programs,
+  has to run with the sandbox off.
+- Decoders are not restricted by name: the containers allowed hold too many to list without
+  losing files that play today.
+
+## Alternatives
+
+Bubblewrap or nsjail would add namespaces, but are programs to install, and need privileges that
+a container usually withholds.
+
+## Shared folders on Docker Desktop
+
+Landlock identifies the input by its inode. Two lookups of a Windows path on a shared
+folder can return different inodes. The Linux runner opens the book once, checks that it
+is a regular file and keeps it open as descriptor 0. Both the Landlock rule and the tool
+use `/proc/self/fd/0`. FFmpeg can still seek. A failed open stops the run and never widens
+read access. The launcher tests exercise this with their working directory and `TMPDIR`
+on the Windows share as well as on a Linux filesystem.

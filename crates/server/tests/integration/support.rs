@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, Method, Request, StatusCode};
 use clap::{Args, FromArgMatches};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use shelfphonic_media::launcher::{RUNNER_ARG, Runner};
 use shelfphonic_server::App;
 use shelfphonic_server::config::Config;
 use tower::ServiceExt;
@@ -54,6 +55,10 @@ pub fn config(data: &Path) -> Config {
     config.data_dir = data.to_owned();
     // Tests ask for their scans, so that nothing else starts one.
     config.watch_delay = 0;
+    // As `main` does, so that scans and conversions here run as confined as for real.
+    if cfg!(unix) {
+        config.tool_runner = Some(Runner::new(env!("CARGO_BIN_EXE_shelfphonic"), [RUNNER_ARG]));
+    }
     config
 }
 
