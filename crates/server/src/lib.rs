@@ -4,6 +4,7 @@ mod abs;
 mod api;
 mod audit;
 pub mod auth;
+mod backups;
 mod bookmarks;
 pub mod catalog;
 pub mod config;
@@ -60,6 +61,7 @@ pub struct App {
     importing: tokio::sync::Mutex<()>,
     started_at: i64,
     metrics: metrics::Metrics,
+    backups: backups::Status,
     changes: broadcast::Sender<Change>,
     /// One place for each conversion that may run.
     transcodes: Arc<tokio::sync::Semaphore>,
@@ -114,6 +116,7 @@ impl App {
             importing: tokio::sync::Mutex::default(),
             started_at: db::now_ms(),
             metrics: metrics::Metrics::default(),
+            backups: backups::Status::default(),
             changes: broadcast::channel(256).0,
             transcodes: Arc::new(tokio::sync::Semaphore::new(config.max_transcodes)),
             converting: transcode::Waiting::default(),
@@ -129,6 +132,9 @@ impl App {
             tracing::info!(recovered, "continuing jobs interrupted by the last shutdown");
         }
         tokio::spawn(jobs::work(Arc::downgrade(&app)));
+        if app.config.backup_interval_hours > 0 {
+            tokio::spawn(backups::work(Arc::downgrade(&app)));
+        }
         tokio::spawn(podcasts::refresh_work(Arc::downgrade(&app)));
         tokio::spawn(podcasts::download_work(Arc::downgrade(&app)));
         tokio::spawn(koreader::work(Arc::downgrade(&app)));

@@ -53,6 +53,8 @@ account to run.
 - [KOReader progress sync](docs/user-guide.md#koreader-progress-sync), so your place follows you
   between an e-reader and the web app. No device has been tested yet.
 - A documented [HTTP API](docs/api/README.md)
+- [Scheduled database backups](docs/installation/README.md#scheduled-backups) with integrity
+  checks and configurable retention
 - Dark and light themes, phone to desktop, keyboard and screen reader support
 
 ## Quick start

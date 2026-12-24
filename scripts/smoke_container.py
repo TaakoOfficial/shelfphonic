@@ -39,23 +39,39 @@ with Server(sys.argv[1]) as server:
     print(f"ok: stops cleanly in {time.monotonic() - started:.1f} s")
 
     server.command("backup", "/data/backup.db")
-    docker("start", server.name)
-    server.wait_ready()
+    server.command("check", "/data/backup.db")
+    # Enable the schedule on an existing installation. Reuse both volumes.
+    docker("rm", server.name)
+    server.options += ["-e", "SHELFPHONIC_BACKUP_INTERVAL_HOURS=24", "-e", "SHELFPHONIC_BACKUP_KEEP=1"]
+    server.start()
     server.sign_in()
     assert server.call("GET", "/works")["total"] == 2
     print("ok: keeps its data across a restart")
+
+    for _ in range(40):
+        files = docker("exec", server.name, "ls", "/data/backups", check=False).splitlines()
+        if len(files) == 1 and files[0].startswith("auto-") and files[0].endswith(".db"):
+            break
+        time.sleep(0.25)
+    else:
+        raise SystemExit(f"no scheduled snapshot:\n{server.log()}")
+    snapshot = f"/data/backups/{files[0]}"
+    server.command("check", snapshot)
+    assert docker("exec", server.name, "stat", "-c", "%a", snapshot) == "600"
+    print("ok: scheduled snapshot is private and passes the integrity check")
 
     library = server.call("GET", "/libraries")[0]["id"]
     server.call("DELETE", f"/libraries/{library}")
     assert server.call("GET", "/works")["total"] == 0
     docker("stop", "--time", "20", server.name)
-    server.command("restore", "/data/backup.db")
+    server.command("restore", snapshot)
     server.command("check")
     docker("start", server.name)
     server.wait_ready()
     server.sign_in()
     assert server.call("GET", "/works")["total"] == 2
-    print("ok: a backup brings back what was deleted")
+    assert docker("exec", server.name, "ls", "/data/backups").splitlines() == files
+    print("ok: the scheduled backup restores the library and survives a restart")
 
     # Nothing has been scanned since the restart, so only a change notification can find this.
     jobs = len(server.call("GET", "/jobs"))

@@ -1,9 +1,147 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::json;
 use shelfphonic_server::db;
 
 use crate::support::{PASSWORD, Server, epub, m4b};
+
+fn scheduled(config: &mut shelfphonic_server::config::Config) {
+    config.backup_interval_hours = 24;
+    config.backup_keep = 1;
+    config.metrics_token = Some("scheduled-backup-tests".to_owned());
+}
+
+async fn wait_for_metric(server: &Server, metric: &str) {
+    for _ in 0..200 {
+        let reply = server.app(axum::http::Method::GET, "/metrics", "scheduled-backup-tests", None).await;
+        let text = String::from_utf8(reply.bytes).unwrap();
+        assert!(text.contains("shelfphonic_backup_interval_seconds 86400"));
+        if text.lines().any(|l| l.starts_with(metric) && !l.ends_with(" 0")) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the backup worker did not report {metric}");
+}
+
+async fn wait_for_backup(server: &Server) -> Vec<PathBuf> {
+    wait_for_metric(server, "shelfphonic_backup_last_success_timestamp_seconds ").await;
+    std::fs::read_dir(server.data().join("backups")).unwrap().map(|e| e.unwrap().path()).collect()
+}
+
+#[test]
+fn backup_settings_are_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::support::config(dir.path());
+    for (hours, keep, valid) in
+        [(0, 7, true), (1, 1, true), (8760, 365, true), (8761, 7, false), (1, 0, false), (1, 366, false)]
+    {
+        config.backup_interval_hours = hours;
+        config.backup_keep = keep;
+        assert_eq!(config.validate().is_ok(), valid, "{hours} hours, {keep} snapshots");
+    }
+}
+
+#[tokio::test]
+async fn scheduled_snapshots_survive_restarts_and_rotate_only_their_own_files() {
+    let server = Server::new().await;
+    let dir = server.data().join("backups");
+    assert!(!dir.exists());
+    let server = server.restart(scheduled).await;
+    let first = wait_for_backup(&server).await;
+    assert_eq!(first.len(), 1);
+    db::check(&first[0]).await.unwrap();
+    let server = server.restart(scheduled).await;
+    assert_eq!(wait_for_backup(&server).await, first);
+
+    // Age the first snapshot past the interval. A future clock must not prevent a new copy.
+    let old = dir.join(format!("auto-1000000000000-{}.db", db::new_id()));
+    std::fs::rename(&first[0], &old).unwrap();
+    let others = [
+        dir.join("manual.db"),
+        dir.join("auto-1000000000000-mine.db"),
+        dir.join("shelfphonic.before-migration-20.db"),
+        dir.join(format!("auto-9999999999999-{}.db", db::new_id())),
+    ];
+    for path in &others {
+        std::fs::write(path, b"leave this alone").unwrap();
+    }
+    let server = server.restart(scheduled).await;
+    let copies = wait_for_backup(&server).await;
+    assert!(!old.exists());
+    for path in &others {
+        assert_eq!(std::fs::read(path).unwrap(), b"leave this alone");
+    }
+    let rotated: Vec<_> = copies.into_iter().filter(|p| !others.contains(p)).collect();
+    assert_eq!(rotated.len(), 1);
+    db::check(&rotated[0]).await.unwrap();
+
+    // Damage the newest copy. Restart should replace it immediately even though it is fresh.
+    std::fs::write(&rotated[0], b"broken").unwrap();
+    let server = server.restart(scheduled).await;
+    let copies = wait_for_backup(&server).await;
+    let repaired = copies.iter().find(|p| !others.contains(p) && !rotated.contains(p)).unwrap();
+    db::check(repaired).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_backup_never_publishes_or_replaces_a_file() {
+    let server = Server::new().await;
+    let dir = tempfile::tempdir().unwrap();
+    let existing = dir.path().join("previous.db");
+    server.inner.db.backup(&existing).await.unwrap();
+    assert!(server.inner.db.backup(&existing).await.is_err());
+    // Make the snapshot fail the same version check used by restore.
+    sqlx::query("UPDATE _sqlx_migrations SET version = 9999 WHERE version = (SELECT max(version) FROM _sqlx_migrations)")
+        .execute(&server.inner.db.write).await.unwrap();
+    let error = server.inner.db.backup(&dir.path().join("bad.db")).await.unwrap_err();
+    assert!(error.to_string().contains("verification"), "{error}");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    db::check(&existing).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_scheduled_check_keeps_the_last_good_backup() {
+    let server = Server::new().await;
+    let dir = server.data().join("backups");
+    std::fs::create_dir(&dir).unwrap();
+    let old = dir.join(format!("auto-1000000000000-{}.db", db::new_id()));
+    server.inner.db.backup(&old).await.unwrap();
+    // A broken reference in the disposable source must fail the snapshot's foreign key check.
+    sqlx::raw_sql(
+        "PRAGMA foreign_keys = OFF;
+         INSERT INTO user_libraries (user_id, library_id) VALUES ('missing', 'missing');
+         PRAGMA foreign_keys = ON;",
+    )
+    .execute(&server.inner.db.write)
+    .await
+    .unwrap();
+    let server = server.restart(scheduled).await;
+    wait_for_metric(&server, "shelfphonic_backup_failures_total ").await;
+    assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
+    db::check(&old).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_unusable_backup_folder_does_not_stop_the_server() {
+    let server = Server::new().await;
+    let path = server.data().join("backups");
+    std::fs::write(&path, b"not a directory").unwrap();
+    let server = server.restart(scheduled).await;
+    wait_for_metric(&server, "shelfphonic_backup_failures_total ").await;
+    assert!(server.works("").await.is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), b"not a directory");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    // A directory at a scheduled name must never be removed or opened as a database.
+    let folder = path.join(format!("auto-1000000000000-{}.db", db::new_id()));
+    std::fs::create_dir(&folder).unwrap();
+    let server = server.restart(scheduled).await;
+    wait_for_backup(&server).await;
+    assert!(folder.is_dir());
+    assert!(server.works("").await.is_empty());
+}
 
 #[tokio::test]
 async fn an_unreachable_folder_changes_nothing() {

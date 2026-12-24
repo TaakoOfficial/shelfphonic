@@ -32,6 +32,13 @@ package.
 choose the backup again. The report shows, for each folder of the other server, where its books
 were found.
 
+**A scheduled backup is missing.** Check that `SHELFPHONIC_BACKUP_INTERVAL_HOURS` is above
+zero and setup is complete. Look in the server log for `scheduled backup failed`. Check free
+space and that the server can write to the real `backups` directory inside the data folder.
+The worker retries a failed copy in five minutes. It tries failed removals again after the
+next successful copy. A file starting with `.shelfphonic-backup-` is an unfinished copy.
+Use a verified `.db` file for [restore](../installation/README.md#backups).
+
 **An import says the proxy refuses the file.** Backups include covers and can be large. Raise the
 proxy's limit (`client_max_body_size` in nginx), or connect to the server directly.
 

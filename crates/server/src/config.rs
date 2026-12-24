@@ -14,6 +14,14 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_DATA_DIR", default_value = "data", global = true)]
     pub data_dir: PathBuf,
 
+    /// Hours between verified database snapshots. Zero disables the schedule.
+    #[arg(long, env = "SHELFPHONIC_BACKUP_INTERVAL_HOURS", default_value_t = 0, global = true)]
+    pub backup_interval_hours: u32,
+
+    /// Number of scheduled snapshots to keep in the data folder.
+    #[arg(long, env = "SHELFPHONIC_BACKUP_KEEP", default_value_t = 7, global = true)]
+    pub backup_keep: usize,
+
     /// Address and port to listen on.
     #[arg(long, env = "SHELFPHONIC_LISTEN", default_value = "127.0.0.1:8484", global = true)]
     pub listen: SocketAddr,
@@ -170,6 +178,8 @@ pub enum LogFormat {
 
 impl Config {
     pub fn validate(&mut self) -> anyhow::Result<()> {
+        ensure!(self.backup_interval_hours <= 8760, "SHELFPHONIC_BACKUP_INTERVAL_HOURS must be 0 to 8760");
+        ensure!((1..=365).contains(&self.backup_keep), "SHELFPHONIC_BACKUP_KEEP must be 1 to 365");
         ensure!((1..=32).contains(&self.scan_workers), "SHELFPHONIC_SCAN_WORKERS must be between 1 and 32");
         ensure!(self.max_transcodes <= 64, "SHELFPHONIC_MAX_TRANSCODES must be 64 or less");
         ensure!(self.watch_delay <= 3600, "SHELFPHONIC_WATCH_DELAY must be 3600 or less");

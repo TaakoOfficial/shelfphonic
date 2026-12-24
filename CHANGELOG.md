@@ -4,6 +4,8 @@
 
 First working version.
 
+- Optional scheduled database backups with retention and Prometheus metrics. Manual,
+  scheduled and pre-migration copies are verified before they get their final names.
 - Audiobookshelf-compatible apps can save PDF and CBZ pages and EPUB reading positions.
   The web reader estimates EPUB positions from the fraction read.
 - On Windows a canceled or timed-out media operation also stops FFmpeg when it was

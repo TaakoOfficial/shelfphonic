@@ -120,6 +120,28 @@ async fn render(app: &App) -> Result<String> {
         app.started_at / 1000,
     );
 
+    single(
+        &mut out,
+        "shelfphonic_backup_interval_seconds",
+        "gauge",
+        "Seconds between scheduled database backups. Zero disables them.",
+        u64::from(app.config.backup_interval_hours) * 3600,
+    );
+    single(
+        &mut out,
+        "shelfphonic_backup_last_success_timestamp_seconds",
+        "gauge",
+        "Start time of the latest verified scheduled snapshot, or zero if unknown.",
+        app.backups.latest_ms.load(Ordering::Relaxed) / 1000,
+    );
+    single(
+        &mut out,
+        "shelfphonic_backup_failures_total",
+        "counter",
+        "Scheduled backup and retention failures since startup.",
+        read(&app.backups.failures),
+    );
+
     family(&mut out, "shelfphonic_http_requests_total", "counter", "Requests answered.");
     for (method, classes) in METHODS.iter().zip(&metrics.requests) {
         for (class, count) in CLASSES.iter().zip(classes) {

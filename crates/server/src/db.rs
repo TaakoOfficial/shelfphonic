@@ -90,11 +90,25 @@ async fn applied_migrations(pool: &SqlitePool) -> sqlx::Result<i64> {
 }
 
 async fn backup_from(pool: &SqlitePool, target: &Path) -> anyhow::Result<()> {
-    ensure!(!target.exists(), "{} already exists", target.display());
-    let name = target.to_str().context("the backup path is not valid UTF-8")?;
+    ensure!(!tokio::fs::try_exists(target).await?, "{} already exists", target.display());
+    // Write beside the destination, so an interrupted copy never takes the final name.
+    let parent = target.parent().context("expected a backup file name")?.to_owned();
+    let pending = tokio::task::spawn_blocking(move || {
+        tempfile::Builder::new().prefix(".shelfphonic-backup-").tempfile_in(parent)
+    })
+    .await??
+    .into_temp_path();
+    let name = pending.to_str().context("the backup path is not valid UTF-8")?;
     // VACUUM INTO takes a consistent snapshot while the server keeps running.
     sqlx::query("VACUUM INTO ?").bind(name).execute(pool).await?;
-    Ok(())
+    check(&pending).await.context("backup verification failed")?;
+    let target = target.to_owned();
+    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        std::fs::OpenOptions::new().write(true).open(&pending)?.sync_all()?;
+        pending.persist_noclobber(target)?;
+        Ok(())
+    })
+    .await?
 }
 
 /// Fails unless the file is an intact Shelfphonic database this version can open.

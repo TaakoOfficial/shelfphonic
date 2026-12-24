@@ -54,6 +54,9 @@ Kobo sync (left out, see ADR 0021), ~~requests~~ (done, [ADR 0022](../decisions/
 
 ## Phase 5: hosting
 
+~~Scheduled database snapshots and retention~~ (done, [setup and restore](../installation/README.md#scheduled-backups)).
+Remote destinations and encrypted backup archives remain open.
+
 Hosting API, quotas, ~~OIDC~~ (done, [ADR 0016](../decisions/0016-passkeys-and-openid-connect.md);
 try it with real providers), ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),
 ~~Prometheus metrics~~ (done), ~~passkeys~~ (done, ADR 0016; try them in Safari, on phones and with

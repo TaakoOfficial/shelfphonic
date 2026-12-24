@@ -115,6 +115,42 @@ Cloudflare. Check that their current terms allow serving large media files.
 
 ## Backups
 
+### Scheduled backups
+
+To keep a week of daily database snapshots, put these lines in the `.env` file beside
+`docker-compose.yml` and run `docker compose up --detach`.
+
+```dotenv
+SHELFPHONIC_BACKUP_INTERVAL_HOURS=24
+SHELFPHONIC_BACKUP_KEEP=7
+```
+
+The schedule is off by default. It starts once the first account exists. On a new installation
+allow a minute after setup. At startup Shelfphonic checks the most recent snapshot. If it
+passes verification and is still current, the server waits out the rest of the interval.
+Otherwise it takes a snapshot right away. Missed intervals produce just one new copy.
+
+The `backups` directory inside the data folder is reserved for the scheduler. Names follow
+`auto-<Unix milliseconds>-<UUID>.db`. Keep manual backups elsewhere. Only after a new copy
+passes the database and foreign key checks does Shelfphonic remove older scheduled copies.
+Allow space for one extra database while the next copy is being written. Setting the interval
+back to zero leaves existing copies alone.
+
+List the snapshots and copy one to another computer or disk. Replace `NAME.db` with a name
+from the listing.
+
+```sh
+docker compose exec shelfphonic ls -1 /data/backups
+docker compose cp shelfphonic:/data/backups/NAME.db .
+```
+
+The files contain private account data and reading history. Restrict access to them. A
+snapshot on the same volume cannot protect against losing that disk. Keep a separate copy of
+`secrets.key` as described below. Books, cover files and downloaded podcast episodes need
+their own copies.
+
+### Manual backups and restore
+
 ```sh
 docker compose exec shelfphonic shelfphonic backup /data/backup-2026-01-31.db
 docker compose cp shelfphonic:/data/backup-2026-01-31.db .
@@ -125,7 +161,8 @@ corrections and history. It does not hold your books. Covers are not included ei
 restoring onto an empty data folder, use **Read every file again** on each library to bring
 them back.
 
-To restore:
+To restore a scheduled snapshot, use `/data/backups/NAME.db` in place of the manual backup
+path below. Stop the server before restoring either kind.
 
 ```sh
 docker compose stop

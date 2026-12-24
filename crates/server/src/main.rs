@@ -82,7 +82,6 @@ async fn shelfphonic() -> anyhow::Result<()> {
             let database = config.database_path();
             anyhow::ensure!(database.exists(), "no database at {}", database.display());
             db::Db::open(&database).await?.backup(&file).await?;
-            db::check(&file).await?;
             println!("Backed up to {} and verified.", file.display());
             Ok(())
         }

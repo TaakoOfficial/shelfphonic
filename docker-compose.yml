@@ -12,6 +12,9 @@ services:
       - ./books:/books:ro
     environment:
       SHELFPHONIC_MEDIA_ROOTS: /books
+      # Set the interval to 24 for daily database snapshots in /data/backups.
+      SHELFPHONIC_BACKUP_INTERVAL_HOURS: ${SHELFPHONIC_BACKUP_INTERVAL_HOURS:-0}
+      SHELFPHONIC_BACKUP_KEEP: ${SHELFPHONIC_BACKUP_KEEP:-7}
       # Asked for once, when the first account is made. Set it in a file named .env
       # before the server is reachable by others.
       SHELFPHONIC_SETUP_TOKEN: ${SHELFPHONIC_SETUP_TOKEN:-}

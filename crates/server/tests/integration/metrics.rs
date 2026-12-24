@@ -42,6 +42,9 @@ async fn it_answers_only_its_token_and_names_nobody() {
         "shelfphonic_http_requests_total{method=\"POST\",status=\"4xx\"} 1",
         "shelfphonic_scans{state=\"running\"} 0",
         "shelfphonic_conversions 0",
+        "shelfphonic_backup_interval_seconds 0",
+        "shelfphonic_backup_last_success_timestamp_seconds 0",
+        "shelfphonic_backup_failures_total 0",
     ] {
         assert!(text.lines().any(|l| l == line), "no line {line} in:\n{text}");
     }
