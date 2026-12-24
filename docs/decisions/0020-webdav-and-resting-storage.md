@@ -52,5 +52,8 @@ if whoever asked stops waiting, so that a player that retries does not restart i
 - Scheduled scans respect the wait; a manual scan does not.
 - A WebDAV file is recognised as changed by its size and modification time. A server that
   reports neither a time nor a different size for a changed file is not noticed.
-- Tried against stand-ins in the tests only, not against Nextcloud, ownCloud, Apache `mod_dav`,
-  nginx, rclone, Synology or any hosted service.
+- The container test runs against rclone 1.70.3 with Basic authentication over loopback HTTP.
+  It checks sign-in, escaped paths, scanning, seeking and recovery after an outage. In a separate
+  local HTTPS check, Shelfphonic refused an untrusted certificate and scanned the library after
+  the test CA was mounted in the container. Nextcloud, ownCloud, Apache `mod_dav`, nginx and
+  Synology still need testing.

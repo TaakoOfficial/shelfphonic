@@ -500,18 +500,40 @@ async fn media_addresses_take_a_token_and_nothing_else_does() {
         assert_eq!(status(format!("{path}?token={admin}")).await, 401, "{path}");
     }
 
-    // Covers need no token, as apps expect.
-    let cover =
-        library.server.app(Method::GET, &format!("/api/items/{item}/cover?width=200"), "", None).await;
+    let path = format!("/api/items/{item}/cover?width=200");
+    assert_eq!(status(path.clone()).await, 401);
+    assert_eq!(status(format!("{path}&token=junk")).await, 401);
+    let reader = library.server.user("reader", &[&library.id], false).await;
+    let cover = library.server.app(Method::GET, &path, &reader, None).await;
     assert_eq!(
         (cover.status.as_u16(), &cover.headers["content-type"]),
         (200, &"image/jpeg".parse().unwrap())
     );
-    let large = library.server.app(Method::GET, &format!("/api/items/{item}/cover?raw=1"), "", None).await;
+    assert_eq!(cover.headers["cache-control"], "private, no-cache");
+    let large = library
+        .server
+        .app(Method::GET, &format!("/api/items/{item}/cover?raw=1&token={admin}"), "", None)
+        .await;
     assert!(large.bytes.len() > cover.bytes.len());
-    assert_eq!(status("/api/items/nope/cover".into()).await, 404);
+    assert_eq!(status(format!("/api/items/nope/cover?token={admin}")).await, 404);
     let without = library.item("First").await;
-    assert_eq!(status(format!("/api/items/{without}/cover")).await, 404);
+    assert_eq!(status(format!("/api/items/{without}/cover?token={admin}")).await, 404);
+
+    // A cached copy must be revalidated against today's library permissions.
+    let cached = async || {
+        let request = Request::get(&path)
+            .header("authorization", format!("Bearer {reader}"))
+            .header("if-none-match", &cover.headers["etag"])
+            .body(Body::empty())
+            .unwrap();
+        library.server.raw(request).await.status.as_u16()
+    };
+    assert_eq!(cached().await, 304);
+    let users = library.server.get("/users").await.ok();
+    let user = users.as_array().unwrap().iter().find(|u| u["username"] == "reader").unwrap();
+    library.server.patch(&format!("/users/{}", text(&user["id"])), json!({ "library_ids": [] })).await.ok();
+    assert_eq!(cached().await, 404);
+    assert_eq!(status(format!("{path}&token={reader}")).await, 404);
 }
 
 #[tokio::test]

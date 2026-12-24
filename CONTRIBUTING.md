@@ -29,8 +29,10 @@ The browser tests need `pnpm exec playwright install chromium-headless-shell` on
 start the real server with generated books, check accessibility in both themes, and leave a
 picture of every page in `web/test-results`.
 
-`python scripts/smoke_container.py IMAGE` checks a container image, and
-`python scripts/benchmark.py IMAGE` measures one.
+`python scripts/smoke_container.py IMAGE` checks a container image.
+`python scripts/smoke_webdav.py IMAGE` runs it against a read-only rclone WebDAV server.
+Run them one at a time because both use port 14285 on loopback.
+`python scripts/benchmark.py IMAGE` measures performance.
 
 ## Where things go
 

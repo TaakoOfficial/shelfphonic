@@ -11,12 +11,12 @@ the library. It ends when the app closes it, or after 24 hours without use. The 
 out.
 
 **Tokens in addresses.** Some apps put the access token in `?token=`. That is accepted only for
-files, never for data or changes. The token lasts 15 minutes and Shelfphonic doesn't log
+files and covers, never for data or changes. The token lasts 15 minutes and Shelfphonic doesn't log
 query strings. A proxy in front may.
 
-**Covers without signing in.** Apps load covers as plain images, as newer Audiobookshelf
-versions allow. Anyone who knows a book's id can see its cover. Ids can't be listed without
-signing in.
+**Covers require sign-in.** A cover can reveal a title or a subscription. The server checks
+the access token and current library permissions before returning an image or validating
+a cached copy. Apps that request images anonymously may show a blank cover.
 
 **Unknown things are refused, not ignored.** An app that is told "saved" will throw its own copy
 away.

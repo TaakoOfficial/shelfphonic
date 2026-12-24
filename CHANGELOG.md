@@ -4,6 +4,10 @@
 
 First working version.
 
+- The Docker image now includes CA certificates so the server can create its outbound
+  HTTP client for remote libraries and other integrations.
+- Audiobookshelf-compatible apps must send a valid access token for covers. Book covers
+  follow library permissions even when the app has a cached image.
 - FFmpeg and FFprobe are started with limits: no environment, their own empty folder, caps on
   memory and CPU time on Linux and macOS, and on Linux no other files, network or new processes
   where the kernel allows. `SHELFPHONIC_TOOL_SANDBOX=false` turns the Linux sandbox off

@@ -94,7 +94,7 @@ Before letting other computers reach it, read
 - Telling someone their book request was answered, other than on the Requests page
 - MOBI, AZW3 and FB2 can't be read in the browser, only downloaded
 - Remote storage besides S3 and WebDAV. Folders your system has mounted do work.
-- WebDAV has only been tried against stand-ins in the tests, not against a real server
+- WebDAV has been tested with rclone 1.70.3. Nextcloud and NAS servers are still untested.
 - Passkeys have only been tried with Chromium's virtual authenticator, and provider sign-in only
   against a test provider
 - Requiring two-step sign-in or passkeys of administrators

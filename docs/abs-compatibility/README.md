@@ -48,6 +48,9 @@ code.
   that would fail. Edit books in the browser.
 - **No permanent token.** Older Audiobookshelf versions gave one out. Each app here is a
   sign-in that can be ended under Settings.
+- **Covers require an access token.** Send a bearer header or use `?token=` on the image
+  request. Apps that request covers anonymously receive 401 and may show no artwork.
+  A book outside the account's libraries returns 404, including on a cache check.
 
 ## Progress
 

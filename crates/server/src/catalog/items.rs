@@ -609,17 +609,18 @@ pub async fn contents(pool: &SqlitePool, item: &Item) -> Result<ItemContents> {
     Ok(ItemContents { audio, chapters, ebook })
 }
 
-/// The cover shown for an item. Asks for no viewer: see docs/abs-compatibility on why
-/// covers are readable by anyone who knows an item's id.
-pub async fn cover_hash(pool: &SqlitePool, id: &str) -> Result<String> {
-    sqlx::query_scalar::<_, Option<String>>(
-        "SELECT w.cover_hash FROM works w JOIN editions e ON e.work_id = w.id WHERE e.id = ?",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await?
-    .flatten()
-    .ok_or_else(|| AppError::not_found("cover_not_found", "This book has no cover."))
+/// The cover shown for an item in a library the viewer can still see.
+pub async fn cover_hash(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<String> {
+    let mut query =
+        Builder::new("SELECT w.cover_hash FROM works w JOIN editions e ON e.work_id = w.id WHERE e.id = ");
+    query.push_bind(id.to_owned());
+    push_scope(&mut query, viewer, "w.library_id");
+    query
+        .build_query_scalar::<Option<String>>()
+        .fetch_optional(pool)
+        .await?
+        .flatten()
+        .ok_or_else(|| AppError::not_found("cover_not_found", "This book has no cover."))
 }
 
 /// Someone or something that groups works, as apps list them.

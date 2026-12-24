@@ -341,17 +341,18 @@ pub struct CoverRequest {
     width: Option<u32>,
 }
 
-/// Apps load covers without a token from server version 2.17 on.
+/// Authenticate even conditional requests before checking the cached image.
 pub async fn cover(
     State(app): State<Shared>,
+    MediaViewer(viewer): MediaViewer,
     Path(id): Path<String>,
     Query(query): Query<CoverRequest>,
     headers: HeaderMap,
 ) -> Reply<Response> {
     let hash = match crate::podcasts::cover_hash(&app.db, &id).await {
         Ok(hash) => hash,
-        Err(_) => items::cover_hash(&app.db.read, &id).await?,
+        Err(_) => items::cover_hash(&app.db.read, &viewer, &id).await?,
     };
     let size = if query.width.is_some_and(|w| w <= 400) { CoverSize::Small } else { CoverSize::Large };
-    Ok(delivery::cover_image(&app, &hash, size, "private, max-age=3600", &headers).await?)
+    Ok(delivery::cover_image(&app, &hash, size, "private, no-cache", &headers).await?)
 }

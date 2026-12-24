@@ -98,7 +98,9 @@ async fn podcasts_are_a_library_of_their_own() {
     // The feed's address and those of the files may be secrets.
     assert!(!full.to_string().contains("secret"), "{full}");
 
-    let cover = bare(&server, &format!("/api/items/{podcast}/cover"), None).await;
+    let artwork = format!("/api/items/{podcast}/cover");
+    assert_eq!(bare(&server, &artwork, None).await.status, 401);
+    let cover = server.app(Method::GET, &artwork, &reader, None).await;
     assert_eq!(
         (cover.status.as_u16(), &cover.headers["content-type"]),
         (200, &"image/jpeg".parse().unwrap())

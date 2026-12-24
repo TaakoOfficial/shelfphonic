@@ -79,7 +79,7 @@ shell access to the host is out of scope.
 | Access token in an address | Accepted only for files; 15 minutes | Done |
 | Secrets in logs | Tokens, passwords, app passwords, playback addresses and query strings are never logged | Done |
 | Vulnerable dependency | `cargo deny` and `pnpm audit` in CI | Done |
-| Hostile WebDAV server | Answers limited in size, XML depth, namespaces and value length, no document types; listings limited in folders, files, depth and time; only names directly inside the folder asked about; addresses in answers never connected to; errors carry status codes, never the server's text | Done, tried against stand-ins |
+| Hostile WebDAV server | Answers limited in size, XML depth, namespaces and value length, no document types; listings limited in folders, files, depth and time; only names directly inside the folder asked about; addresses in answers never connected to; errors carry status codes, never the server's text | Malformed responses tested with stand-ins, normal operation with rclone |
 | WebDAV password taken on the way | Sent only to the configured scheme, host and port, not along redirects elsewhere; over plain HTTP only to listed networks; encrypted in the database like S3 keys | Done |
 | A source that is down or failing tying up scans and players | Circuit breaker per location; at most four cache downloads at once; an outage never marks files missing | Done |
 | SSRF through feeds, covers, remote sources | One guarded client: public addresses only, plus networks the operator lists; never link-local or known cloud metadata addresses; names checked at each connection; no proxies. The client follows no redirects unless a feature allows them, and each is checked again; feeds are never followed from HTTPS to HTTP | Done for S3, WebDAV, Open Library and podcasts |
@@ -121,8 +121,6 @@ shell access to the host is out of scope.
   takes effect when the device next reaches it.
 - Without HTTPS, everything including passwords is readable on the network. The server
   does not terminate TLS; the installation guide requires a proxy for remote access.
-- With the API for apps switched on, a cover can be fetched without signing in by anyone who
-  knows the book's or podcast's id.
 - A proxy may log playback addresses and `?token=`. Both expire, but keep such logs private.
 - The limit on conversions is shared by everyone. One person can use all of it, and others then
   have to wait for a file their browser can't play.

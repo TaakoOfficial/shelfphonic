@@ -33,7 +33,7 @@ Ordered by priority within each phase.
 
 1. ~~Guarded outbound client (SSRF, redirects)~~ (done; a size limit comes with the first feature that reads whole answers)
 2. ~~Encrypted credential storage~~
-3. ~~S3 provider, used by libraries~~ (tested against Versity Gateway, since MinIO no longer publishes images; try Amazon S3 and others); ~~WebDAV provider~~ (done, [ADR 0020](../decisions/0020-webdav-and-resting-storage.md); try Nextcloud, Apache, nginx, rclone and a NAS)
+3. ~~S3 provider, used by libraries~~ (tested against Versity Gateway, since MinIO no longer publishes images; try Amazon S3 and others); ~~WebDAV provider~~ (done, [ADR 0020](../decisions/0020-webdav-and-resting-storage.md), tested with rclone 1.70.3, still to try with Nextcloud, Apache, nginx and a NAS)
 4. ~~Disk cache with single-flight and eviction~~; ~~circuit breaker~~
 5. ~~Ranged probing of remote media~~
 6. ~~Content-provider interface; Gutenberg, Standard Ebooks and LibriVox connectors~~ (done,

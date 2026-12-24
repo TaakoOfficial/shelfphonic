@@ -94,12 +94,12 @@ class Server:
         self.call("POST", "/libraries", {"name": "Books", "paths": ["/books"]})
         return self.wait_scan()
 
-    def wait_scan(self):
+    def wait_scan(self, expected="completed"):
         signed_in = time.monotonic()
         while True:
             job = self.call("GET", "/jobs")[0]
             if job["state"] not in ("queued", "running"):
-                assert job["state"] == "completed", job
+                assert job["state"] == expected, job
                 return job
             if time.monotonic() - signed_in > 600:
                 self.sign_in()

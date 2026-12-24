@@ -24,7 +24,7 @@ enables per location, so a read-only source cannot be written to by mistake.
 |---|---|
 | Local filesystem, including mounted shares | Implemented |
 | S3-compatible | Implemented. Tried against Versity Gateway; not yet against Amazon S3 itself |
-| WebDAV | Implemented. Tried against stand-ins only, no real server yet |
+| WebDAV | Tested with rclone 1.70.3 on loopback with Basic authentication over HTTP and HTTPS |
 | Authorized HTTP | Phase 3 |
 
 **Outbound rules.** A remote provider connects only through `Outbound`: public addresses, plus
