@@ -9691,7 +9691,8 @@
           "can_download",
           "can_edit",
           "can_manage_podcasts",
-          "can_add_books"
+          "can_add_books",
+          "needs_two_factor"
         ],
         "properties": {
           "can_add_books": {
@@ -9708,6 +9709,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "needs_two_factor": {
+            "type": "boolean",
+            "description": "An administrator who must add a second step before administering. `role` is `user`\nuntil then."
           },
           "role": {
             "$ref": "#/components/schemas/Role"

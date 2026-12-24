@@ -289,3 +289,55 @@ async fn the_command_line_resets_it_as_a_last_resort() {
     server.login("admin", PASSWORD).await.ok();
     assert!(String::from_utf8_lossy(&run("admin").stdout).contains("Nothing changed"));
 }
+
+/// A server that asks administrators for a second step, with its first one set up.
+async fn strict() -> Server {
+    let server = Server::fresh(|config| config.require_admin_two_factor = true).await;
+    let body = json!({ "username": "admin", "password": PASSWORD });
+    let session = post(&server, "/setup", "", body).await.ok();
+    assert_eq!(
+        (&session["user"]["role"], &session["user"]["needs_two_factor"]),
+        (&json!("user"), &json!(true))
+    );
+    let mut server = server;
+    server.admin = session["access_token"].as_str().unwrap().to_owned();
+    server
+}
+
+#[tokio::test]
+async fn a_server_can_ask_administrators_for_a_second_step_before_they_administer() {
+    let server = strict().await;
+    let me = server.get("/auth/me").await.ok();
+    assert_eq!(
+        (&me["role"], &me["can_edit"], &me["can_download"]),
+        // What the account was granted to read and take stays; changing shared things does not.
+        (&json!("user"), &json!(false), &json!(true))
+    );
+    for path in ["/users", "/system", "/jobs"] {
+        server.get(path).await.fails(403, "two_factor_needed");
+    }
+    server
+        .post("/libraries", json!({ "name": "x", "paths": [server.media("x")] }))
+        .await
+        .fails(403, "two_factor_needed");
+    // Apps are no way round it.
+    let app = app_sign_in(&server, "admin", PASSWORD).await.ok();
+    assert_eq!(app["user"]["type"], "user");
+
+    // Turning it on is open to them, and is all it takes.
+    let admin = enrol(&server, &server.admin).await;
+    let me = server.get("/auth/me").await.ok();
+    assert_eq!((&me["role"], &me["needs_two_factor"]), (&json!("admin"), &json!(false)));
+    server.get("/users").await.ok();
+
+    // Someone who is no administrator is not asked, and is refused as before.
+    let reader = server.user("ann", &[], false).await;
+    let me = server.send(Method::GET, "/auth/me", &reader, None).await.ok();
+    assert_eq!(me["needs_two_factor"], false);
+    server.send(Method::GET, "/users", &reader, None).await.fails(403, "forbidden");
+
+    // Turning it off takes the powers away again at once.
+    let body = json!({ "password": PASSWORD, "code": code(&admin.secret, 0) });
+    assert_eq!(post(&server, "/auth/two-factor/disable", &server.admin, body).await.status, 204);
+    server.get("/users").await.fails(403, "two_factor_needed");
+}

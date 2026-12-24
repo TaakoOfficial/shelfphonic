@@ -45,7 +45,13 @@ impl FromRequestParts<Arc<App>> for Admin {
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, AppError> {
         let viewer = Viewer::from_request_parts(parts, app).await?;
-        if viewer.is_admin() { Ok(Self(viewer)) } else { Err(AppError::forbidden()) }
+        if viewer.is_admin() {
+            Ok(Self(viewer))
+        } else if viewer.held_back {
+            Err(AppError::two_factor_needed())
+        } else {
+            Err(AppError::forbidden())
+        }
     }
 }
 

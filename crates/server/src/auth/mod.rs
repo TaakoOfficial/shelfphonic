@@ -66,25 +66,33 @@ pub struct Viewer {
     last_used_at: i64,
     rotated_at: i64,
     rotation_seen: bool,
+    /// An administrator who may not administer yet, for want of a second factor. Until then
+    /// they read what they were granted and change nothing others share.
+    pub held_back: bool,
 }
 
 impl Viewer {
     pub fn is_admin(&self) -> bool {
-        self.role == Role::Admin
+        self.role == Role::Admin && !self.held_back
+    }
+
+    /// The role that applies now.
+    pub fn acting_as(&self) -> Role {
+        if self.held_back { Role::User } else { self.role }
     }
     pub fn can_download(&self) -> bool {
         self.is_admin() || self.can_download
     }
     pub fn can_edit(&self) -> bool {
-        self.is_admin() || self.can_edit
+        !self.held_back && (self.is_admin() || self.can_edit)
     }
     /// Subscribe to podcasts and download their episodes.
     pub fn can_manage_podcasts(&self) -> bool {
-        self.is_admin() || self.can_manage_podcasts
+        !self.held_back && (self.is_admin() || self.can_manage_podcasts)
     }
     /// Add books to libraries from the sources an administrator turned on.
     pub fn can_add_books(&self) -> bool {
-        self.is_admin() || self.can_add_books
+        !self.held_back && (self.is_admin() || self.can_add_books)
     }
     pub fn sees_all_libraries(&self) -> bool {
         self.is_admin() || self.all_libraries
@@ -127,6 +135,8 @@ pub struct Auth {
     /// Encrypts what two-step sign-in shares with authenticator apps, and the provider's
     /// client secret.
     secrets: Secrets,
+    /// Whether an administrator needs a second factor to administer.
+    admins_need_two_factor: bool,
     /// The address people use, where passkeys and the provider need one.
     public_url: Option<Url>,
     webauthn: Option<Webauthn>,
@@ -197,6 +207,7 @@ impl Auth {
             limiter: Limiter::default(),
             app_limiter: Limiter::default(),
             secrets: Secrets::new(secrets_key_path)?,
+            admins_need_two_factor: false,
             public_url: None,
             webauthn: None,
             provider: oidc::provider(Outbound::default()),
@@ -542,6 +553,11 @@ impl Auth {
         self.issue(&row.user_id, &row.id, refresh)
     }
 
+    pub fn requiring_admin_two_factor(mut self, required: bool) -> Self {
+        self.admins_need_two_factor = required;
+        self
+    }
+
     /// Validates an access token and loads the caller's current permissions.
     pub async fn authenticate(&self, token: &str) -> Result<Viewer> {
         let claims = jsonwebtoken::decode::<Claims>(token, &self.decoding, &self.validation)
@@ -574,10 +590,15 @@ impl Auth {
     pub async fn viewer_of(&self, session_id: &str) -> Result<Option<Viewer>> {
         Ok(sqlx::query_as(
             "SELECT u.id AS user_id, u.username, u.role, s.id AS session_id, u.created_at, u.can_download,
-                    u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books, s.last_used_at, s.rotated_at, s.rotation_seen
+                    u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books, s.last_used_at, s.rotated_at,
+                    s.rotation_seen,
+                    ? AND u.role = 'admin' AND COALESCE(s.signed_in_with, '') NOT LIKE 'passkey:%'
+                        AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL)
+                        AS held_back
              FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND u.is_active = 1",
         )
+        .bind(self.admins_need_two_factor)
         .bind(session_id)
         .bind(now_ms())
         .fetch_optional(&self.db.read)
@@ -589,9 +610,13 @@ impl Auth {
         Ok(sqlx::query_as(
             "SELECT id AS user_id, username, role, '' AS session_id, created_at, can_download, can_edit,
                     all_libraries, can_manage_podcasts, can_add_books, 0 AS last_used_at,
-                    0 AS rotated_at, 0 AS rotation_seen
+                    0 AS rotated_at, 0 AS rotation_seen,
+                    ? AND role = 'admin'
+                        AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)
+                        AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id) AS held_back
              FROM users WHERE id = ?",
         )
+        .bind(self.admins_need_two_factor)
         .bind(user_id)
         .fetch_optional(&self.db.read)
         .await?)

@@ -488,6 +488,10 @@ docker compose exec shelfphonic shelfphonic reset-two-factor USERNAME
 
 A reset signs the account out and removes its app passwords. Changing or resetting a password leaves two-step sign-in on.
 
+A server can ask administrators for this (`SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR=true`). Until you
+turn it on, or sign in with a passkey, you can read but not manage anything; a banner says so.
+If you add a passkey instead, sign out and back in with it.
+
 ## Passkeys
 
 A passkey signs you in with your phone's or computer's screen lock, or a security key, without a

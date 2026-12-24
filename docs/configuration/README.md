@@ -16,6 +16,7 @@ the browser.
 | `SHELFPHONIC_MEDIA_ROOTS` | none | Folders, separated by commas. When set, libraries must be inside one of them. |
 | `SHELFPHONIC_SETUP_TOKEN` | none | When set, creating the first account requires this value |
 | `SHELFPHONIC_METRICS_TOKEN` | none | At least 16 characters. When set, [`/metrics`](#metrics) answers requests that carry it. |
+| `SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR` | `false` | `true` keeps administrators from [administering](../user-guide.md#two-step-sign-in) until they have two-step sign-in, or signed in with a passkey |
 | `SHELFPHONIC_APP_API` | `true` | `false` turns off the [API for Audiobookshelf apps](../abs-compatibility/README.md) |
 | `SHELFPHONIC_OUTBOUND_ALLOW` | none | Addresses or networks, separated by commas, on your own network that an S3 or WebDAV server may be at, such as `192.168.1.10`. Public addresses need no entry. Link-local and cloud metadata addresses are always refused. |
 | `SHELFPHONIC_PUBLIC_URL` | none | The address people use, such as `https://books.example.com`, with no path. Needed for [passkeys](../user-guide.md#passkeys), which also require https (or `localhost`) and a host name rather than an IP address, and for [signing in with a provider](../user-guide.md#signing-in-with-a-provider). |

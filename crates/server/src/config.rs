@@ -57,6 +57,14 @@ pub struct Config {
     )]
     pub app_api: bool,
 
+    /// Administrators can't administer until their account has two-step sign-in, or they
+    /// signed in with a passkey.
+    #[arg(
+        long, env = "SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR", default_value_t = false,
+        action = clap::ArgAction::Set, global = true
+    )]
+    pub require_admin_two_factor: bool,
+
     /// Private addresses that storage servers may be at, such as 192.168.1.10 or
     /// 10.0.0.0/8. Public addresses are always allowed.
     #[arg(long, env = "SHELFPHONIC_OUTBOUND_ALLOW", value_delimiter = ',', global = true)]

@@ -33,6 +33,8 @@ services:
       SHELFPHONIC_PODCAST_ALLOW: ${SHELFPHONIC_PODCAST_ALLOW:-}
       # Turns on /metrics for Prometheus.
       SHELFPHONIC_METRICS_TOKEN: ${SHELFPHONIC_METRICS_TOKEN:-}
+      # true: administrators need two-step sign-in or a passkey before they can administer.
+      SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR: ${SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR:-false}
     read_only: true
     tmpfs:
       - /tmp

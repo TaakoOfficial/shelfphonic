@@ -39,6 +39,7 @@ shell access to the host is out of scope.
 | Replaying a code that was seen | Each time step is accepted once; recovery codes are deleted when used | Done |
 | Secrets of authenticators read from a copy of the database | Encrypted with `secrets.key`, bound to the account; recovery codes of 80 bits stored hashed. Without the key, codes are refused, not skipped | Done |
 | Phone apps used to skip the second step | The app sign-in wants the code typed after the password, and refuses a password alone | Done |
+| Guessed or stolen administrator password | Optionally, administrators can change nothing until they have two-step sign-in or signed in with a passkey; see [ADR 0030](../decisions/0030-admin-second-factor.md) | Done, opt-in |
 | Stolen session used to change the second step | Setting up asks for the password; turning off and new recovery codes ask for the password and a code; administrators can't reset their own | Done |
 | Metrics telling outsiders about the server | Off unless a token of 16 characters or more is set; compared in constant time; counts only, with no names, paths or addresses | Done, opt-in |
 | Password hashing used to exhaust CPU or RAM | Concurrent hashes capped; password length capped; costly imported hashes refused | Done |

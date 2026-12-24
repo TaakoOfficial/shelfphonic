@@ -239,6 +239,13 @@
 					player.loaded || player.error ? 'pb-56 md:pb-40' : 'pb-28 md:pb-12'
 				]}
 			>
+				{#if session.user?.needs_two_factor}
+					<p class="panel mb-4 px-4 py-3" role="status">
+						This server asks administrators for a second step. Turn on two-step sign-in in
+						<a class="link underline" href="/settings">your account</a>, or sign in with a passkey.
+						Until then you can use the library but not manage it.
+					</p>
+				{/if}
 				{#if session.offline || !connected}
 					<p class="panel mb-4 px-4 py-3" role="status">
 						You're offline. Only what is <a class="link underline" href="/downloads">

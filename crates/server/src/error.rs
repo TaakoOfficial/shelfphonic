@@ -104,6 +104,16 @@ impl AppError {
         Self::new(StatusCode::FORBIDDEN, "forbidden", "Your account isn't allowed to do that.")
     }
 
+    /// An administrator on a server that asks more of them.
+    pub fn two_factor_needed() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "two_factor_needed",
+            "This server asks administrators for a second step. Turn on two-step sign-in, \
+             or sign in with a passkey.",
+        )
+    }
+
     pub fn too_many_attempts() -> Self {
         Self::new(
             StatusCode::TOO_MANY_REQUESTS,

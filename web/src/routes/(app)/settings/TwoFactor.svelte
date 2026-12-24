@@ -3,6 +3,7 @@
 	import { api, ok, type TwoFactorSetup, type TwoFactorStatus } from '#lib/api/client.ts';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 
 	let { status, hasPassword }: { status: TwoFactorStatus; hasPassword: boolean } = $props();
@@ -49,6 +50,8 @@
 			setup = undefined;
 			code = '';
 			step = 'codes';
+			// What an administrator may do can depend on this.
+			await session.refresh();
 			// Other devices were signed out.
 			await invalidateAll();
 		});
@@ -69,6 +72,7 @@
 		event.preventDefault();
 		const off = await task.run(async () => {
 			await ok(api.POST('/api/v1/auth/two-factor/disable', { body: { password, code } }));
+			await session.refresh();
 			await invalidateAll();
 		});
 		if (off) {

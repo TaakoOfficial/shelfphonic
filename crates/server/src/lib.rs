@@ -108,7 +108,8 @@ impl App {
         let db = Db::open(&config.database_path()).await?;
         let app = Arc::new(Self {
             auth: Auth::new(db.clone(), &config.key_path(), &config.secrets_key_path())?
-                .serving(config.public_address(), Outbound::new(config.oidc_networks()?)),
+                .serving(config.public_address(), Outbound::new(config.oidc_networks()?))
+                .requiring_admin_two_factor(config.require_admin_two_factor),
             jobs: Jobs::new(db.clone()),
             storage: remote::Remotes::new(&config)?,
             lookup: metadata::OpenLibrary::new(&config)?,

@@ -114,7 +114,6 @@ Before letting other computers reach it, read
 - WebDAV has been tested with rclone 1.70.3. Nextcloud and NAS servers are still untested.
 - Passkeys have only been tried with Chromium's virtual authenticator, and provider sign-in only
   against a test provider
-- Requiring two-step sign-in or passkeys of administrators
 - Looking up details from providers other than Open Library. Looking up many books at once has
   only been tried against stand-ins, not the real service.
 - PostgreSQL. SQLite is the only database.

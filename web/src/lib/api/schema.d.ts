@@ -2842,6 +2842,11 @@ export interface components {
             can_edit: boolean;
             can_manage_podcasts: boolean;
             id: string;
+            /**
+             * @description An administrator who must add a second step before administering. `role` is `user`
+             *     until then.
+             */
+            needs_two_factor: boolean;
             role: components["schemas"]["Role"];
             username: string;
         };

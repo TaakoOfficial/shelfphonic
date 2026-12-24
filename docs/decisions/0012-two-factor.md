@@ -48,8 +48,8 @@ which also signs them out and removes their app passwords, but not their own. `s
 same for anyone with access to the server, as the last resort. A new password, set by anyone,
 leaves the second step in place. All of these are in the audit log.
 
-**Not done.** Requiring two-step sign-in of administrators. Passkeys and signing in with a
-provider came later, in [ADR 0016](0016-passkeys-and-openid-connect.md).
+Requiring it of administrators came later, in [ADR 0030](0030-admin-second-factor.md), and
+passkeys and signing in with a provider in [ADR 0016](0016-passkeys-and-openid-connect.md).
 
 ## Added on review
 

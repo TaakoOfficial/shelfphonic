@@ -287,3 +287,23 @@ async fn passkeys_need_a_proper_public_address() {
             .fails(409, "passkeys_unavailable");
     }
 }
+
+#[tokio::test]
+async fn a_passkey_is_second_step_enough_for_an_administrator() {
+    let server = Server::fresh(|config| {
+        config.public_url = Some(PUBLIC.into());
+        config.require_admin_two_factor = true;
+    })
+    .await;
+    let body = json!({ "username": "admin", "password": PASSWORD });
+    let token = post(&server, "/setup", "", body).await.ok()["access_token"].as_str().unwrap().to_owned();
+    let mut authenticator = Authenticator::new();
+    add(&server, &token, &mut authenticator, "Key").await.ok();
+    // The session that added it was opened with a password alone.
+    server.send(Method::GET, "/users", &token, None).await.fails(403, "two_factor_needed");
+
+    let session = sign_in(&server, &mut authenticator).await.ok();
+    assert_eq!(session["user"]["role"], "admin");
+    let token = session["access_token"].as_str().unwrap();
+    server.send(Method::GET, "/users", token, None).await.ok();
+}

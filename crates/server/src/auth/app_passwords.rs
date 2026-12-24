@@ -176,9 +176,13 @@ impl Auth {
         Ok(sqlx::query_as(
             "SELECT id AS user_id, username, role, '' AS session_id, created_at, can_download, can_edit,
                     all_libraries, can_manage_podcasts, can_add_books, 0 AS last_used_at, 0 AS rotated_at,
-                    1 AS rotation_seen
+                    1 AS rotation_seen,
+                    ? AND role = 'admin'
+                        AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)
+                        AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id) AS held_back
              FROM users WHERE id = ? AND is_active = 1",
         )
+        .bind(self.admins_need_two_factor)
         .bind(user_id)
         .fetch_optional(&self.db.read)
         .await?)
@@ -207,6 +211,9 @@ impl Auth {
                 "SELECT u.id AS user_id, u.username, u.role, '' AS session_id, u.created_at,
                         u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books, 0 AS last_used_at,
                         0 AS rotated_at, 1 AS rotation_seen,
+                        ?4 AND u.role = 'admin'
+                            AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL)
+                            AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = u.id) AS held_back,
                         p.id AS password_id, p.last_used_at AS password_used_at
                  FROM app_passwords p JOIN users u ON u.id = p.user_id
                  WHERE u.username = ?1 AND p.hash = ?2 AND u.is_active = 1 AND p.purpose = ?3",
@@ -214,6 +221,7 @@ impl Auth {
             .bind(username)
             .bind(hash)
             .bind(purpose)
+            .bind(self.admins_need_two_factor)
             .fetch_optional(&self.db.read)
             .await?
             .map(|row| (row.viewer, row.password_id, row.password_used_at))

@@ -81,5 +81,5 @@ openidconnect uses the `rsa` crate, which has a known timing weakness in private
 (RUSTSEC-2023-0071). Shelfphonic only verifies with public keys, so `deny.toml` ignores it.
 
 **Not done.** More than one provider, ending sessions when the provider signs someone out,
-mapping provider groups to roles, provider sign-in for phone apps, and requiring any of this of
-administrators.
+mapping provider groups to roles, and provider sign-in for phone apps. Asking administrators for
+a second step came later, in [ADR 0030](0030-admin-second-factor.md).

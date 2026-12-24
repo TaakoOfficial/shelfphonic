@@ -66,7 +66,7 @@ pub struct SessionResponse {
     user: Me,
 }
 
-#[derive(Serialize, FromRow, ToSchema)]
+#[derive(Serialize, ToSchema)]
 pub struct Me {
     id: String,
     username: String,
@@ -75,6 +75,24 @@ pub struct Me {
     can_edit: bool,
     can_manage_podcasts: bool,
     can_add_books: bool,
+    /// An administrator who must add a second step before administering. `role` is `user`
+    /// until then.
+    needs_two_factor: bool,
+}
+
+impl From<Viewer> for Me {
+    fn from(viewer: Viewer) -> Self {
+        Self {
+            role: viewer.acting_as(),
+            needs_two_factor: viewer.held_back,
+            can_download: viewer.can_download(),
+            can_edit: viewer.can_edit(),
+            can_manage_podcasts: viewer.can_manage_podcasts(),
+            can_add_books: viewer.can_add_books(),
+            id: viewer.user_id,
+            username: viewer.username,
+        }
+    }
 }
 
 fn set_cookie(
@@ -97,15 +115,7 @@ pub(super) async fn respond(
     delivery: TokenDelivery,
     https: bool,
 ) -> Result<Response> {
-    let user: Me = sqlx::query_as(
-        "SELECT id, username, role, can_download OR role = 'admin' AS can_download,
-                can_edit OR role = 'admin' AS can_edit,
-                can_manage_podcasts OR role = 'admin' AS can_manage_podcasts,
-                can_add_books OR role = 'admin' AS can_add_books FROM users WHERE id = ?",
-    )
-    .bind(&tokens.user_id)
-    .fetch_one(&app.db.write)
-    .await?;
+    let user = app.auth.viewer_of(&tokens.session_id).await?.ok_or_else(AppError::unauthorized)?.into();
     let mut headers = HeaderMap::new();
     if delivery == TokenDelivery::Cookie {
         set_cookie(&mut headers, REFRESH_COOKIE, &tokens.refresh, "/api/v1/auth", SESSION_SECS, https)?;
@@ -201,15 +211,7 @@ pub async fn logout(
 /// The signed-in account
 #[utoipa::path(get, path = "/auth/me", tag = "session", responses((status = 200, body = Me)))]
 pub async fn me(viewer: Viewer) -> Private<Me> {
-    Private(Me {
-        role: viewer.role,
-        can_download: viewer.can_download(),
-        can_edit: viewer.can_edit(),
-        can_manage_podcasts: viewer.can_manage_podcasts(),
-        can_add_books: viewer.can_add_books(),
-        id: viewer.user_id,
-        username: viewer.username,
-    })
+    Private(viewer.into())
 }
 
 #[derive(Deserialize, ToSchema)]
