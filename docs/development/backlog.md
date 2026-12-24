@@ -41,13 +41,16 @@ Ordered by priority within each phase.
 
 ## Phase 4: reading
 
-EPUB reader, comics (CBZ first), podcasts, OPDS, KOReader and Kobo sync, smart
+~~OPDS 1.2 catalogue~~ (done, [ADR 0011](../decisions/0011-opds.md)); try it with reading apps.
+~~EPUB, PDF and CBZ readers~~ (done, [ADR 0010](../decisions/0010-reading.md)); try them in Safari
+and on real phones; report reading places to apps; CBR, podcasts, KOReader and Kobo sync, smart
 collections, requests, statistics, typo-tolerant search, Calibre import.
 
 ## Phase 5: hosting
 
-Hosting API, quotas, OIDC, TOTP, Prometheus metrics, branding, WHMCS module, streaming
-nodes. One isolated instance per customer; no shared-database tenancy.
+Hosting API, quotas, OIDC, ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),
+~~Prometheus metrics~~ (done), passkeys, branding, WHMCS module, streaming nodes. One isolated
+instance per customer; no shared-database tenancy.
 
 ## Phase 6: native applications
 

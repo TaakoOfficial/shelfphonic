@@ -11,6 +11,7 @@
 	const total = $derived(data.all.total);
 	const current = $derived(data.started[0]);
 	const latest = $derived(current ?? data.all.items[0]);
+	const reading = $derived(current?.progress?.fraction != null);
 	const hour = new Date().getHours();
 	const greeting =
 		hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon';
@@ -62,10 +63,10 @@
 	<div class="grid gap-4 lg:grid-cols-[3fr_2fr]">
 		{#if latest}
 			<Panel
-				title={current ? 'Continue listening' : 'Latest addition'}
-				icon={current ? Headphones : Sparkles}
-				href={current ? '/settings/listening' : undefined}
-				link={current ? 'Listening history' : undefined}
+				title={!current ? 'Latest addition' : reading ? 'Continue reading' : 'Continue listening'}
+				icon={!current ? Sparkles : reading ? BookOpen : Headphones}
+				href={current && !reading ? '/settings/listening' : undefined}
+				link={current && !reading ? 'Listening history' : undefined}
 			>
 				<div class="flex gap-5">
 					<div
@@ -86,7 +87,25 @@
 					<div class="flex min-w-0 flex-col items-start">
 						<p class="line-clamp-2 text-lg leading-snug font-semibold">{latest.title}</p>
 						<p class="line-clamp-1 text-soft">{names(latest.authors)}</p>
-						{#if current?.progress}
+						{#if current?.progress && current.progress.fraction != null}
+							<div class="mt-auto w-full max-w-xs">
+								<p class="mb-1.5 text-sm text-soft">
+									{Math.round(current.progress.fraction * 100)}% read
+								</p>
+								<div class="progress-line">
+									<span style:width="{fraction(current.progress) * 100}%"></span>
+								</div>
+							</div>
+							<div class="mt-3 flex flex-wrap gap-2">
+								<a
+									class="button button-main"
+									href="/book/{current.id}/read/{current.progress.edition_id}"
+								>
+									<BookOpen size={16} aria-hidden="true" />Continue
+								</a>
+								<a href="/book/{current.id}" class="button max-sm:hidden">Open book</a>
+							</div>
+						{:else if current?.progress}
 							{const { edition_id, position_ms, duration_ms } = $derived(current.progress)}
 							<div class="mt-auto w-full max-w-xs">
 								{#if duration_ms}

@@ -12,6 +12,11 @@ token works once. Browsers receive theirs in an HttpOnly cookie. Other clients p
 `"token_delivery": "body"` when logging in. A cookie can authenticate only `GET` and
 `HEAD` requests, so that `<img>` and `<audio>` work.
 
+**Two-step sign-in.** For an account that has it, `POST /api/v1/auth/login` answers 401
+`code_required` to a right password; send it again with `code`, an authenticator or recovery
+code. 401 `wrong_code` and 429 `too_many_codes` say why one was refused. The routes under
+`/api/v1/auth/two-factor` set it up and turn it off.
+
 **Errors** always look like this, and `code` is stable:
 
 ```json
@@ -31,6 +36,12 @@ new request. It answers 503 `busy` while the server is converting as much as it 
 A player reports a stretch of listening with `PUT /api/v1/listening/{id}`, choosing the id and
 sending the totals so far, so that sending it twice changes nothing. It does not save a position.
 
+**Reading.** `GET /api/v1/editions/{id}/book` says what an ebook or comic is made of. An EPUB's
+parts come from `…/book/resource?path=`, a comic's pages from `…/book/pages/{page}` counted from 1,
+and a PDF from `…/book/file`, with byte ranges. These need access to the library, not the download
+permission. `GET`, `PUT` and `DELETE` on `…/editions/{id}/reading` hold the place, with `age_ms` as
+for listening.
+
 **Bookmarks.** `GET /api/v1/editions/{id}/bookmarks`, and `PUT` or `DELETE` on
 `…/bookmarks/{seconds}`. There is one to each second of a recording.
 
@@ -44,6 +55,12 @@ with `…/{id}/apply`. For administrators.
 **Versioning.** Within `v1`, fields and endpoints may be added, never removed or
 repurposed. Until 1.0.0 of the server, breaking changes are possible and are listed in
 the changelog.
+
+## OPDS catalogue
+
+For e-reader apps: OPDS 1.2 at `/opds`, outside `/api/v1` and not in the OpenAPI document. It takes
+HTTP Basic with a username and an app password, which people make under Settings or at
+`/api/v1/auth/app-passwords`. See [ADR 0011](../decisions/0011-opds.md).
 
 ## Audiobookshelf-compatible API
 

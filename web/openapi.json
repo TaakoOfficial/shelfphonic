@@ -10,6 +10,124 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/auth/app-passwords": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Your app passwords",
+        "operationId": "session_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AppPassword"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Make a password for a reading app",
+        "operationId": "session_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAppPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedAppPassword"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/app-passwords/{id}": {
+      "delete": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Revoke one of your app passwords",
+        "operationId": "session_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -233,6 +351,228 @@
         }
       }
     },
+    "/api/v1/auth/two-factor": {
+      "get": {
+        "tags": [
+          "two_factor"
+        ],
+        "summary": "Whether two-step sign-in is on",
+        "operationId": "two_factor_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/two-factor/confirm": {
+      "post": {
+        "tags": [
+          "two_factor"
+        ],
+        "summary": "Turn two-step sign-in on with a first code, and sign out your other devices",
+        "operationId": "two_factor_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/two-factor/disable": {
+      "post": {
+        "tags": [
+          "two_factor"
+        ],
+        "summary": "Turn two-step sign-in off",
+        "operationId": "two_factor_disable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/two-factor/recovery-codes": {
+      "post": {
+        "tags": [
+          "two_factor"
+        ],
+        "summary": "Replace your recovery codes",
+        "operationId": "two_factor_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/two-factor/setup": {
+      "post": {
+        "tags": [
+          "two_factor"
+        ],
+        "summary": "Start setting up two-step sign-in",
+        "operationId": "two_factor_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetup"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/authors": {
       "get": {
         "tags": [
@@ -303,6 +643,246 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/editions/{id}/book": {
+      "get": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "What is needed to read a book",
+        "operationId": "reading_open",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/editions/{id}/book/file": {
+      "get": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "A PDF, to show in the browser. Needs no download permission. Supports byte ranges.",
+        "operationId": "reading_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "206": {
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/editions/{id}/book/pages/{page}": {
+      "get": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "A page of a comic, counted from 1",
+        "operationId": "reading_page",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/editions/{id}/book/resource": {
+      "get": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "A chapter, stylesheet or picture from an EPUB. Text is sent as plain text, never as a page.",
+        "operationId": "reading_resource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "The entry's name inside the book.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -581,6 +1161,155 @@
         "responses": {
           "204": {},
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/editions/{id}/reading": {
+      "get": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "Your place in a book, or null if you have not started it",
+        "operationId": "reading_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ReadingProgress"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "Save your place in a book. The answer is a newer place if the server already has one.",
+        "operationId": "reading_report",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingProgress"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "Forget your place in a book",
+        "operationId": "reading_forget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2449,6 +3178,46 @@
         }
       }
     },
+    "/api/v1/users/{id}/two-factor": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Remove someone else's second factor, for a lost authenticator. Signs them out.",
+        "operationId": "users_reset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/works": {
       "get": {
         "tags": [
@@ -2903,6 +3672,7 @@
           "can_download",
           "can_edit",
           "all_libraries",
+          "two_factor",
           "created_at"
         ],
         "properties": {
@@ -2935,6 +3705,10 @@
           "role": {
             "$ref": "#/components/schemas/Role"
           },
+          "two_factor": {
+            "type": "boolean",
+            "description": "Whether signing in also asks for a code."
+          },
           "username": {
             "type": "string"
           }
@@ -2963,6 +3737,128 @@
           }
         },
         "additionalProperties": false
+      },
+      "AppPassword": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null until an app has signed in with it."
+          },
+          "name": {
+            "type": "string",
+            "description": "What its owner calls it, usually the device it is on."
+          }
+        }
+      },
+      "Book": {
+        "type": "object",
+        "required": [
+          "format",
+          "chapters",
+          "contents",
+          "pages",
+          "right_to_left"
+        ],
+        "properties": {
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookChapter"
+            },
+            "description": "EPUB only, in reading order."
+          },
+          "contents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookHeading"
+            },
+            "description": "EPUB only."
+          },
+          "format": {
+            "$ref": "#/components/schemas/BookFormat"
+          },
+          "pages": {
+            "type": "integer",
+            "description": "Comics only.",
+            "minimum": 0
+          },
+          "right_to_left": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BookChapter": {
+        "type": "object",
+        "required": [
+          "path",
+          "size"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Ask for it with this from `/editions/{id}/book/resource`."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Weighs chapters against each other, to tell how much of the book is read.",
+            "minimum": 0
+          }
+        }
+      },
+      "BookFormat": {
+        "type": "string",
+        "enum": [
+          "epub",
+          "pdf",
+          "comic"
+        ]
+      },
+      "BookHeading": {
+        "type": "object",
+        "required": [
+          "title",
+          "chapter",
+          "depth"
+        ],
+        "properties": {
+          "anchor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The element inside the chapter to go to."
+          },
+          "chapter": {
+            "type": "integer",
+            "description": "Index into `chapters`.",
+            "minimum": 0
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          }
+        }
       },
       "BookProblem": {
         "type": "object",
@@ -3126,6 +4022,25 @@
         },
         "additionalProperties": false
       },
+      "CreatedAppPassword": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AppPassword"
+          },
+          {
+            "type": "object",
+            "required": [
+              "password"
+            ],
+            "properties": {
+              "password": {
+                "type": "string",
+                "description": "Shown only in this answer."
+              }
+            }
+          }
+        ]
+      },
       "Day": {
         "type": "object",
         "required": [
@@ -3211,11 +4126,19 @@
               "$ref": "#/components/schemas/NamedRef"
             }
           },
+          "page_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Pages of a comic."
+          },
           "progress": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Progress",
-                "description": "Your place in it, if you have started."
+                "description": "Your place in it, if you have started listening."
               },
               {
                 "type": "null"
@@ -3233,6 +4156,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "reading": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReadingProgress",
+                "description": "Your place in it, if you have started reading."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "size": {
@@ -3848,6 +4782,13 @@
           "password"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The authenticator or recovery code, for accounts with two-step sign-in. Without it\nthe answer for such an account is `code_required`."
+          },
           "password": {
             "type": "string"
           },
@@ -3968,6 +4909,25 @@
             "type": "string"
           }
         }
+      },
+      "NewAppPassword": {
+        "type": "object",
+        "required": [
+          "name",
+          "current_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "description": "Your account password."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
       },
       "NewLibrary": {
         "type": "object",
@@ -4302,6 +5262,82 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "ReadingProgress": {
+        "type": "object",
+        "required": [
+          "location",
+          "fraction",
+          "finished",
+          "updated_at"
+        ],
+        "properties": {
+          "finished": {
+            "type": "boolean"
+          },
+          "fraction": {
+            "type": "number",
+            "format": "double",
+            "description": "How much of the book, from 0 to 1."
+          },
+          "location": {
+            "type": "string",
+            "description": "Where the reader was, in its own terms. EPUB: `chapter:character`, both from 0.\nPDF and comics: the page, from 1."
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the person was at this place."
+          }
+        }
+      },
+      "ReadingReport": {
+        "type": "object",
+        "required": [
+          "location",
+          "fraction"
+        ],
+        "properties": {
+          "age_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long ago the person was at this place. Reports kept while offline set this, so\nthat they cannot replace anything newer.",
+            "minimum": 0
+          },
+          "finished": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Leave out to let the server decide: reaching the end finishes the book."
+          },
+          "fraction": {
+            "type": "number",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "required": [
+          "codes"
+        ],
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each works once. They can't be shown again."
           }
         }
       },
@@ -4690,6 +5726,92 @@
           "body"
         ]
       },
+      "TwoFactorConfirmRequest": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TwoFactorProof": {
+        "type": "object",
+        "description": "The password, and an authenticator or recovery code.",
+        "required": [
+          "password",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TwoFactorSetup": {
+        "type": "object",
+        "required": [
+          "secret",
+          "uri",
+          "qr_size",
+          "qr_path"
+        ],
+        "properties": {
+          "qr_path": {
+            "type": "string",
+            "description": "SVG path data for the dark modules, one unit to a module."
+          },
+          "qr_size": {
+            "type": "integer",
+            "description": "Modules along one side of the QR code.",
+            "minimum": 0
+          },
+          "secret": {
+            "type": "string",
+            "description": "To type into an authenticator app that can't scan."
+          },
+          "uri": {
+            "type": "string",
+            "description": "The `otpauth://` address the QR code holds."
+          }
+        }
+      },
+      "TwoFactorSetupRequest": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TwoFactorStatus": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "recovery_codes_left"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unused recovery codes."
+          }
+        }
+      },
       "User": {
         "allOf": [
           {
@@ -4754,7 +5876,7 @@
               "string",
               "null"
             ],
-            "description": "Signs the account out everywhere."
+            "description": "Signs the account out everywhere and revokes its app passwords."
           },
           "role": {
             "oneOf": [
@@ -4940,6 +6062,14 @@
               },
               "edition_id": {
                 "type": "string"
+              },
+              "fraction": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "For an ebook or comic, how much is read, from 0 to 1. Its `position_ms` is 0."
               }
             }
           }
@@ -4998,7 +6128,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/WorkProgress",
-                "description": "Your place in the edition you listened to last."
+                "description": "Your place in the edition you listened to or read last."
               },
               {
                 "type": "null"

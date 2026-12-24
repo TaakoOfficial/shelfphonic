@@ -35,7 +35,7 @@ enum FileKind {
 fn classify(key: &ObjectKey) -> Option<FileKind> {
     Some(match key.extension()?.as_str() {
         "m4b" | "m4a" | "mp3" | "flac" | "aac" | "ogg" | "opus" | "wav" => FileKind::Audio,
-        "epub" | "kepub" | "pdf" | "mobi" | "azw3" | "fb2" => FileKind::Ebook,
+        "epub" | "kepub" | "pdf" | "mobi" | "azw3" | "fb2" | "cbz" => FileKind::Ebook,
         "jpg" | "jpeg" | "png" | "webp" => FileKind::Image,
         _ => return None,
     })

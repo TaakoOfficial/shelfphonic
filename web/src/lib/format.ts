@@ -23,8 +23,11 @@ export function fraction(progress: {
 	position_ms: number;
 	finished: boolean;
 	duration_ms?: number | null;
+	/** Set for a book that is read. */
+	fraction?: number | null;
 }): number {
 	if (progress.finished) return 1;
+	if (progress.fraction != null) return Math.min(Math.max(progress.fraction, 0.02), 1);
 	if (!progress.duration_ms) return 0.02;
 	return Math.min(Math.max(progress.position_ms / progress.duration_ms, 0.02), 1);
 }

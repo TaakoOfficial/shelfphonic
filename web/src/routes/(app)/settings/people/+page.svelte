@@ -38,7 +38,7 @@
 							? ''
 							: ', turned off'}{user.last_seen_at
 							? `, last seen ${when(user.last_seen_at)}`
-							: ', never signed in'}
+							: ', never signed in'}{user.two_factor ? ', two-step sign-in' : ''}
 					</p>
 				</div>
 				{#if open !== user.id}

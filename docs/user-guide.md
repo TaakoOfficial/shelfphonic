@@ -80,6 +80,26 @@ offers the file. Apps and downloads always get the original.
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,
 but it can't stop a determined listener from saving what their browser plays.
 
+## Reading
+
+Choose **Read** on a book to open an EPUB, PDF or CBZ comic. Turn pages with the arrows at the
+bottom, the arrow keys, Page Up and Page Down or the space bar, or by tapping the sides of the page
+or swiping. The slider goes anywhere in the book, and books with a table of contents have it at the
+top.
+
+The settings button chooses a light, sepia or dark page. EPUBs also have a text size. PDFs and
+comics can fill the width of the screen, and comics can show two pages side by side or read right
+to left. These choices stay on the device.
+
+Your place is saved as you read and shared between your devices, with the same rule as listening:
+the latest thing you did counts. Books you have started are under **Continue reading** on the home
+page. Reaching the end marks a book finished, and you can also mark it read or unread on its page.
+
+Books are shown in Shelfphonic's own typography: publishers' fonts, colours and most of their
+layout are left out, and books can't run code or fetch anything from the internet. Books protected
+by their seller can't be opened. CBR comics aren't supported. Reading needs a connection, and like
+listening it doesn't need the *Download files* permission.
+
 ## Without a connection
 
 Once you have opened it, the web app still opens when the server can't be reached, says so, and
@@ -127,6 +147,27 @@ or title and author together with their length.
 
 Backups from Audiobookshelf 2.3.0 up to 3.0.1 have been tried.
 
+## Reading apps
+
+E-reader apps that support OPDS catalogues can browse your libraries, search them and download
+ebooks. No app has been tested yet, so one may not work as expected.
+
+1. Open **Settings, Reading apps**, give the app or device a name, enter your account password and
+   choose **Create**. The new password is shown once.
+2. In the app, add an OPDS catalogue with the address on that page. It ends in `/opds`.
+3. Sign in with your username and the app password. Capitals and dashes don't matter.
+
+The catalogue has recently added books, all books, authors, series, search, and each library on its
+own. It lists ebooks only, with one download for every format you have of a book. It needs the
+*Download files* permission, and shows only the libraries your account can see.
+
+Make one password for each app, so that losing a device means revoking only its own. **Revoke**
+stops it at once; books already downloaded stay on the device. Changing your account password
+revokes all of them.
+
+The app sends the password with every request, so use HTTPS for anything beyond a network you
+trust. After ten wrong passwords from one place, the catalogue refuses it for ten minutes.
+
 ## Phone apps
 
 Support for Audiobookshelf apps is experimental, and none has been tested on a phone yet. To try
@@ -172,3 +213,34 @@ set a new one. If that is you, run `shelfphonic reset-password USERNAME`, or wit
 ```sh
 docker compose exec -it shelfphonic shelfphonic reset-password USERNAME
 ```
+
+## Two-step sign-in
+
+Under **Settings, Your account**, **Set up** asks for your password and shows a QR code to scan
+with an authenticator app, and a key to type if you can't scan it. Enter the six digits the app
+shows to turn it on. Your other devices are signed out, and app passwords for reading apps are
+removed, so make new ones afterwards.
+
+You then get ten **recovery codes**. They are shown only once. Copy or download them and keep
+them apart from your phone. Each signs you in once, typed where the authenticator code goes.
+**New recovery codes** replaces them.
+
+From then on, signing in asks for a code after your password. A code works once, so after signing
+out and straight back in, wait for the next one. Five wrong codes lock authenticator codes for a
+while, longer each time; recovery codes still work.
+
+**Phone apps** have no box for a code. Type your password and, directly after it with nothing
+between, the six digits, all in the password box. An app that stays signed in won't ask again. If
+an app saves your password and tries it later by itself, it will be refused until you type a new
+code.
+
+**Turn off** takes your password and a code. Lost both your authenticator and your recovery
+codes? An administrator opens your account under **People** and chooses **Reset two-step
+sign-in**. If you are the only administrator, run this where the server runs, then sign in with
+your password:
+
+```sh
+docker compose exec shelfphonic shelfphonic reset-two-factor USERNAME
+```
+
+Changing or resetting a password leaves two-step sign-in on.

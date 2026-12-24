@@ -1,10 +1,25 @@
-import { api, ApiError, ok, type ListeningReport, type Progress } from '#lib/api/client.ts';
+import {
+	api,
+	ApiError,
+	ok,
+	type ListeningReport,
+	type Progress,
+	type ReadingProgress
+} from '#lib/api/client.ts';
 import { session } from '#lib/session.svelte.ts';
 
 interface Entry {
 	position_ms: number;
 	finished?: boolean;
 	/** When it was true, by this device's clock. Only ever compared with that same clock. */
+	at: number;
+}
+
+/** A place reached in an ebook or comic. */
+interface Read {
+	location: string;
+	fraction: number;
+	finished?: boolean;
 	at: number;
 }
 
@@ -23,6 +38,9 @@ class Outbox {
 	#sending: Promise<void> | undefined;
 	/** Called with what the server holds after each report of a position. */
 	onSaved: (editionId: string, progress: Progress) => void = () => {};
+
+	/** The same for reading. */
+	onRead: (editionId: string, progress: ReadingProgress) => void = () => {};
 
 	#read<T>(kind: string): Record<string, T> {
 		const key = `${kind}:${session.user?.id}`;
@@ -53,6 +71,17 @@ class Outbox {
 		return this.flush();
 	}
 
+	/** A place in a book that the server has not confirmed yet. */
+	unsentPlace(editionId: string): Read | undefined {
+		return this.#read<Read>('reading')[editionId];
+	}
+
+	reached(editionId: string, place: Omit<Read, 'at'>): Promise<void> {
+		const entry: Read = { ...place, at: Date.now() };
+		this.#write('reading', { ...this.#read('reading'), [editionId]: entry });
+		return this.flush();
+	}
+
 	/** Replaces what was last said about this stretch. */
 	heard(id: string, stretch: Stretch): Promise<void> {
 		this.#write('listening', { ...this.#read('listening'), [id]: stretch });
@@ -78,6 +107,16 @@ class Outbox {
 						})
 					);
 					this.onSaved(id, saved);
+				})) ??
+				(await this.#sendNext<Read>('reading', async (id, { at, ...place }) => {
+					const saved = await ok(
+						api.PUT('/api/v1/editions/{id}/reading', {
+							params: { path: { id } },
+							body: { ...place, age_ms: Math.max(0, Date.now() - at) },
+							keepalive: true
+						})
+					);
+					this.onRead(id, saved);
 				})) ??
 				(await this.#sendNext<Stretch>('listening', async (id, { began_at, at, ...stretch }) => {
 					const age = (then: number) => Math.max(0, Date.now() - then);

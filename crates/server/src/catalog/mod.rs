@@ -2,6 +2,7 @@
 //! what that viewer may see.
 
 pub mod edit;
+pub mod feed;
 pub mod items;
 pub mod write;
 
@@ -14,6 +15,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::auth::Viewer;
 use crate::error::{AppError, Result};
 use crate::progress::Progress;
+use crate::reading::ReadingProgress;
 
 type Builder = QueryBuilder<Sqlite>;
 
@@ -69,7 +71,7 @@ pub struct WorkSummary {
     pub kinds: Vec<EditionKind>,
     /// False when none of its editions can be found in storage.
     pub available: bool,
-    /// Your place in the edition you listened to last.
+    /// Your place in the edition you listened to or read last.
     pub progress: Option<WorkProgress>,
 }
 
@@ -79,6 +81,8 @@ pub struct WorkProgress {
     pub duration_ms: Option<i64>,
     #[serde(flatten)]
     pub progress: Progress,
+    /// For an ebook or comic, how much is read, from 0 to 1. Its `position_ms` is 0.
+    pub fraction: Option<f64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -111,8 +115,12 @@ pub struct Edition {
     pub isbn: Option<String>,
     pub asin: Option<String>,
     pub duration_ms: Option<i64>,
-    /// Your place in it, if you have started.
+    /// Your place in it, if you have started listening.
     pub progress: Option<Progress>,
+    /// Your place in it, if you have started reading.
+    pub reading: Option<ReadingProgress>,
+    /// Pages of a comic.
+    pub page_count: Option<i64>,
     pub size: i64,
     pub narrators: Vec<NamedRef>,
     pub files: Vec<MediaFile>,
@@ -156,7 +164,7 @@ pub enum WorkSort {
     Sequence,
     /// Best match first. Needs `q`.
     Relevance,
-    /// When you last listened.
+    /// When you last listened or read.
     Listened,
 }
 
@@ -205,6 +213,9 @@ pub struct WorkQuery {
     pub page: Option<i64>,
     /// 1 to 200. Defaults to 48.
     pub page_size: Option<i64>,
+    /// Only books with an ebook in storage. Set by the OPDS catalogue, not by requests.
+    #[serde(skip)]
+    pub readable: bool,
 }
 
 #[derive(Debug, Serialize, FromRow, ToSchema)]
@@ -305,13 +316,17 @@ fn push_work_filters(query: &mut Builder, viewer: &Viewer, filter: &WorkQuery, f
     }
     if let Some(progress) = filter.progress {
         query
-            .push(" AND w.id IN (SELECT e.work_id FROM progress p JOIN editions e ON e.id = p.edition_id")
+            .push(" AND w.id IN (SELECT e.work_id FROM activity p JOIN editions e ON e.id = p.edition_id")
             .push(" WHERE p.user_id = ")
             .push_bind(viewer.user_id.clone())
             .push(match progress {
-                ProgressFilter::Started => " AND p.finished = 0 AND p.position_ms > 0)",
+                ProgressFilter::Started => " AND p.finished = 0)",
                 ProgressFilter::Finished => " AND p.finished = 1)",
             });
+    }
+    if filter.readable {
+        query.push(" AND EXISTS (SELECT 1 FROM editions e WHERE e.work_id = w.id AND ");
+        query.push(feed::READABLE).push(")");
     }
     if let Some(available) = filter.available {
         query.push(if available { " AND EXISTS" } else { " AND NOT EXISTS" });
@@ -382,7 +397,7 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
         }
         WorkSort::Listened => {
             query
-                .push("(SELECT MAX(p.updated_at) FROM progress p JOIN editions e ON e.id = p.edition_id")
+                .push("(SELECT MAX(p.updated_at) FROM activity p JOIN editions e ON e.id = p.edition_id")
                 .push(" WHERE e.work_id = w.id AND p.user_id = ")
                 .push_bind(viewer.user_id.clone())
                 .push(")")
@@ -401,6 +416,9 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
     let rows: Vec<WorkRow> = query.build_query_as().fetch_all(pool).await?;
     Ok(WorkPage { items: summarize(pool, viewer, rows).await?, total, page, page_size })
 }
+
+/// Work, edition, length, position, finished, when, and how much is read.
+type Place = (String, String, Option<i64>, i64, bool, i64, Option<f64>);
 
 /// Loads the related rows for a page of works in four queries, not four per work.
 async fn summarize(pool: &SqlitePool, viewer: &Viewer, rows: Vec<WorkRow>) -> Result<Vec<WorkSummary>> {
@@ -429,11 +447,15 @@ async fn summarize(pool: &SqlitePool, viewer: &Viewer, rows: Vec<WorkRow>) -> Re
     .await?;
 
     // Newest first, so the first match for a work is the one to show.
-    let progress: Vec<(String, String, Option<i64>, i64, bool, i64)> = sqlx::query_as(
-        "SELECT e.work_id, e.id, e.duration_ms, p.position_ms, p.finished, p.updated_at
+    let progress: Vec<Place> = sqlx::query_as(
+        "SELECT e.work_id, e.id, e.duration_ms, p.position_ms, p.finished, p.updated_at, NULL
          FROM editions e JOIN progress p ON p.edition_id = e.id AND p.user_id = ?2
          WHERE e.work_id IN (SELECT value FROM json_each(?1)) AND (p.position_ms > 0 OR p.finished)
-         ORDER BY p.updated_at DESC",
+         UNION ALL
+         SELECT e.work_id, e.id, NULL, 0, r.finished, r.updated_at, r.fraction
+         FROM editions e JOIN reading r ON r.edition_id = e.id AND r.user_id = ?2
+         WHERE e.work_id IN (SELECT value FROM json_each(?1)) AND (r.fraction > 0 OR r.finished)
+         ORDER BY 6 DESC",
     )
     .bind(&ids)
     .bind(&viewer.user_id)
@@ -447,6 +469,7 @@ async fn summarize(pool: &SqlitePool, viewer: &Viewer, rows: Vec<WorkRow>) -> Re
                 edition_id: p.1.clone(),
                 duration_ms: p.2,
                 progress: Progress { position_ms: p.3, finished: p.4, updated_at: p.5 },
+                fraction: p.6,
             }),
             authors: authors
                 .iter()
@@ -550,12 +573,13 @@ async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Res
         isbn: Option<String>,
         asin: Option<String>,
         duration_ms: Option<i64>,
+        page_count: Option<i64>,
         size: i64,
         locked_fields: String,
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, kind, status, publisher, published_year, language, isbn, asin, duration_ms,
-                size, locked_fields
+                size, locked_fields, page_count
          FROM editions WHERE work_id = ? ORDER BY kind, root_path",
     )
     .bind(work_id)
@@ -603,6 +627,16 @@ async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Res
     .fetch_all(pool)
     .await?;
 
+    let reading: Vec<(String, String, f64, bool, i64)> = sqlx::query_as(
+        "SELECT r.edition_id, r.location, r.fraction, r.finished, r.updated_at
+         FROM reading r JOIN editions e ON e.id = r.edition_id
+         WHERE e.work_id = ? AND r.user_id = ? AND (r.fraction > 0 OR r.finished)",
+    )
+    .bind(work_id)
+    .bind(&viewer.user_id)
+    .fetch_all(pool)
+    .await?;
+
     Ok(rows
         .into_iter()
         .map(|row| Edition {
@@ -611,6 +645,13 @@ async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Res
                 finished: p.2,
                 updated_at: p.3,
             }),
+            reading: reading.iter().find(|r| r.0 == row.id).map(|r| ReadingProgress {
+                location: r.1.clone(),
+                fraction: r.2,
+                finished: r.3,
+                updated_at: r.4,
+            }),
+            page_count: row.page_count,
             narrators: narrators
                 .iter()
                 .filter(|n| n.0 == row.id)
@@ -672,6 +713,25 @@ pub async fn file_location(pool: &SqlitePool, viewer: &Viewer, file_id: &str) ->
         .fetch_optional(pool)
         .await?
         .ok_or_else(|| AppError::not_found("file_not_found", "That file does not exist."))
+}
+
+/// An edition's kind and its first file, if the viewer may see it. For books that are read.
+pub async fn book_file(
+    pool: &SqlitePool,
+    viewer: &Viewer,
+    edition_id: &str,
+) -> Result<(EditionKind, FileLocation)> {
+    let (kind, _) = edition_length(pool, viewer, edition_id).await?;
+    let file = sqlx::query_as(
+        "SELECT l.id AS location_id, l.provider, l.path AS root, f.path, f.format
+         FROM media_files f JOIN storage_locations l ON l.id = f.location_id
+         WHERE f.edition_id = ? ORDER BY f.position LIMIT 1",
+    )
+    .bind(edition_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("file_not_found", "That file does not exist."))?;
+    Ok((kind, file))
 }
 
 /// What an edition is and how long it lasts, if the viewer may see it.

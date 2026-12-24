@@ -6,7 +6,7 @@ use futures::StreamExt;
 use shelfphonic_media::audio::{AudioInfo, AudioTools, Chapter, Input};
 use shelfphonic_media::cover::{self, StoredCover};
 use shelfphonic_media::text::natural_cmp;
-use shelfphonic_media::{BookTags, MediaError, epub, fingerprint, naming};
+use shelfphonic_media::{BookTags, MediaError, comic, epub, fingerprint, naming};
 use shelfphonic_storage::{ByteRange, ObjectMeta, StorageError, StorageProvider};
 
 use super::Task;
@@ -31,6 +31,8 @@ pub struct ReadEdition {
     pub fingerprint: String,
     pub tags: BookTags,
     pub chapters: Vec<(i64, i64, String)>,
+    /// Pages of a comic.
+    pub page_count: Option<i64>,
 }
 
 pub struct ReadBook {
@@ -62,6 +64,7 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
         let found = &task.book.editions[index];
         let mut files = Vec::new();
         let mut tags = BookTags::default();
+        let mut page_count = None;
         for meta in &found.files {
             let mut file = ReadFile {
                 meta: meta.clone(),
@@ -72,9 +75,10 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
             };
             let epub = found.kind == EditionKind::Ebook
                 && matches!(meta.key.extension().as_deref(), Some("epub" | "kepub"));
-            // Only the parts needed are read of a file that is elsewhere. An EPUB is small,
-            // and is read all over.
-            let path = if copies && !epub {
+            let cbz = found.kind == EditionKind::Ebook && meta.key.extension().as_deref() == Some("cbz");
+            // Only the parts needed are read of a file that is elsewhere. EPUB and CBZ files
+            // are read all over.
+            let path = if copies && !epub && !cbz {
                 None
             } else {
                 match local_path(storage, meta).await? {
@@ -134,6 +138,13 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                         }
                         Err(error) => record(&mut file, &error),
                     },
+                    (EditionKind::Ebook, Some(path)) if cbz => match read_comic(path.clone()).await {
+                        Ok(info) => {
+                            page_count = i64::try_from(info.pages).ok();
+                            artwork = artwork.or(info.cover);
+                        }
+                        Err(error) => record(&mut file, &error),
+                    },
                     (EditionKind::Ebook, _) => {}
                 }
             }
@@ -155,6 +166,7 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
             tags: tags.or(guessed.clone()),
             files,
             chapters,
+            page_count,
         });
     }
     let cover = find_cover(task, artwork, covers).await?;
@@ -224,6 +236,12 @@ async fn read_epub(path: PathBuf) -> Result<epub::EpubInfo, MediaError> {
     tokio::task::spawn_blocking(move || epub::read(&path))
         .await
         .map_err(|_| MediaError::Corrupt("the EPUB could not be parsed".into()))?
+}
+
+async fn read_comic(path: PathBuf) -> Result<comic::ComicInfo, MediaError> {
+    tokio::task::spawn_blocking(move || comic::read(&path))
+        .await
+        .map_err(|_| MediaError::Corrupt("the comic could not be read".into()))?
 }
 
 async fn find_cover(

@@ -13,6 +13,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 #[allow_missing = true]
 struct Client;
 
+const WORKER: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
+
 pub fn with_client(api: Router) -> Router {
     let set = |name, value| SetResponseHeaderLayer::if_not_present(name, HeaderValue::from_static(value));
     // Media is already compressed, and compressing it would break byte ranges.
@@ -22,6 +24,9 @@ pub fn with_client(api: Router) -> Router {
         .and(NotForContentType::const_new("video/"))
         .and(NotForContentType::const_new("application/epub+zip"))
         .and(NotForContentType::const_new("application/pdf"))
+        .and(NotForContentType::const_new("application/x-mobipocket-ebook"))
+        .and(NotForContentType::const_new("application/vnd.amazon"))
+        .and(NotForContentType::const_new("application/vnd.comicbook+zip"))
         .and(NotForContentType::const_new("application/octet-stream"));
     api.fallback(client)
         .layer(CompressionLayer::new().compress_when(compressible))
@@ -44,8 +49,15 @@ pub async fn client(uri: Uri) -> Response {
             "no-cache"
         };
         let kind = mime_guess::from_path(path).first_or_octet_stream();
-        return ([(header::CONTENT_TYPE, kind.as_ref()), (header::CACHE_CONTROL, cache)], file.data)
-            .into_response();
+        let mut response =
+            ([(header::CONTENT_TYPE, kind.as_ref()), (header::CACHE_CONTROL, cache)], file.data)
+                .into_response();
+        // A worker takes its policy from its own script, not from the page. This one parses
+        // files nobody vouches for.
+        if path.rsplit('/').next().is_some_and(|name| name.starts_with("pdf.worker")) {
+            response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(WORKER));
+        }
+        return response;
     }
     // Anything that isn't a file is a page for the client's own router.
     match Client::get("index.html") {

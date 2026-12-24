@@ -28,6 +28,8 @@ struct Account {
     can_download: bool,
     can_edit: bool,
     all_libraries: bool,
+    /// Whether signing in also asks for a code.
+    two_factor: bool,
     created_at: i64,
     last_seen_at: Option<i64>,
 }
@@ -51,7 +53,7 @@ pub struct NewUser {
 #[serde(deny_unknown_fields)]
 pub struct UserPatch {
     username: Option<String>,
-    /// Signs the account out everywhere.
+    /// Signs the account out everywhere and revokes its app passwords.
     password: Option<String>,
     role: Option<Role>,
     is_active: Option<bool>,
@@ -77,6 +79,7 @@ fn name_taken(error: sqlx::Error) -> AppError {
 async fn load(app: &Shared, id: Option<&str>) -> Result<Vec<User>> {
     let accounts: Vec<Account> = sqlx::query_as(
         "SELECT u.id, u.username, u.role, u.is_active, u.can_download, u.can_edit, u.all_libraries,
+                EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL) AS two_factor,
                 u.created_at, (SELECT MAX(last_used_at) FROM sessions WHERE user_id = u.id) AS last_seen_at
          FROM users u WHERE ?1 IS NULL OR u.id = ?1 ORDER BY u.username",
     )
@@ -209,6 +212,9 @@ pub async fn update(
     require_an_admin(&mut tx).await?;
     if let Some(ids) = &body.library_ids {
         set_libraries(&mut tx, &id, ids).await?;
+    }
+    if hash.is_some() {
+        sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(&id).execute(&mut *tx).await?;
     }
     if hash.is_some() || body.is_active == Some(false) {
         sqlx::query(

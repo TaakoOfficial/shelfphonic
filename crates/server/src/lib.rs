@@ -14,7 +14,10 @@ mod import;
 pub mod jobs;
 mod listening;
 mod lists;
+mod metrics;
+mod opds;
 mod progress;
+mod reading;
 mod relay;
 mod remote;
 pub mod scanner;
@@ -44,9 +47,12 @@ pub struct App {
     /// Held while an import runs, so that there is only one.
     importing: tokio::sync::Mutex<()>,
     started_at: i64,
+    metrics: metrics::Metrics,
     changes: broadcast::Sender<Change>,
     /// One place for each conversion that may run.
     transcodes: Arc<tokio::sync::Semaphore>,
+    /// Held while part of a book is unpacked and sent, which takes memory.
+    reading: Arc<tokio::sync::Semaphore>,
 }
 
 /// Something that open apps want to hear about.
@@ -76,13 +82,15 @@ impl App {
         import::clear(&config.imports_dir()).context("cannot remove old uploads")?;
         let db = Db::open(&config.database_path()).await?;
         let app = Arc::new(Self {
-            auth: Auth::new(db.clone(), &config.key_path())?,
+            auth: Auth::new(db.clone(), &config.key_path(), &config.secrets_key_path())?,
             jobs: Jobs::new(db.clone()),
             storage: remote::Remotes::new(&config)?,
             importing: tokio::sync::Mutex::default(),
             started_at: db::now_ms(),
+            metrics: metrics::Metrics::default(),
             changes: broadcast::channel(256).0,
             transcodes: Arc::new(tokio::sync::Semaphore::new(config.max_transcodes)),
+            reading: Arc::new(tokio::sync::Semaphore::new(8)),
             config,
             db,
         });
@@ -127,7 +135,7 @@ impl App {
     }
 
     pub fn router(self: &Arc<Self>) -> Router {
-        web::with_client(api::router(self.clone()))
+        metrics::counted(self.clone(), web::with_client(api::router(self.clone())))
     }
 }
 

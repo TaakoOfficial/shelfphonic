@@ -1,19 +1,16 @@
 //! Reads EPUB package metadata. Nothing is unpacked to disk, and every entry read is
 //! capped no matter what size the archive claims.
 
-use std::fs::File;
-use std::io::{BufReader, Read};
 use std::path::Path;
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
-use zip::ZipArchive;
 
+use crate::archive::{self, entry};
 use crate::text::{self, clean};
 use crate::{BookTags, MediaError, SeriesTag, cover};
 
-const MAX_XML: u64 = 8 * 1024 * 1024;
-const MAX_ENTRIES: usize = 50_000;
+pub(crate) const MAX_XML: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Default)]
 pub struct EpubInfo {
@@ -21,15 +18,9 @@ pub struct EpubInfo {
     pub cover: Option<Vec<u8>>,
 }
 
-type Archive = ZipArchive<BufReader<File>>;
-
 /// Blocking: call from the blocking pool.
 pub fn read(path: &Path) -> Result<EpubInfo, MediaError> {
-    let mut archive =
-        ZipArchive::new(BufReader::new(File::open(path)?)).map_err(|e| MediaError::Corrupt(e.to_string()))?;
-    if archive.len() > MAX_ENTRIES {
-        return Err(MediaError::Corrupt("the archive has too many entries".into()));
-    }
+    let mut archive = archive::open(path)?;
     let container = entry(&mut archive, "META-INF/container.xml", MAX_XML)?;
     let opf_path = find_opf(&container)?;
     let package = Package::parse(&entry(&mut archive, &opf_path, MAX_XML)?)?;
@@ -41,18 +32,8 @@ pub fn read(path: &Path) -> Result<EpubInfo, MediaError> {
     Ok(EpubInfo { tags: package.into_tags(), cover })
 }
 
-fn entry(archive: &mut Archive, name: &str, limit: u64) -> Result<Vec<u8>, MediaError> {
-    let file = archive.by_name(name).map_err(|e| MediaError::Corrupt(format!("{name}: {e}")))?;
-    let mut out = Vec::new();
-    file.take(limit + 1).read_to_end(&mut out)?;
-    if out.len() as u64 > limit {
-        return Err(MediaError::Corrupt(format!("{name} is too large")));
-    }
-    Ok(out)
-}
-
 /// Resolves a manifest link against the package file, inside the archive.
-fn resolve(opf_path: &str, href: &str) -> Option<String> {
+pub(crate) fn resolve(opf_path: &str, href: &str) -> Option<String> {
     let href = percent_decode(href.split('#').next()?);
     let mut parts: Vec<&str> = match opf_path.rsplit_once('/') {
         Some((dir, _)) if !href.starts_with('/') => dir.split('/').collect(),
@@ -98,13 +79,13 @@ fn corrupt(error: impl std::fmt::Display) -> MediaError {
     MediaError::Corrupt(error.to_string())
 }
 
-fn attribute(tag: &BytesStart, name: &str) -> Option<String> {
+pub(crate) fn attribute(tag: &BytesStart, name: &str) -> Option<String> {
     let attribute = tag.attributes().flatten().find(|a| a.key.local_name().as_ref() == name)?;
     let raw = attribute.value.into_owned();
     Some(quick_xml::escape::unescape(&raw).map(|v| v.into_owned()).unwrap_or(raw))
 }
 
-fn find_opf(container: &[u8]) -> Result<String, MediaError> {
+pub(crate) fn find_opf(container: &[u8]) -> Result<String, MediaError> {
     let mut reader = Reader::from_reader(container);
     let mut buffer = Vec::new();
     loop {
@@ -132,23 +113,26 @@ struct Element {
 }
 
 #[derive(Debug, Default)]
-struct ManifestItem {
-    id: String,
-    href: String,
-    media_type: String,
-    properties: String,
+pub(crate) struct ManifestItem {
+    pub(crate) id: String,
+    pub(crate) href: String,
+    pub(crate) media_type: String,
+    pub(crate) properties: String,
 }
 
 #[derive(Debug, Default)]
-struct Package {
+pub(crate) struct Package {
     elements: Vec<Element>,
     /// EPUB 2 `<meta name="..." content="..."/>`
     named: Vec<(String, String)>,
-    manifest: Vec<ManifestItem>,
+    pub(crate) manifest: Vec<ManifestItem>,
+    /// Manifest ids in reading order.
+    pub(crate) spine: Vec<String>,
+    pub(crate) right_to_left: bool,
 }
 
 impl Package {
-    fn parse(xml: &[u8]) -> Result<Self, MediaError> {
+    pub(crate) fn parse(xml: &[u8]) -> Result<Self, MediaError> {
         let mut reader = Reader::from_reader(xml);
         let mut buffer = Vec::new();
         let mut package = Package::default();
@@ -162,6 +146,11 @@ impl Package {
                     let name = tag.local_name().as_ref().to_owned();
                     match name.as_str() {
                         "metadata" => in_metadata = has_body,
+                        "spine" => {
+                            package.right_to_left =
+                                attribute(&tag, "page-progression-direction").is_some_and(|d| d == "rtl");
+                        }
+                        "itemref" => package.spine.extend(attribute(&tag, "idref")),
                         "item" => package.manifest.push(ManifestItem {
                             id: attribute(&tag, "id").unwrap_or_default(),
                             href: attribute(&tag, "href").unwrap_or_default(),

@@ -10,8 +10,8 @@ It is one program with one data folder. There is no separate database, cache or 
 account to run.
 
 > [!IMPORTANT]
-> This is an early version (0.1.0). It organises a library and plays audiobooks in the browser.
-> **It cannot open ebooks yet**, only download them. Support for Audiobookshelf apps is
+> This is an early version (0.1.0). It organises a library, and plays audiobooks and opens ebooks
+> in the browser. Support for Audiobookshelf apps is
 > [experimental](docs/abs-compatibility/README.md): no phone app has been tested. See [what is missing](#what-is-missing).
 
 ## What works
@@ -20,17 +20,23 @@ account to run.
   on every device, and saves what you heard without a connection once you are back online
 - Audiobooks as single files or folders of tracks, with chapters, covers, series and
   narrators taken from tags, EPUB details or [folder names](docs/user-guide.md#organising-your-files)
+- A reader for EPUB, PDF and CBZ books: contents, text size, light, sepia and dark pages, two-page
+  and right-to-left comics, and your place on every device. Books can't run code or call out
 - One entry per book, holding its audiobook and ebook editions together
 - Search across titles, people, series, publishers and ISBNs that ignores accents
 - Corrections that scans never undo, and that survive moving or renaming files
 - Accounts for the people you live with, each limited to the libraries you choose
 - Scans that can be paused or cancelled, carry on after a restart, and never empty your
   library because a network drive was offline
+- Two-step sign-in with an authenticator app, for those who want it
+- Metrics for Prometheus, off unless you turn them on
 - A private history of what you listened to and for how long
 - Bookmarks you can name, shared with phone apps
 - Playlists of your own and collections for everyone, played through in order
 - [Moving from Audiobookshelf](docs/user-guide.md#moving-from-audiobookshelf): people, their place in
   each audiobook, bookmarks, history, collections and playlists, with a trial run first
+- An [OPDS catalogue](docs/user-guide.md#reading-apps) so e-reader apps can browse, search and
+  download ebooks, each with its own password. No reading app has been tested yet.
 - A documented [HTTP API](docs/api/README.md)
 - Dark and light themes, phone to desktop, keyboard and screen reader support
 
@@ -53,16 +59,19 @@ Before letting other computers reach it, read
 | M4B, M4A, MP3, FLAC, AAC, OGG, Opus, WAV | Yes | Tags, chapters, length, cover |
 | EPUB, KEPUB | Yes | Title, people, series, cover and more |
 | PDF, MOBI, AZW3, FB2 | Yes | Folder and file name only |
-| CBZ, CBR, TXT, HTML and others | No | |
+| CBZ | Yes | Folder and file name, first page as cover, page count |
+| CBR, TXT, HTML and others | No | |
 
 ## What is missing
 
-- Reading ebooks in the browser
 - Converting audio for phone apps. Only the web player gets a converted stream, when the browser
   can't play a file. Converting has only been tried in Chromium; Safari may refuse the stream.
 - Tested support for Audiobookshelf apps
-- Podcasts and comics
+- Tested support for OPDS reading apps, and OPDS 2.0
+- Podcasts, and CBR comics
+- MOBI, AZW3 and FB2 can't be read in the browser, only downloaded
 - WebDAV and other remote storage besides S3. Folders your system has mounted do work.
+- Passkeys and security keys, and requiring two-step sign-in of administrators
 - Looking up details online
 - PostgreSQL. SQLite is the only database.
 - Downloading books into the browser to read or play without a connection

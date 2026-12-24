@@ -156,13 +156,13 @@ async fn store_edition(
     let id = existing.map_or_else(new_id, |k| k.id.clone());
     let locks: String = sqlx::query_scalar(
         "INSERT INTO editions (id, work_id, location_id, root_path, kind, duration_ms, size,
-                               fingerprint, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+                               fingerprint, created_at, updated_at, page_count)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)
          ON CONFLICT (id) DO UPDATE SET
            location_id = excluded.location_id, root_path = excluded.root_path,
            duration_ms = excluded.duration_ms, size = excluded.size,
            fingerprint = excluded.fingerprint, status = 'present', missing_since = NULL,
-           updated_at = excluded.updated_at
+           updated_at = excluded.updated_at, page_count = excluded.page_count
          RETURNING locked_fields",
     )
     .bind(&id)
@@ -174,6 +174,7 @@ async fn store_edition(
     .bind(size)
     .bind(&read.fingerprint)
     .bind(now)
+    .bind(read.page_count)
     .fetch_one(&mut *conn)
     .await?;
     let locks = parse_locks(&locks);

@@ -11,6 +11,12 @@ To connect an app, enter Shelfphonic's address where it asks for the Audiobooksh
 sign in with your Shelfphonic account. Outside your own network this needs HTTPS. Please report
 what works and what doesn't, with the app's name and version.
 
+**Accounts with two-step sign-in.** These apps ask only for a username and a password. Type the
+password and, directly after it, the six digits from your authenticator. A password alone is
+refused with a message saying so, and recovery codes are not accepted here
+([ADR 0012](../decisions/0012-two-factor.md)). Whether each app shows that message has not been
+tried.
+
 `SHELFPHONIC_APP_API=false` switches the whole layer off.
 
 ## Sources

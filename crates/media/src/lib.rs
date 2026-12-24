@@ -1,10 +1,13 @@
 //! Reads metadata out of untrusted media files.
 
+mod archive;
 pub mod audio;
+pub mod comic;
 pub mod cover;
 pub mod epub;
 pub mod fingerprint;
 pub mod naming;
+pub mod reading;
 pub mod text;
 
 #[derive(Debug, thiserror::Error)]
@@ -13,6 +16,8 @@ pub enum MediaError {
     ToolUnavailable(&'static str),
     #[error("timed out while reading the file")]
     Timeout,
+    #[error("this book is protected by its seller and can't be opened")]
+    Protected,
     #[error("unreadable or corrupt file: {0}")]
     Corrupt(String),
     #[error("i/o error: {0}")]

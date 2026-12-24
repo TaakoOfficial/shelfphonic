@@ -28,6 +28,10 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_SETUP_TOKEN", hide_env_values = true, global = true)]
     pub setup_token: Option<String>,
 
+    /// When set, `/metrics` answers Prometheus requests that carry this value.
+    #[arg(long, env = "SHELFPHONIC_METRICS_TOKEN", hide_env_values = true, global = true)]
+    pub metrics_token: Option<String>,
+
     /// Lets Audiobookshelf apps connect.
     #[arg(
         long, env = "SHELFPHONIC_APP_API", default_value_t = true, action = clap::ArgAction::Set, global = true
@@ -83,6 +87,11 @@ impl Config {
         ensure!(self.watch_delay <= 3600, "SHELFPHONIC_WATCH_DELAY must be 3600 or less");
         self.outbound_networks()?;
         self.setup_token = self.setup_token.take().filter(|t| !t.is_empty());
+        self.metrics_token = self.metrics_token.take().filter(|t| !t.is_empty());
+        ensure!(
+            self.metrics_token.as_ref().is_none_or(|t| t.len() >= 16),
+            "SHELFPHONIC_METRICS_TOKEN must be at least 16 characters"
+        );
         self.media_roots.retain(|r| !r.as_os_str().is_empty());
         for root in &mut self.media_roots {
             *root = dunce::canonicalize(&root)

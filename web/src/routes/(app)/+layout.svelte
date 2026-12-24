@@ -36,6 +36,8 @@
 		{ kind: 'audiobook', label: 'Audiobooks', icon: Headphones },
 		{ kind: 'ebook', label: 'Ebooks', icon: BookOpen }
 	];
+	/** A book being read has the screen to itself. */
+	const reading = $derived(page.route.id?.includes('/read/') ?? false);
 	const filteredBy = (key: string, value: string) =>
 		page.url.pathname === '/library' && page.url.searchParams.get(key) === value;
 
@@ -77,125 +79,131 @@
 
 <svelte:window onkeydown={shortcut} />
 
-<a
-	href="#content"
-	class="button button-main fixed top-2 left-2 z-20 -translate-y-20 focus:translate-y-0"
->
-	Skip to content
-</a>
+{#if reading}
+	{@render children()}
+{:else}
+	<a
+		href="#content"
+		class="button button-main fixed top-2 left-2 z-20 -translate-y-20 focus:translate-y-0"
+	>
+		Skip to content
+	</a>
 
-<div class={['frame', { folded, listening: player.work }]}>
-	<aside class="sidebar">
-		<a
-			href="/"
-			class="flex items-center gap-2.5 px-3 pt-1 pb-4 font-serif text-lg font-semibold"
-			aria-label="Shelfphonic home"
-		>
-			<img src="/icon.svg" alt="" width="30" height="30" />
-			Shelfphonic
-		</a>
-		<nav aria-label="Main">
-			{#each links as { href, label, icon: Icon } (href)}
-				<a
-					{href}
-					class="item"
-					aria-current={isCurrent(href) && !(href === '/library' && page.url.search)
-						? 'page'
-						: undefined}
-				>
-					<Icon size={18} aria-hidden="true" />
-					{label}
-				</a>
-			{/each}
-			<h2 class="group">Formats</h2>
-			{#each formats as { kind, label, icon: Icon } (kind)}
-				<a
-					href="/library?kind={kind}"
-					class="item"
-					aria-current={filteredBy('kind', kind) ? 'page' : undefined}
-				>
-					<Icon size={18} aria-hidden="true" />
-					{label}
-				</a>
-			{/each}
-			{#if data.libraries.length > 0}
-				<h2 class="group">Libraries</h2>
-				{#each data.libraries as library (library.id)}
+	<div class={['frame', { folded, listening: player.work }]}>
+		<aside class="sidebar">
+			<a
+				href="/"
+				class="flex items-center gap-2.5 px-3 pt-1 pb-4 font-serif text-lg font-semibold"
+				aria-label="Shelfphonic home"
+			>
+				<img src="/icon.svg" alt="" width="30" height="30" />
+				Shelfphonic
+			</a>
+			<nav aria-label="Main">
+				{#each links as { href, label, icon: Icon } (href)}
 					<a
-						href="/library?library={library.id}"
+						{href}
 						class="item"
-						aria-current={filteredBy('library', library.id) ? 'page' : undefined}
+						aria-current={isCurrent(href) && !(href === '/library' && page.url.search)
+							? 'page'
+							: undefined}
 					>
-						<Folder size={18} class="shrink-0" aria-hidden="true" />
-						<span class="truncate">{library.name}</span>
-						<span class="count">{library.work_count.toLocaleString()}</span>
+						<Icon size={18} aria-hidden="true" />
+						{label}
 					</a>
 				{/each}
-			{/if}
-		</nav>
-	</aside>
-
-	<div class="min-w-0">
-		<header class="panel bar">
-			<button
-				class="icon fold"
-				onclick={fold}
-				aria-label="Sidebar"
-				aria-expanded={!folded}
-				title="Sidebar"
-			>
-				<PanelLeft size={19} />
-			</button>
-			<a href="/" class="shrink-0 pl-2 md:hidden" aria-label="Shelfphonic home">
-				<img src="/icon.svg" alt="" width="30" height="30" />
-			</a>
-			<form role="search" class="relative w-full max-w-sm" onsubmit={search}>
-				<Search size={17} class="absolute top-3.5 left-3 text-soft" aria-hidden="true" />
-				<input
-					type="search"
-					class="field pl-9"
-					placeholder="Title, person, series, ISBN"
-					aria-label="Search your books"
-					aria-keyshortcuts="Control+K Meta+K"
-					bind:value={query}
-					bind:this={field}
-				/>
-			</form>
-			<div class="ml-auto flex shrink-0 items-center">
-				{#if session.user?.role === 'admin'}
-					<a href="/activity" class="icon" aria-label="Activity" title="Activity">
-						<Activity size={19} />
+				<h2 class="group">Formats</h2>
+				{#each formats as { kind, label, icon: Icon } (kind)}
+					<a
+						href="/library?kind={kind}"
+						class="item"
+						aria-current={filteredBy('kind', kind) ? 'page' : undefined}
+					>
+						<Icon size={18} aria-hidden="true" />
+						{label}
 					</a>
+				{/each}
+				{#if data.libraries.length > 0}
+					<h2 class="group">Libraries</h2>
+					{#each data.libraries as library (library.id)}
+						<a
+							href="/library?library={library.id}"
+							class="item"
+							aria-current={filteredBy('library', library.id) ? 'page' : undefined}
+						>
+							<Folder size={18} class="shrink-0" aria-hidden="true" />
+							<span class="truncate">{library.name}</span>
+							<span class="count">{library.work_count.toLocaleString()}</span>
+						</a>
+					{/each}
 				{/if}
-				<a href="/settings" class="icon" aria-label="Settings" title="Settings">
-					<Settings size={19} />
-				</a>
-			</div>
-		</header>
+			</nav>
+		</aside>
 
-		<main
-			id="content"
-			tabindex="-1"
-			class={[
-				'px-1 pt-6 outline-none md:px-2',
-				player.work || player.error ? 'pb-56 md:pb-40' : 'pb-28 md:pb-12'
-			]}
-		>
-			{@render children()}
-		</main>
+		<div class="min-w-0">
+			<header class="panel bar">
+				<button
+					class="icon fold"
+					onclick={fold}
+					aria-label="Sidebar"
+					aria-expanded={!folded}
+					title="Sidebar"
+				>
+					<PanelLeft size={19} />
+				</button>
+				<a href="/" class="shrink-0 pl-2 md:hidden" aria-label="Shelfphonic home">
+					<img src="/icon.svg" alt="" width="30" height="30" />
+				</a>
+				<form role="search" class="relative w-full max-w-sm" onsubmit={search}>
+					<Search size={17} class="absolute top-3.5 left-3 text-soft" aria-hidden="true" />
+					<input
+						type="search"
+						class="field pl-9"
+						placeholder="Title, person, series, ISBN"
+						aria-label="Search your books"
+						aria-keyshortcuts="Control+K Meta+K"
+						bind:value={query}
+						bind:this={field}
+					/>
+				</form>
+				<div class="ml-auto flex shrink-0 items-center">
+					{#if session.user?.role === 'admin'}
+						<a href="/activity" class="icon" aria-label="Activity" title="Activity">
+							<Activity size={19} />
+						</a>
+					{/if}
+					<a href="/settings" class="icon" aria-label="Settings" title="Settings">
+						<Settings size={19} />
+					</a>
+				</div>
+			</header>
+
+			<main
+				id="content"
+				tabindex="-1"
+				class={[
+					'px-1 pt-6 outline-none md:px-2',
+					player.work || player.error ? 'pb-56 md:pb-40' : 'pb-28 md:pb-12'
+				]}
+			>
+				{@render children()}
+			</main>
+		</div>
 	</div>
-</div>
+{/if}
 
 <Player />
 
-<nav aria-label="Main" class="tabs">
-	{#each links as { href, label, icon: Icon } (href)}
-		<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>
-			<Icon size={20} aria-hidden="true" />
-			{label}
-		</a>
-	{/each}
-</nav>
+{#if !reading}
+	<nav aria-label="Main" class="tabs">
+		{#each links as { href, label, icon: Icon } (href)}
+			<a {href} aria-current={isCurrent(href) ? 'page' : undefined}>
+				<Icon size={20} aria-hidden="true" />
+				{label}
+			</a>
+		{/each}
+	</nav>
+{/if}
 
 <style>
 	.frame {

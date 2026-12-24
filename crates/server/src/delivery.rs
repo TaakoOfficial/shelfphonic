@@ -50,7 +50,9 @@ pub fn content_type(format: &str) -> &'static str {
         "wav" => "audio/wav",
         "epub" | "kepub" => "application/epub+zip",
         "pdf" => "application/pdf",
+        "cbz" => "application/vnd.comicbook+zip",
         "mobi" => "application/x-mobipocket-ebook",
+        "azw3" => "application/vnd.amazon.mobi8-ebook",
         "fb2" => "application/x-fictionbook+xml",
         _ => "application/octet-stream",
     }

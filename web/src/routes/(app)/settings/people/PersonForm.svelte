@@ -4,6 +4,7 @@
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 
 	interface Props {
@@ -28,6 +29,7 @@
 	);
 	const task = new Task();
 	let confirm = $state<Confirm>();
+	let confirmReset = $state<Confirm>();
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
@@ -44,6 +46,13 @@
 				: ok(api.POST('/api/v1/users', { body: { ...body, password } }))
 		);
 		if (saved) await finished();
+	}
+
+	async function resetTwoFactor() {
+		if (!user) return;
+		const path = { id: user.id };
+		const reset = () => ok(api.DELETE('/api/v1/users/{id}/two-factor', { params: { path } }));
+		if (await task.run(reset)) await finished();
 	}
 
 	async function remove() {
@@ -111,6 +120,17 @@
 			{/each}
 		</fieldset>
 	{/if}
+	{#if user?.two_factor && user.id !== session.user?.id}
+		<div>
+			<p class="mb-2 text-soft">
+				Lost their authenticator and recovery codes? Resetting lets them sign in with their password
+				alone, and signs them out.
+			</p>
+			<button type="button" class="button" onclick={() => confirmReset?.open()}>
+				Reset two-step sign-in
+			</button>
+		</div>
+	{/if}
 	{#if task.error}<Notice>{task.error}</Notice>{/if}
 	<div class="flex flex-wrap gap-3">
 		<button class="button button-main" disabled={task.busy}>
@@ -132,5 +152,12 @@
 		body="The account and its settings are removed for good. To block sign-in for now, turn off “Can sign in” instead."
 		action="Delete account"
 		onconfirm={remove}
+	/>
+	<Confirm
+		bind:this={confirmReset}
+		title="Reset two-step sign-in for {user.username}?"
+		body="Their password alone will sign them in until they set it up again. They are signed out everywhere."
+		action="Reset"
+		onconfirm={resetTwoFactor}
 	/>
 {/if}

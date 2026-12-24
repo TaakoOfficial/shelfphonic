@@ -17,6 +17,8 @@ services:
       SHELFPHONIC_SETUP_TOKEN: ${SHELFPHONIC_SETUP_TOKEN:-}
       # Addresses on your own network that an S3 server may be at, such as 192.168.1.10.
       SHELFPHONIC_OUTBOUND_ALLOW: ${SHELFPHONIC_OUTBOUND_ALLOW:-}
+      # Turns on /metrics for Prometheus.
+      SHELFPHONIC_METRICS_TOKEN: ${SHELFPHONIC_METRICS_TOKEN:-}
     read_only: true
     tmpfs:
       - /tmp

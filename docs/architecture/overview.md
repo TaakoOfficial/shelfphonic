@@ -9,7 +9,7 @@ A household install needs that process, a data directory, FFmpeg, and nothing el
 | Crate | Owns | Must not know about |
 |---|---|---|
 | `shelfphonic-storage` | `StorageProvider` trait, object keys, local filesystem provider | database, HTTP, media formats |
-| `shelfphonic-media` | FFprobe/FFmpeg calls, EPUB parsing, folder-name parsing, cover processing | database, HTTP, libraries |
+| `shelfphonic-media` | FFprobe/FFmpeg calls, EPUB and comic parsing, folder-name parsing, cover processing | database, HTTP, libraries |
 | `shelfphonic-server` | everything else, split into the modules below | - |
 
 Server modules:
@@ -18,16 +18,19 @@ Server modules:
 |---|---|
 | `config` | Environment and file configuration, validated at start |
 | `db` | Connection pools, migrations, backup, restore, integrity check |
-| `auth` | Passwords, sessions, tokens, rate limiting, request extractors |
+| `auth` | Passwords, two-step codes, sessions, tokens, rate limiting, request extractors |
 | `catalog` | Works, editions, people, series: every read and write, permission-scoped |
 | `scanner` | Listing, grouping, change and move detection, applying results |
 | `progress` | Listening positions and the rule for conflicting reports |
+| `reading` | Places in ebooks and comics |
 | `listening` | Listening history: sessions apps play, and stretches reported afterwards |
 | `bookmarks` | Places people marked in a recording |
 | `lists` | Collections and playlists, and who may change them |
 | `import` | Reads an Audiobookshelf backup and matches its people and books to those here |
 | `jobs` | Durable queue, cancel, pause, resume, crash recovery |
 | `api` | Native `/api/v1` handlers. Thin: parse, authorize, call a module |
+| `opds` | The OPDS catalogue for reading apps. Writes Atom; asks `catalog` and `auth` for everything |
+| `metrics` | Counts for Prometheus, behind a token |
 | `web` | Embedded web client and security headers |
 
 The Audiobookshelf layer, `abs`, is a sibling of `api` and calls the same modules. It may

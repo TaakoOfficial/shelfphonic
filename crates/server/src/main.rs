@@ -32,6 +32,9 @@ enum Command {
     Check { file: Option<PathBuf> },
     /// Set a new password, read from standard input.
     ResetPassword { username: String },
+    /// Turn off two-step sign-in for an account and sign it out. The last resort when the
+    /// authenticator and recovery codes are both lost.
+    ResetTwoFactor { username: String },
     /// Print the OpenAPI document.
     Openapi,
     /// Exit with an error unless the local server is ready. For container health checks.
@@ -72,6 +75,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Command::ResetPassword { username } => reset_password(config, &username).await,
+        Command::ResetTwoFactor { username } => reset_two_factor(config, &username).await,
         Command::Openapi => {
             println!("{}", shelfphonic_server::openapi_json());
             Ok(())
@@ -134,16 +138,37 @@ async fn reset_password(config: Config, username: &str) -> anyhow::Result<()> {
     std::io::stdin().read_line(&mut password)?;
     let password = password.trim_end_matches(['\r', '\n']);
 
+    let (db, auth, id) = account(&config, username).await?;
+    auth.set_password(&id, password, None).await?;
+    db.close().await;
+    println!("Password changed. {username} is signed out everywhere.");
+    Ok(())
+}
+
+async fn reset_two_factor(config: Config, username: &str) -> anyhow::Result<()> {
+    let (db, auth, id) = account(&config, username).await?;
+    let removed = auth.reset_two_factor(&id, None, None).await?;
+    db.close().await;
+    if removed {
+        println!("Two-step sign-in is off for {username}, who is signed out everywhere.");
+    } else {
+        println!("Two-step sign-in was not on for {username}. Nothing changed.");
+    }
+    Ok(())
+}
+
+/// For commands that act on one account.
+async fn account(config: &Config, username: &str) -> anyhow::Result<(db::Db, Auth, String)> {
+    let database = config.database_path();
+    anyhow::ensure!(database.exists(), "no database at {}", database.display());
     let db = db::Db::open(&database).await?;
     let id: String = sqlx::query_scalar("SELECT id FROM users WHERE username = ?")
         .bind(username)
         .fetch_optional(&db.read)
         .await?
         .with_context(|| format!("there is no account named {username}"))?;
-    Auth::new(db.clone(), &config.key_path())?.set_password(&id, password, None).await?;
-    db.close().await;
-    println!("Password changed. {username} is signed out everywhere.");
-    Ok(())
+    let auth = Auth::new(db.clone(), &config.key_path(), &config.secrets_key_path())?;
+    Ok((db, auth, id))
 }
 
 async fn healthcheck(listen: SocketAddr) -> anyhow::Result<()> {

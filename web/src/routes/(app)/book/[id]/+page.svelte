@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Download, Pause, Pencil, Play } from '@lucide/svelte';
+	import { BookOpen, Download, Pause, Pencil, Play } from '@lucide/svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok, type Edition } from '#lib/api/client.ts';
 	import AddToList from '#lib/components/AddToList.svelte';
@@ -29,6 +29,21 @@
 				}
 			: edition.progress && { ...edition.progress, duration_ms: edition.duration_ms };
 
+	const canRead = (edition: Edition) =>
+		edition.kind === 'ebook' &&
+		edition.status === 'present' &&
+		['epub', 'kepub', 'pdf', 'cbz'].includes(edition.files[0]?.format ?? '');
+	const markRead = (edition: Edition, finished: boolean) =>
+		task.run(async () => {
+			const params = { path: { id: edition.id } };
+			if (finished) {
+				const location = edition.reading?.location ?? '';
+				const body = { location, fraction: 1, finished };
+				await ok(api.PUT('/api/v1/editions/{id}/reading', { params, body }));
+			} else await ok(api.DELETE('/api/v1/editions/{id}/reading', { params }));
+			await invalidateAll();
+		});
+
 	function listen(edition: Edition) {
 		if (player.edition?.id === edition.id) player.toggle();
 		else void player.open(work.id, edition.id);
@@ -52,6 +67,7 @@
 	function heading(edition: Edition): string {
 		if (edition.kind === 'audiobook') return 'Audiobook';
 		const format = edition.files[0]?.format.toUpperCase();
+		if (format === 'CBZ' || format === 'CBR') return `${format} comic`;
 		return format ? `${format} ebook` : 'Ebook';
 	}
 
@@ -60,6 +76,7 @@
 		return (
 			[
 				['Length', edition.duration_ms && duration(edition.duration_ms)],
+				['Pages', edition.page_count?.toString()],
 				['Size', bytes(edition.size)],
 				['Publisher', edition.publisher],
 				['Published', edition.published_year?.toString()],
@@ -202,6 +219,40 @@
 						{/if}
 					</div>
 					{#if task.error}<div class="mt-3"><Notice>{task.error}</Notice></div>{/if}
+				{/if}
+				{#if canRead(edition)}
+					{const place = $derived(edition.reading)}
+					{#if place}
+						<div class="mt-4 max-w-md">
+							<div class="progress-line">
+								<span style:width="{(place.finished ? 1 : place.fraction) * 100}%"></span>
+							</div>
+							<p class="mt-1.5 text-sm text-soft">
+								{place.finished ? 'Finished' : `${Math.round(place.fraction * 100)}% read`}
+							</p>
+						</div>
+					{/if}
+					<div class="mt-4 flex flex-wrap gap-3">
+						<a class="button button-main" href="/book/{work.id}/read/{edition.id}">
+							<BookOpen size={16} aria-hidden="true" />
+							{!place ? 'Read' : place.finished ? 'Read again' : 'Continue reading'}
+						</a>
+						{#if !place?.finished}
+							<button class="button" onclick={() => markRead(edition, true)} disabled={task.busy}>
+								Mark as read
+							</button>
+						{/if}
+						{#if place}
+							<button class="button" onclick={() => markRead(edition, false)} disabled={task.busy}>
+								Mark as unread
+							</button>
+						{/if}
+					</div>
+					{#if task.error}<div class="mt-3"><Notice>{task.error}</Notice></div>{/if}
+				{:else if edition.kind === 'ebook' && edition.status === 'present'}
+					<p class="mt-2 text-soft">
+						This format can't be opened in the browser. Download it to read it in another app.
+					</p>
 				{/if}
 				<dl class="mt-4 flex flex-wrap gap-x-10 gap-y-3">
 					{#each facts(edition) as [name, value] (name)}

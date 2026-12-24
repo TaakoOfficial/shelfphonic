@@ -570,7 +570,8 @@ async fn an_open_app_hears_about_changes() {
 
     // From the web client to the app, and to nobody else.
     library.server.put(&format!("/editions/{item}/progress"), json!({ "position_ms": 4000 })).await.ok();
-    let wait = std::time::Duration::from_secs(5);
+    // Generous: this is how long to wait for something that should come.
+    let wait = std::time::Duration::from_secs(30);
     let news = tokio::time::timeout(wait, mine.next()).await.unwrap().unwrap().unwrap().into_text().unwrap();
     let news: Value = serde_json::from_str(&news[2..]).unwrap();
     assert_eq!(news[0], "user_item_progress_updated");

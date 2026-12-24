@@ -131,16 +131,39 @@ docker compose up --detach
 
 The database being replaced is kept beside the new one.
 
-**Libraries in an S3 bucket.** The keys to the bucket are in the database, encrypted with
-`secrets.key` in the data folder, and the backup does not include that file. Copy it once, and
-keep it apart from your backups:
+**Two-step sign-in and libraries in an S3 bucket.** The database holds the secrets shared with
+authenticator apps, and the keys to buckets, encrypted with `secrets.key` in the data folder.
+The backup does not include that file. Copy it once, and keep it apart from your backups:
 
 ```sh
 docker compose cp shelfphonic:/data/secrets.key .
 ```
 
 Restored without it, those libraries are still listed, and you enter their keys again with
-**Change keys**. The `cache` folder never needs a backup.
+**Change keys**. Accounts with two-step sign-in can then sign in only with a recovery code;
+reset it for them under **People**, or with `shelfphonic reset-two-factor USERNAME`, and they set
+it up again. The `cache` folder never needs a backup.
+
+Codes depend on the time, so keep the server's clock set by the network. It may be up to half a
+minute out.
+
+## Monitoring
+
+Set `SHELFPHONIC_METRICS_TOKEN` to a long random value; with the supplied Compose file, put
+`SHELFPHONIC_METRICS_TOKEN=<value>` in `.env`. Then, in Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: shelfphonic
+    authorization:
+      credentials_file: /etc/prometheus/shelfphonic-token
+    static_configs:
+      - targets: ['127.0.0.1:8484']
+```
+
+Over a network you don't trust, scrape through your HTTPS proxy (`scheme: https`). If nothing
+outside needs the numbers, you can also block `/metrics` at the proxy. See
+[what is measured](../configuration/README.md#metrics).
 
 ## Upgrades
 

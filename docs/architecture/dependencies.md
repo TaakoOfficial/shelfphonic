@@ -18,6 +18,7 @@ those as a choice. All can be part of an AGPL-3.0 program. The direct ones:
 | Database | sqlx, which includes SQLite (public domain) | MIT/Apache-2.0 |
 | Security | argon2, bcrypt (only for imported passwords), jsonwebtoken, getrandom, subtle, blake3, ipnet, aws-lc-rs (stored keys) | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0, ISC |
 | Media | quick-xml, zip, image, unicode-normalization | MIT or MIT/Apache-2.0, Unicode-3.0 |
+| QR code for two-step sign-in | qrcode, without its image features | MIT/Apache-2.0 |
 | API description | utoipa, utoipa-axum | MIT/Apache-2.0 |
 | Watching folders | notify, same-file | CC0-1.0, MIT/Unlicense |
 | Remote storage | object_store, reqwest, with aws-lc for TLS and signing | MIT/Apache-2.0, ISC |
@@ -30,6 +31,7 @@ those as a choice. All can be part of an AGPL-3.0 program. The direct ones:
 | Framework | Svelte, SvelteKit | MIT |
 | Styling | Tailwind CSS | MIT |
 | API client | openapi-fetch | MIT |
+| PDF reader | pdf.js (pdfjs-dist), with its JavaScript JBIG2 and JPEG 2000 decoders | Apache-2.0, BSD |
 | Icons | Lucide | ISC |
 | Fonts | Literata, Instrument Sans | OFL-1.1, may be bundled |
 

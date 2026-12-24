@@ -53,6 +53,35 @@ impl AppError {
         Self::new(StatusCode::UNAUTHORIZED, "bad_credentials", "That username and password don't match.")
     }
 
+    pub fn code_required(message: &str) -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "code_required", message)
+    }
+
+    pub fn wrong_code() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "wrong_code",
+            "That code isn't right, or it has been used. Wait for the next one and try again.",
+        )
+    }
+
+    pub fn too_many_codes() -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_codes",
+            "Too many wrong codes. Wait before trying again, or use a recovery code.",
+        )
+    }
+
+    pub fn unreadable_authenticator() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "two_factor_unreadable",
+            "The server can no longer check authenticator codes. Use a recovery code, \
+             or ask an administrator to reset two-step sign-in.",
+        )
+    }
+
     pub fn forbidden() -> Self {
         Self::new(StatusCode::FORBIDDEN, "forbidden", "Your account isn't allowed to do that.")
     }

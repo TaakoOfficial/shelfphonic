@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ok } from '#lib/api/client.ts';
+	import { tick } from 'svelte';
+	import { api, ApiError, ok } from '#lib/api/client.ts';
 	import Field from '#lib/components/Field.svelte';
 	import Gate from '#lib/components/Gate.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -11,6 +12,10 @@
 	let username = $state('');
 	let password = $state('');
 	const task = new Task();
+	/** Asked for once the password is right, on accounts with two-step sign-in. */
+	let needsCode = $state(false);
+	let code = $state('');
+	let codeBox = $state<HTMLDivElement>();
 
 	/** Only ever leads to a page on this server. */
 	function destination(): string {
@@ -20,10 +25,21 @@
 
 	async function signIn(event: SubmitEvent) {
 		event.preventDefault();
+		let asked = false;
 		const signedIn = await task.run(async () => {
-			session.accept(await ok(api.POST('/api/v1/auth/login', { body: { username, password } })));
+			const body = { username, password, code: needsCode ? code : null };
+			try {
+				session.accept(await ok(api.POST('/api/v1/auth/login', { body })));
+			} catch (error) {
+				if (!(error instanceof ApiError && error.code === 'code_required')) throw error;
+				asked = true;
+			}
 		});
-		if (signedIn) await goto(destination());
+		if (asked) {
+			needsCode = true;
+			await tick();
+			codeBox?.querySelector('input')?.focus();
+		} else if (signedIn) await goto(destination());
 	}
 </script>
 
@@ -43,6 +59,19 @@
 			autocomplete="current-password"
 			required
 		/>
+		{#if needsCode}
+			<div bind:this={codeBox}>
+				<Field
+					label="Code"
+					hint="From your authenticator app, or a recovery code."
+					bind:value={code}
+					autocomplete="one-time-code"
+					autocapitalize="none"
+					spellcheck="false"
+					required
+				/>
+			</div>
+		{/if}
 		{#if task.error}<Notice>{task.error}</Notice>{/if}
 		<button class="button button-main" disabled={task.busy}>Sign in</button>
 	</form>

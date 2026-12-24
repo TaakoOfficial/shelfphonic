@@ -47,7 +47,7 @@ self.addEventListener('fetch', (event) => {
 	const url = new URL(request.url);
 	if (request.method !== 'GET' || url.origin !== location.origin) return;
 	// Downloads and media go to the server untouched.
-	if (url.pathname.startsWith('/api/')) return;
+	if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/opds')) return;
 	if (hashed.has(url.pathname)) {
 		event.respondWith(caches.match(url.pathname).then((found) => found ?? fetch(request)));
 	} else if (others.has(url.pathname)) {

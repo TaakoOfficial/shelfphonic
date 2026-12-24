@@ -17,10 +17,12 @@ libraries --< storage_locations --< editions --< media_files
            |--< work_genres  >-- genres
            \--- works_fts (search)
 
-progress, bookmarks, listening_sessions: for a user and an edition
+progress, reading, bookmarks, listening_sessions: for a user and an edition
 lists --< list_items >-- editions        a list belongs to a library, a playlist to a user
 
+users --- totp --< recovery_codes
 users --< sessions        users >--< libraries (user_libraries)
+users --< app_passwords
 jobs                      audit_log
 ```
 
@@ -47,8 +49,16 @@ It ignores diacritics and matches prefixes. Typo tolerance is a later phase.
 
 **Progress.** The newest report wins; see [ADR 0006](../decisions/0006-progress.md).
 
+**Reading.** `reading` holds the place in an ebook or comic, apart from `progress`, which counts
+in time. The view `activity` puts the two together for Continue listening and reading. See
+[ADR 0010](../decisions/0010-reading.md).
+
 **History.** `listening_sessions` has a row for each stretch of listening, in an app or in the
 web player: how long, from where to where, and on which device. `bookmarks` holds a title for a second of an edition.
+
+**Two-step sign-in.** `totp` holds an account's authenticator secret, encrypted, with the last
+time step used and the count of wrong codes; `recovery_codes` holds hashes. See
+[ADR 0012](../decisions/0012-two-factor.md).
 
 **Lists.** `lists` holds collections (no owner) and playlists; see
 [ADR 0009](../decisions/0009-lists.md).

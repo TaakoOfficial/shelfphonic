@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import TwoFactor from './TwoFactor.svelte';
 	import { api, ok } from '#lib/api/client.ts';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -31,7 +32,7 @@
 				})
 			);
 			await invalidateAll();
-		}, 'Password changed. Your other devices are signed out.');
+		}, 'Password changed. Your other devices are signed out and app passwords revoked.');
 		if (changed) current = next = '';
 	}
 
@@ -93,6 +94,8 @@
 		<button class="button self-start" disabled={changing.busy}>Change password</button>
 	</form>
 </section>
+
+<TwoFactor status={data.twoFactor} />
 
 <section class="mt-10 border-t border-line pt-6">
 	<h2 class="title-section">Signed-in devices</h2>

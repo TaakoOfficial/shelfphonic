@@ -40,7 +40,7 @@ pub async fn login(
     headers: HeaderMap,
     Json(body): Json<Credentials>,
 ) -> Reply {
-    let tokens = app.auth.login(&body.username, &body.password, &client).await?;
+    let tokens = app.auth.login_from_app(&body.username, &body.password, &client).await?;
     let wants_refresh = header(&headers, "x-return-tokens") == Some("true");
     signed_in(&app, tokens, wants_refresh).await
 }

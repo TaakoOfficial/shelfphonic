@@ -1,0 +1,206 @@
+use std::io::Write;
+use std::path::Path;
+
+use axum::body::Body;
+use axum::http::{Method, Request};
+use serde_json::{Value, json};
+
+use crate::support::{Server, audio, png};
+
+fn zip(path: &Path, files: &[(&str, &[u8])]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, data) in files {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+/// Two chapters, one with a script in it, and a contents page.
+pub fn readable_epub(path: &Path) {
+    let opf = "<package><metadata><dc:title>Text</dc:title></metadata><manifest>\
+        <item id=\"n\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\
+        <item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/>\
+        <item id=\"b\" href=\"b.xhtml\" media-type=\"application/xhtml+xml\"/>\
+        </manifest><spine><itemref idref=\"a\"/><itemref idref=\"b\"/></spine></package>";
+    let container = "<container><rootfiles><rootfile full-path=\"b.opf\"/></rootfiles></container>";
+    let nav = "<html xmlns:epub=\"e\"><body><nav epub:type=\"toc\"><ol>\
+        <li><a href=\"a.xhtml\">One</a></li><li><a href=\"b.xhtml\">Two</a></li></ol></nav></body></html>";
+    zip(
+        path,
+        &[
+            ("META-INF/container.xml", container.as_bytes()),
+            ("b.opf", opf.as_bytes()),
+            ("nav.xhtml", nav.as_bytes()),
+            ("a.xhtml", b"<html><body><h1>One</h1><script>alert(1)</script></body></html>"),
+            ("b.xhtml", b"<html><body><h1>Two</h1></body></html>"),
+            ("picture.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>"),
+            ("code.js", b"alert(1)"),
+        ],
+    );
+}
+
+fn comic(path: &Path) {
+    let first = png(300, 450);
+    let second = png(200, 100);
+    zip(path, &[("02.png", &second), ("01.png", &first)]);
+}
+
+async fn edition(server: &Server, title: &str) -> Value {
+    let id = server.works(&format!("q={title}")).await[0]["id"].as_str().unwrap().to_owned();
+    server.get(&format!("/works/{id}")).await.ok()["editions"][0].clone()
+}
+
+async fn library() -> (Server, String) {
+    let server = Server::new().await;
+    readable_epub(&server.media("lib/Words/Words.epub"));
+    comic(&server.media("lib/Pictures/Pictures.cbz"));
+    std::fs::create_dir_all(server.media("lib/Paper")).unwrap();
+    std::fs::write(server.media("lib/Paper/Paper.pdf"), b"%PDF-1.4 paper").unwrap();
+    std::fs::write(server.media("lib/Paper/Old.mobi"), b"mobi").unwrap();
+    audio(&server.media("lib/Sound/Sound.mp3"), 2, &[]);
+    let library = server.library("Books", "lib").await;
+    (server, library)
+}
+
+#[tokio::test]
+async fn a_comic_is_a_book_with_pages_and_a_cover() {
+    let (server, _) = library().await;
+    let comic = edition(&server, "Pictures").await;
+    assert_eq!((&comic["kind"], &comic["page_count"]), (&json!("ebook"), &json!(2)));
+    let work = &server.works("q=Pictures").await[0];
+    assert_eq!((&work["cover"]["width"], &work["cover"]["height"]), (&json!(300), &json!(450)));
+
+    let id = comic["id"].as_str().unwrap();
+    let book = server.get(&format!("/editions/{id}/book")).await.ok();
+    assert_eq!((&book["format"], &book["pages"]), (&json!("comic"), &json!(2)));
+    let page = server.get(&format!("/editions/{id}/book/pages/1")).await;
+    assert_eq!((page.status.as_u16(), page.headers["content-type"].to_str().unwrap()), (200, "image/png"));
+    assert!(page.headers["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+    assert_eq!(page.bytes, png(300, 450));
+    server.get(&format!("/editions/{id}/book/pages/3")).await.fails(404, "entry_not_found");
+    server.get(&format!("/editions/{id}/book/pages/0")).await.fails(404, "entry_not_found");
+    server.get(&format!("/editions/{id}/book/resource?path=01.png")).await.fails(422, "wrong_format");
+}
+
+#[tokio::test]
+async fn an_epub_is_given_out_in_parts_that_cannot_run() {
+    let (server, _) = library().await;
+    let id = edition(&server, "Words").await["id"].as_str().unwrap().to_owned();
+    let book = server.get(&format!("/editions/{id}/book")).await.ok();
+    assert_eq!(book["chapters"][0]["path"], "a.xhtml");
+    assert_eq!(book["contents"][1], json!({ "title": "Two", "chapter": 1, "anchor": null, "depth": 0 }));
+
+    let part = |name: &str| format!("/editions/{id}/book/resource?path={name}");
+    // As a browser asks: compressed, which reads the reply differently.
+    let request = axum::http::Request::get(format!("/api/v1{}", part("a.xhtml")))
+        .header("authorization", format!("Bearer {}", server.admin))
+        .header("accept-encoding", "gzip")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(server.raw(request).await.status, 200);
+    let chapter = server.get(&part("a.xhtml")).await;
+    assert_eq!(chapter.headers["content-type"], "text/plain; charset=utf-8");
+    for reply in [chapter, server.get(&part("picture.svg")).await] {
+        assert_eq!(reply.status, 200);
+        let policy = reply.headers["content-security-policy"].to_str().unwrap().to_owned();
+        assert!(policy.starts_with("sandbox; default-src 'none'"), "{policy}");
+        assert_eq!(reply.headers["x-content-type-options"], "nosniff");
+    }
+    for missing in ["code.js", "nothing.xhtml", "..%2F..%2Fsecret.txt"] {
+        server.get(&part(missing)).await.fails(404, "entry_not_found");
+    }
+}
+
+#[tokio::test]
+async fn reading_needs_access_to_the_library_but_no_download_permission() {
+    let (server, library) = library().await;
+    let reader = server.user("reader", &[&library], false).await;
+    let outsider = server.user("outsider", &[], true).await;
+    let get = async |token: &str, path: String| server.send(Method::GET, &path, token, None).await;
+
+    let words = edition(&server, "Words").await;
+    let pictures = edition(&server, "Pictures").await;
+    let paper = edition(&server, "Paper").await;
+    let paths = [
+        format!("/editions/{}/book", words["id"].as_str().unwrap()),
+        format!("/editions/{}/book/resource?path=a.xhtml", words["id"].as_str().unwrap()),
+        format!("/editions/{}/book/pages/1", pictures["id"].as_str().unwrap()),
+        format!("/editions/{}/book/file", paper["id"].as_str().unwrap()),
+    ];
+    for path in paths {
+        assert_eq!(get(&reader, path.clone()).await.status, 200, "{path}");
+        get(&outsider, path.clone()).await.fails(404, "edition_not_found");
+        get("", path).await.fails(401, "unauthorized");
+    }
+    // Taking the file itself still needs the permission.
+    let file = paper["files"][0]["id"].as_str().unwrap();
+    get(&reader, format!("/files/{file}/content")).await.fails(403, "forbidden");
+
+    let pdf = format!("/api/v1/editions/{}/book/file", paper["id"].as_str().unwrap());
+    let request = Request::get(pdf)
+        .header("authorization", format!("Bearer {reader}"))
+        .header("range", "bytes=0-3")
+        .body(Body::empty())
+        .unwrap();
+    let part = server.raw(request).await;
+    assert_eq!((part.status.as_u16(), part.bytes.as_slice()), (206, &b"%PDF"[..]));
+    assert!(part.headers["content-disposition"].to_str().unwrap().starts_with("inline"));
+
+    let audio = edition(&server, "Sound").await;
+    let path = format!("/editions/{}/book", audio["id"].as_str().unwrap());
+    server.get(&path).await.fails(422, "not_readable");
+    let path = format!("/editions/{}/reading", audio["id"].as_str().unwrap());
+    server.get(&path).await.fails(422, "not_an_ebook");
+    let mobi = edition(&server, "Old").await;
+    server.get(&format!("/editions/{}/book", mobi["id"].as_str().unwrap())).await.fails(422, "not_readable");
+}
+
+#[tokio::test]
+async fn the_place_read_follows_the_newest_action() {
+    let (server, library) = library().await;
+    let words = edition(&server, "Words").await;
+    let path = format!("/editions/{}/reading", words["id"].as_str().unwrap());
+    assert_eq!(server.get(&path).await.ok(), Value::Null);
+
+    let at = |location: &str, fraction: f64, age_ms: i64| json!({ "location": location, "fraction": fraction, "age_ms": age_ms });
+    server.put(&path, at("1:40", 0.6, 0)).await.ok();
+    let back = server.put(&path, at("0:5", 0.1, 0)).await.ok();
+    assert_eq!((&back["location"], &back["finished"]), (&json!("0:5"), &json!(false)));
+    // A device that was offline reports late.
+    assert_eq!(server.put(&path, at("1:99", 0.9, 3_600_000)).await.ok(), back);
+
+    let started = server.works("progress=started&sort=listened&order=desc").await;
+    assert_eq!(started[0]["progress"]["fraction"], 0.1);
+    assert_eq!(started[0]["progress"]["edition_id"], words["id"]);
+    assert_eq!(edition(&server, "Words").await["reading"], back);
+
+    // Listening to another book afterwards puts that one first.
+    let sound = edition(&server, "Sound").await;
+    let heard = format!("/editions/{}/progress", sound["id"].as_str().unwrap());
+    server.put(&heard, json!({ "position_ms": 500 })).await.ok();
+    let started = server.works("progress=started&sort=listened&order=desc").await;
+    assert_eq!((started.len(), &started[0]["title"]), (2, &sound_title(&started)));
+    assert_eq!(started[0]["progress"]["fraction"], Value::Null);
+    assert_eq!(started[1]["progress"]["fraction"], 0.1);
+
+    assert_eq!(server.put(&path, at("1:200", 1.0, 0)).await.ok()["finished"], true);
+    assert_eq!(server.works("progress=finished").await.len(), 1);
+
+    for bad in [at("0:0", 1.5, 0), at("0:0", -0.1, 0), at("0:0", 0.1, -1), at(&"x".repeat(201), 0.1, 0)] {
+        server.put(&path, bad).await.fails(422, "invalid_progress");
+    }
+
+    // Each person has their own.
+    let reader = server.user("reader", &[&library], false).await;
+    assert_eq!(server.send(Method::GET, &path, &reader, None).await.ok(), Value::Null);
+
+    assert_eq!(server.delete(&path).await.status, 204);
+    assert_eq!(server.get(&path).await.ok(), Value::Null);
+    assert!(server.works("progress=finished").await.is_empty());
+}
+
+fn sound_title(started: &[Value]) -> Value {
+    started.iter().find(|w| w["kinds"][0] == "audiobook").unwrap()["title"].clone()
+}

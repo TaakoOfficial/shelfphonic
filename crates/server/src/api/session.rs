@@ -41,6 +41,9 @@ pub struct SetupRequest {
 pub struct LoginRequest {
     username: String,
     password: String,
+    /// The authenticator or recovery code, for accounts with two-step sign-in. Without it
+    /// the answer for such an account is `code_required`.
+    code: Option<String>,
     #[serde(default)]
     token_delivery: TokenDelivery,
 }
@@ -152,7 +155,7 @@ pub async fn login(
     client: ClientInfo,
     Body(body): Body<LoginRequest>,
 ) -> Result<Response> {
-    let tokens = app.auth.login(&body.username, &body.password, &client).await?;
+    let tokens = app.auth.login(&body.username, &body.password, body.code.as_deref(), &client).await?;
     respond(&app, tokens, body.token_delivery, client.https).await
 }
 

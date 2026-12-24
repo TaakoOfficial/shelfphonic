@@ -197,6 +197,30 @@ async fn a_library_can_live_in_a_bucket() {
     assert!(server.get("/works").await.ok()["items"].as_array().unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn books_in_a_bucket_can_be_read() {
+    let (bucket, endpoint) = Bucket::start().await;
+    bucket.put("audio/Bo/Reeds.epub", crate::reading::readable_epub);
+    bucket.put("audio/Di/Paper.pdf", |p| std::fs::write(p, b"%PDF-1.4 paper").unwrap());
+    let server = server().await;
+    server.post("/libraries", json!({ "name": "Remote", "s3": settings(&endpoint) })).await.ok();
+    assert_eq!(scanned(&server).await["state"], "completed");
+    let works = server.works("sort=title").await;
+    let edition = async |title: &str| {
+        let work = works.iter().find(|w| w["title"] == title).unwrap();
+        let detail = server.get(&format!("/works/{}", work["id"].as_str().unwrap())).await.ok();
+        detail["editions"][0]["id"].as_str().unwrap().to_owned()
+    };
+
+    let words = edition("Text").await;
+    assert_eq!(server.get(&format!("/editions/{words}/book")).await.ok()["format"], "epub");
+    let chapter = server.get(&format!("/editions/{words}/book/resource?path=b.xhtml")).await;
+    assert_eq!(chapter.status, StatusCode::OK);
+    let paper = edition("Paper").await;
+    let file = server.get(&format!("/editions/{paper}/book/file")).await;
+    assert_eq!((file.status, file.bytes.as_slice()), (StatusCode::OK, &b"%PDF-1.4 paper"[..]));
+}
+
 /// The title, length and chapters of every audiobook in a library, and which have covers.
 async fn audiobooks(server: &Server, library: &str) -> Vec<Value> {
     let works = server.get(&format!("/works?library={library}&sort=title")).await.ok();

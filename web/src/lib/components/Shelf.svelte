@@ -66,7 +66,7 @@
 						<span class="text-sm text-soft">
 							{work.progress.finished
 								? 'Finished'
-								: `${Math.round(fraction(work.progress) * 100)}% heard`}
+								: `${Math.round(fraction(work.progress) * 100)}% ${work.progress.fraction == null ? 'heard' : 'read'}`}
 						</span>
 					{/if}
 					{#if !work.available}

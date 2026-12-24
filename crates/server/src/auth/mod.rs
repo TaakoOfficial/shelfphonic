@@ -1,10 +1,14 @@
 //! Accounts, sessions and tokens. The only module that reads password hashes.
 
+pub mod app_passwords;
 pub mod extract;
 mod limiter;
 mod password;
+mod totp;
+pub mod two_factor;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::Context;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
@@ -16,10 +20,12 @@ use utoipa::ToSchema;
 use crate::audit;
 use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
+use crate::secrets::Secrets;
 use extract::ClientInfo;
 use limiter::Limiter;
 use password::Passwords;
 pub use password::{NO_PASSWORD, imported as imported_password};
+use two_factor::{Factor, Refusal};
 
 pub const ACCESS_TOKEN_SECS: i64 = 15 * 60;
 pub const SESSION_SECS: i64 = 30 * 24 * 60 * 60;
@@ -90,6 +96,22 @@ pub struct Auth {
     validation: Validation,
     passwords: Passwords,
     limiter: Limiter,
+    /// Failed sign-ins with app passwords.
+    app_limiter: Limiter,
+    /// Encrypts what two-step sign-in shares with authenticator apps.
+    secrets: Secrets,
+    /// Since the server started, for metrics.
+    signed_in: AtomicU64,
+    refused: AtomicU64,
+}
+
+/// An account as sign-in needs it.
+#[derive(FromRow)]
+struct Candidate {
+    id: String,
+    password_hash: String,
+    is_active: bool,
+    two_factor: bool,
 }
 
 fn random_token() -> Result<String> {
@@ -108,7 +130,7 @@ pub fn secrets_match(a: &str, b: &str) -> bool {
 }
 
 impl Auth {
-    pub fn new(db: Db, key_path: &Path) -> anyhow::Result<Self> {
+    pub fn new(db: Db, key_path: &Path, secrets_key_path: &Path) -> anyhow::Result<Self> {
         let key = load_or_create_key(key_path)?;
         let mut validation = Validation::new(Algorithm::HS256);
         validation.leeway = 5;
@@ -119,6 +141,10 @@ impl Auth {
             validation,
             passwords: Passwords::new()?,
             limiter: Limiter::default(),
+            app_limiter: Limiter::default(),
+            secrets: Secrets::new(secrets_key_path)?,
+            signed_in: AtomicU64::new(0),
+            refused: AtomicU64::new(0),
         })
     }
 
@@ -156,55 +182,171 @@ impl Auth {
             return Err(closed());
         }
         audit::record(&self.db, Some((&id, username)), "server.setup", None, Some(client)).await;
-        self.start_session(&id, client).await
+        self.start_session(&id, client, None).await
     }
 
-    pub async fn login(&self, username: &str, password: &str, client: &ClientInfo) -> Result<IssuedTokens> {
+    /// Signs in with a password, and a code where the account asks for one.
+    pub async fn login(
+        &self,
+        username: &str,
+        password: &str,
+        code: Option<&str>,
+        client: &ClientInfo,
+    ) -> Result<IssuedTokens> {
         let username = username.trim();
+        let account = self.candidate(username, client).await?;
+        let matches = self.matches(account.as_ref(), password).await?;
+        let Some(account) = account.filter(|a| matches && a.is_active) else {
+            return Err(self.refuse(username, client, AppError::bad_credentials()).await);
+        };
+        let code = code.map(str::trim).filter(|code| !code.is_empty());
+        if account.two_factor && code.is_none() {
+            return Err(AppError::code_required(
+                "Type the code from your authenticator app, or a recovery code.",
+            ));
+        }
+        self.finish_login(username, password, account, code, client).await
+    }
+
+    /// For apps that only ask for a username and a password: where the account has two-step
+    /// sign-in, the six digits are typed directly after the password.
+    pub async fn login_from_app(
+        &self,
+        username: &str,
+        typed: &str,
+        client: &ClientInfo,
+    ) -> Result<IssuedTokens> {
+        let username = username.trim();
+        let account = self.candidate(username, client).await?;
+        let split = typed
+            .len()
+            .checked_sub(totp::DIGITS)
+            .and_then(|at| typed.split_at_checked(at))
+            .filter(|(before, code)| !before.is_empty() && code.bytes().all(|b| b.is_ascii_digit()));
+        // Checked whatever the account is like, so that the time taken says nothing about it.
+        let whole = self.matches(account.as_ref(), typed).await?;
+        let before = match split {
+            Some((password, _)) => self.matches(account.as_ref(), password).await?,
+            None => false,
+        };
+        let account = account.filter(|a| a.is_active);
+        match (account, split) {
+            (Some(account), Some((password, code))) if account.two_factor && before => {
+                self.finish_login(username, password, account, Some(code), client).await
+            }
+            (Some(account), _) if account.two_factor && whole => Err(AppError::code_required(
+                "This account uses two-step sign-in. Type your password and, directly after it, \
+                 the 6-digit code from your authenticator app.",
+            )),
+            (Some(account), _) if !account.two_factor && whole => {
+                self.finish_login(username, typed, account, None, client).await
+            }
+            _ => Err(self.refuse(username, client, AppError::bad_credentials()).await),
+        }
+    }
+
+    async fn candidate(&self, username: &str, client: &ClientInfo) -> Result<Option<Candidate>> {
         if !self.limiter.allows(client.ip, username) {
+            self.refused.fetch_add(1, Ordering::Relaxed);
             return Err(AppError::too_many_attempts());
         }
-        let row: Option<(String, String, bool)> =
-            sqlx::query_as("SELECT id, password_hash, is_active FROM users WHERE username = ?")
-                .bind(username)
-                .fetch_optional(&self.db.read)
-                .await?;
-        // Unknown accounts cost the same work, so timing does not reveal which exist.
-        let stored = row.as_ref().map(|(_, hash, _)| hash.clone());
-        let matches = self.passwords.verify(password, stored).await?;
-        match row {
-            Some((id, hash, true)) if matches => {
-                if Passwords::is_outdated(&hash) {
-                    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?")
-                        .bind(self.passwords.hash(password).await?)
-                        .bind(&id)
-                        .bind(hash)
-                        .execute(&self.db.write)
-                        .await?;
-                }
-                self.limiter.forget(client.ip, username);
-                audit::record(&self.db, Some((&id, username)), "session.login", None, Some(client)).await;
-                self.start_session(&id, client).await
-            }
-            _ => {
-                self.limiter.record_failure(client.ip, username);
-                audit::record(&self.db, None, "session.login_failed", None, Some(client)).await;
-                Err(AppError::bad_credentials())
-            }
-        }
+        Ok(sqlx::query_as(
+            "SELECT id, password_hash, is_active,
+                    EXISTS (SELECT 1 FROM totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)
+                        AS two_factor
+             FROM users WHERE username = ?",
+        )
+        .bind(username)
+        .fetch_optional(&self.db.read)
+        .await?)
     }
 
-    async fn start_session(&self, user_id: &str, client: &ClientInfo) -> Result<IssuedTokens> {
+    /// Unknown accounts cost the same work, so timing does not reveal which exist.
+    async fn matches(&self, account: Option<&Candidate>, password: &str) -> Result<bool> {
+        self.passwords.verify(password, account.map(|a| a.password_hash.clone())).await
+    }
+
+    async fn refuse(&self, username: &str, client: &ClientInfo, error: AppError) -> AppError {
+        self.refused.fetch_add(1, Ordering::Relaxed);
+        self.limiter.record_failure(client.ip, username);
+        audit::record(&self.db, None, "session.login_failed", None, Some(client)).await;
+        error
+    }
+
+    async fn finish_login(
+        &self,
+        username: &str,
+        password: &str,
+        account: Candidate,
+        code: Option<&str>,
+        client: &ClientInfo,
+    ) -> Result<IssuedTokens> {
+        let actor = Some((account.id.as_str(), username));
+        if account.two_factor {
+            let error = match self.use_code(&account.id, code.unwrap_or_default()).await? {
+                Ok(factor) => {
+                    if factor == Factor::RecoveryCode {
+                        audit::record(&self.db, actor, "two_factor.recovery_used", None, Some(client)).await;
+                    }
+                    None
+                }
+                Err(Refusal::Wrong) => Some(AppError::wrong_code()),
+                Err(Refusal::Locked) => Some(AppError::too_many_codes()),
+                Err(Refusal::Unreadable) => Some(AppError::unreadable_authenticator()),
+            };
+            if let Some(error) = error {
+                // Someone knows the password. Worth telling apart from a wrong one.
+                audit::record(&self.db, None, "two_factor.code_failed", Some(&account.id), Some(client))
+                    .await;
+                return Err(self.refuse(username, client, error).await);
+            }
+        }
+        let mut hash = account.password_hash.clone();
+        if Passwords::is_outdated(&account.password_hash) {
+            let upgraded = self.passwords.hash(password).await?;
+            let done = sqlx::query("UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?")
+                .bind(&upgraded)
+                .bind(&account.id)
+                .bind(&account.password_hash)
+                .execute(&self.db.write)
+                .await?;
+            if done.rows_affected() > 0 {
+                hash = upgraded;
+            }
+        }
+        self.limiter.forget(client.ip, username);
+        self.signed_in.fetch_add(1, Ordering::Relaxed);
+        audit::record(&self.db, actor, "session.login", None, Some(client)).await;
+        self.start_session(&account.id, client, Some((&hash, account.two_factor))).await
+    }
+
+    /// Sign-ins that succeeded and that were refused since the server started.
+    pub fn sign_in_counts(&self) -> (u64, u64) {
+        (self.signed_in.load(Ordering::Relaxed), self.refused.load(Ordering::Relaxed))
+    }
+
+    /// `proven` is the password hash that was checked, and whether a code was too. Checking
+    /// takes a while, and no session may come of it if either stopped being enough meanwhile.
+    async fn start_session(
+        &self,
+        user_id: &str,
+        client: &ClientInfo,
+        proven: Option<(&str, bool)>,
+    ) -> Result<IssuedTokens> {
         let (session_id, refresh, now) = (new_id(), random_token()?, now_ms());
         let mut tx = self.db.write.begin().await?;
         sqlx::query("DELETE FROM sessions WHERE expires_at < ?1 OR revoked_at < ?1 - 86400000")
             .bind(now)
             .execute(&mut *tx)
             .await?;
-        sqlx::query(
+        let made = sqlx::query(
             "INSERT INTO sessions (id, user_id, refresh_hash, client_name, ip, created_at,
                                    rotated_at, last_used_at, expires_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6, ?7)",
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6, ?7
+             WHERE ?8 IS NULL OR EXISTS (
+                 SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?8 AND is_active = 1
+                   AND (?9 OR NOT EXISTS
+                        (SELECT 1 FROM totp WHERE user_id = ?2 AND confirmed_at IS NOT NULL)))",
         )
         .bind(&session_id)
         .bind(user_id)
@@ -213,8 +355,13 @@ impl Auth {
         .bind(client.ip.to_string())
         .bind(now)
         .bind(now + SESSION_SECS * 1000)
+        .bind(proven.map(|(hash, _)| hash))
+        .bind(proven.is_some_and(|(_, code)| code))
         .execute(&mut *tx)
         .await?;
+        if made.rows_affected() == 0 {
+            return Err(AppError::bad_credentials());
+        }
         tx.commit().await?;
         self.issue(user_id, &session_id, refresh)
     }
@@ -363,6 +510,15 @@ impl Auth {
         new: &str,
         client: &ClientInfo,
     ) -> Result<()> {
+        self.confirm_password(viewer, current, client).await?;
+        self.set_password(&viewer.user_id, new, Some(&viewer.session_id)).await?;
+        let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
+        audit::record(&self.db, actor, "user.password_changed", None, Some(client)).await;
+        Ok(())
+    }
+
+    /// Checks the caller's own password, for changes that a session alone should not allow.
+    async fn confirm_password(&self, viewer: &Viewer, password: &str, client: &ClientInfo) -> Result<()> {
         if !self.limiter.allows(client.ip, &viewer.username) {
             return Err(AppError::too_many_attempts());
         }
@@ -370,13 +526,10 @@ impl Auth {
             .bind(&viewer.user_id)
             .fetch_one(&self.db.read)
             .await?;
-        if !self.passwords.verify(current, Some(stored)).await? {
+        if !self.passwords.verify(password, Some(stored)).await? {
             self.limiter.record_failure(client.ip, &viewer.username);
             return Err(AppError::invalid("wrong_password", "Your current password isn't right."));
         }
-        self.set_password(&viewer.user_id, new, Some(&viewer.session_id)).await?;
-        let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
-        audit::record(&self.db, actor, "user.password_changed", None, Some(client)).await;
         Ok(())
     }
 
@@ -403,6 +556,7 @@ impl Auth {
         .bind(keep_session)
         .execute(&mut *tx)
         .await?;
+        sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }

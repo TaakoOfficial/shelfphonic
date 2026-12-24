@@ -47,5 +47,8 @@
 	},
 	"imports": {
 		"#lib/*": "./src/lib/*"
+	},
+	"dependencies": {
+		"pdfjs-dist": "^6.5.438"
 	}
 }

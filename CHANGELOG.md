@@ -4,6 +4,12 @@
 
 First working version.
 
+- An OPDS catalogue for e-reader apps, with app passwords that can be revoked one at a time. No
+  reading app has been tested yet.
+- Two-step sign-in with an authenticator app, with recovery codes and ways to reset it
+- Prometheus metrics at `/metrics`, off until a token is set
+- EPUB, PDF and CBZ books can be read in the web app, and your place follows you between devices
+- CBZ comics are added to libraries, with their first page as the cover
 - A library's folders can be in an S3 bucket
 - Backups from Audiobookshelf 2.3.0 can be imported; they were refused before
 - The web app opens without a connection and says the server can't be reached

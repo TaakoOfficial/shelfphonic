@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -558,6 +559,192 @@ test('works on a phone and by keyboard', async ({ page }) => {
 	await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
 });
 
+test.describe('reading', () => {
+	/** Anything a book gets the browser to ask for elsewhere. */
+	const elsewhere: string[] = [];
+	test.beforeEach(({ page }) => {
+		page.on('request', (r) => {
+			if (/tracker\.invalid/.test(r.url())) elsewhere.push(r.url());
+		});
+	});
+
+	async function open(page: Page, title: string) {
+		await signIn(page, 'admin');
+		await page.goto('/library');
+		await page.getByRole('link', { name: new RegExp(title) }).click();
+		await page.getByRole('link', { name: /^(Read|Continue reading|Read again)$/ }).click();
+	}
+
+	test('adds the books to read', async ({ page }) => {
+		await signIn(page, 'admin');
+		await page.goto('/settings/libraries');
+		await page.getByLabel('Name', { exact: true }).fill('Reading room');
+		await page.getByLabel('Folder', { exact: true }).fill(join(media(), '..', 'reading'));
+		await page.getByRole('button', { name: 'Add and scan' }).click();
+		await expect(page.getByText('3 books added.')).toBeVisible({ timeout: 20_000 });
+	});
+
+	test('reads an EPUB without letting it run or call out', async ({ page }) => {
+		await open(page, 'Hostile');
+		const frame = page.frameLocator('iframe[title="Text of the book"]');
+		const holder = page.locator('iframe[title="Text of the book"]');
+		const place = page.getByRole('slider', { name: 'Place in the book' });
+		await expect(frame.getByRole('heading', { name: 'The First Part' })).toBeVisible();
+		await expect(holder).toHaveAttribute('sandbox', 'allow-same-origin');
+		await expect(frame.locator('script, iframe, object, video, form, input, svg')).toHaveCount(0);
+		await expect(frame.locator('[onload], [onerror], a[href]')).toHaveCount(0);
+		await expect(frame.locator('img[src*="tracker"]')).toHaveCount(0);
+		await expect(frame.getByText('Styled from within.')).toHaveCSS('font-style', 'italic');
+		await expect(frame.getByText('Styled from within.')).toHaveCSS('background-image', 'none');
+		await expect(frame.getByText('First paragraph 1.')).toHaveCSS('text-indent', /px/);
+		await frame.getByText('A script link').click();
+		await expect(page).toHaveTitle('Hostile – Shelfphonic');
+		await accessible(page);
+
+		// Keys and buttons turn pages, and the place is saved.
+		const pageOf = async () => (await holder.getAttribute('data-page'))!.split('/').map(Number);
+		expect((await pageOf())[1]).toBeGreaterThan(3);
+		const saved = page.waitForResponse(
+			(r) => r.request().method() === 'PUT' && r.url().endsWith('/reading')
+		);
+		await page.keyboard.press('ArrowRight');
+		await expect.poll(async () => (await pageOf())[0]).toBe(2);
+		expect((await saved).status()).toBe(200);
+		await page.getByRole('button', { name: 'Next page' }).click();
+		await expect.poll(async () => (await pageOf())[0]).toBe(3);
+		await page.keyboard.press('PageUp');
+		await expect.poll(async () => (await pageOf())[0]).toBe(2);
+
+		await page.getByRole('button', { name: 'Display settings' }).click();
+		const before = (await pageOf())[1]!;
+		for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Larger text' }).click();
+		await expect.poll(async () => (await pageOf())[1]!).toBeGreaterThan(before);
+		await page.getByText('Sepia', { exact: true }).click();
+		await expect(frame.locator('body')).toHaveCSS('background-color', 'rgb(243, 234, 214)');
+		await accessible(page);
+		await page.getByRole('button', { name: 'Close display settings' }).click();
+
+		await page.getByRole('button', { name: 'Contents' }).click();
+		await accessible(page);
+		await page.getByRole('button', { name: 'The Second Part' }).click();
+		await expect(frame.getByRole('heading', { name: 'The Second Part' })).toBeVisible();
+		await expect(place).toHaveAttribute('aria-valuetext', /The Second Part/);
+		await page.keyboard.press('ArrowLeft');
+		await expect(frame.getByRole('heading', { name: 'The First Part' })).toBeAttached();
+		await expect.poll(async () => (await pageOf())[0]! === (await pageOf())[1]!).toBe(true);
+
+		// A link inside the book goes where it says.
+		await page.keyboard.press('Home');
+		await frame.getByRole('link', { name: 'Skip to the middle' }).click();
+		const middle = frame.getByRole('heading', { name: 'The middle' });
+		await expect(middle).toBeInViewport();
+
+		// Coming back, on this device or another, starts at the same words.
+		await page.keyboard.press('ArrowRight');
+		await expect(middle).not.toBeInViewport();
+		await page.waitForLoadState('networkidle');
+		const words = await place.getAttribute('aria-valuetext');
+		await page.reload();
+		await expect(frame.getByRole('heading', { name: 'The middle' })).toBeAttached();
+		await expect(place).toHaveAttribute('aria-valuetext', words!);
+
+		await page.goto('/');
+		await expect(page.getByRole('heading', { name: 'Continue reading' })).toBeVisible();
+		await accessible(page);
+		await page.getByRole('link', { name: 'Continue', exact: true }).click();
+		await expect(place).toHaveAttribute('aria-valuetext', words!);
+		expect(elsewhere).toEqual([]);
+	});
+
+	test('reads a comic, two pages at a time and right to left', async ({ page }) => {
+		await open(page, 'Comic');
+		const image = (n: number) => page.getByRole('img', { name: `Page ${n} of 5` });
+		await expect(image(1)).toBeVisible();
+		await expect.poll(() => image(1).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(600);
+		await accessible(page);
+		await page.keyboard.press('ArrowRight');
+		await expect(image(2)).toBeVisible();
+
+		await page.getByRole('button', { name: 'Display settings' }).click();
+		await page.getByLabel('Two pages side by side').check();
+		await page.getByLabel('Read right to left').check();
+		await accessible(page);
+		await page.getByRole('button', { name: 'Close display settings' }).click();
+		await expect(image(3)).toBeVisible();
+		const left = async (n: number) => (await image(n).boundingBox())!.x;
+		expect(await left(3)).toBeLessThan(await left(2));
+		// Right to left, the left arrow goes on.
+		await page.keyboard.press('ArrowLeft');
+		await expect(image(4)).toBeVisible();
+		await expect(image(5)).toBeVisible();
+		await page.waitForLoadState('networkidle');
+		await page.getByRole('link', { name: 'Back to the book' }).click();
+		await expect(page.getByText('Finished', { exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'Mark as unread' }).click();
+		await expect(page.getByRole('link', { name: 'Read', exact: true })).toBeVisible();
+	});
+
+	test('reads a PDF', async ({ page }) => {
+		await open(page, 'Paper');
+		const canvas = page.locator('#content canvas');
+		await expect(canvas).toHaveAttribute('data-page', '1');
+		await expect(page.getByText('Words on the first page')).toBeAttached();
+		await accessible(page);
+		await page.getByRole('button', { name: 'Contents' }).click();
+		await page.getByRole('button', { name: 'The second page' }).click();
+		await expect(canvas).toHaveAttribute('data-page', '2');
+		await expect(page.getByText('Words on the second page')).toBeAttached();
+		// Scanned pages are often JBIG2 pictures, which need a decoder of their own.
+		const shade = () =>
+			canvas.evaluate((element: HTMLCanvasElement) => {
+				const [x, y] = [(element.width * 300) / 612, element.height - (element.height * 300) / 792];
+				return element.getContext('2d')!.getImageData(x, y, 1, 1).data[0];
+			});
+		await expect.poll(shade).toBe(0);
+		// The decoder parses the file under a policy of its own.
+		const decoder = page.workers().find((worker) => worker.url().includes('pdf.worker'))!;
+		const script = await page.request.get(decoder.url());
+		expect(script.headers()['content-security-policy']).toContain("default-src 'none'");
+		await page.waitForLoadState('networkidle');
+		await page.reload();
+		// Both pages read, so the book is finished and opens at its beginning.
+		await expect(canvas).toHaveAttribute('data-page', '1');
+	});
+
+	test('turns pages by swiping on a phone', async ({ browser }) => {
+		const context = await browser.newContext({
+			hasTouch: true,
+			isMobile: true,
+			viewport: { width: 375, height: 740 }
+		});
+		const page = await context.newPage();
+		await open(page, 'Hostile');
+		const holder = page.locator('iframe[title="Text of the book"]');
+		await expect(holder).toHaveAttribute('data-page', /^\d+\/\d+$/);
+		const current = async () => Number((await holder.getAttribute('data-page'))!.split('/')[0]);
+		const start = await current();
+		const touch = await context.newCDPSession(page);
+		const swipe = async (from: number, to: number) => {
+			const point = (x: number) => ({ touchPoints: [{ x, y: 400 }] });
+			await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', ...point(from) });
+			await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', ...point(to) });
+			await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		};
+		await swipe(300, 60);
+		await expect.poll(current).toBe(start + 1);
+		await swipe(60, 300);
+		await expect.poll(current).toBe(start);
+		await page.touchscreen.tap(340, 400);
+		await expect.poll(current).toBe(start + 1);
+		const overflow = await page.evaluate(
+			() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+		);
+		expect(overflow).toBeLessThanOrEqual(0);
+		await accessible(page);
+		await context.close();
+	});
+});
+
 test('opens without a connection and keeps nothing private', async ({ page, context }) => {
 	await signIn(page, 'admin');
 	await page.evaluate(() => navigator.serviceWorker.ready);
@@ -587,4 +774,122 @@ test('opens without a connection and keeps nothing private', async ({ page, cont
 	expect(urls).toContain('/');
 	expect(urls.some((url) => url.startsWith('/_app/immutable/'))).toBe(true);
 	expect(urls.filter((url) => url.startsWith('/api/'))).toEqual([]);
+});
+
+test('gives a reading app its own password, and takes it away again', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/settings/apps');
+	await expect(page.getByText('None yet.')).toBeVisible();
+	await expect(page.getByText(/doesn't use HTTPS/)).toBeVisible();
+	await accessible(page);
+
+	await page.getByLabel('Name').fill('Bedside reader');
+	await page.getByLabel('Your account password').fill('not the password');
+	await page.getByRole('button', { name: 'Create' }).click();
+	await expect(page.getByRole('alert')).toContainText("isn't right");
+	await page.getByLabel('Your account password').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Create' }).click();
+	const heading = page.getByRole('heading', { name: 'Password for Bedside reader' });
+	await expect(heading).toBeFocused();
+	const password = (await heading.locator('~ p').first().innerText()).trim();
+	expect(password).toMatch(/^[a-z2-9]{4}(-[a-z2-9]{4}){3}$/);
+	await accessible(page);
+	await page.setViewportSize({ width: 375, height: 740 });
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+	await accessible(page);
+
+	// What a reading app does: a request with no password, then one with it.
+	const basic = `Basic ${Buffer.from(`admin:${password}`).toString('base64')}`;
+	const open = () => page.request.get('/opds/books', { headers: { authorization: basic } });
+	expect((await page.request.get('/opds')).status()).toBe(401);
+	const feed = await open();
+	expect(feed.status()).toBe(200);
+	expect(await feed.text()).toContain('<title>Emma</title>');
+
+	await page.getByRole('button', { name: 'Revoke Bedside reader' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
+	await expect(page.getByText('None yet.')).toBeVisible();
+	await expect(heading).toBeHidden();
+	expect((await open()).status()).toBe(401);
+});
+
+/** What an authenticator app would show, `offset` steps of 30 seconds from now. */
+function authenticator(key: string, offset = 0) {
+	let bits = '';
+	for (const letter of key.replaceAll(' ', '')) {
+		bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(letter).toString(2).padStart(5, '0');
+	}
+	const secret = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
+	const step = Buffer.alloc(8);
+	step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offset));
+	const digest = createHmac('sha1', secret).update(step).digest();
+	const at = digest[digest.length - 1]! & 15;
+	return String((digest.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+test('asks for a second step once it is set up, and lets an administrator reset it', async ({
+	page
+}) => {
+	await signIn(page, 'admin');
+	await page.goto('/settings/people');
+	await page.getByRole('button', { name: 'Add a person' }).click();
+	await page.getByLabel('Username').fill('careful');
+	await page.getByLabel('Password').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Create account' }).click();
+	await expect(page.getByRole('heading', { name: 'careful' })).toBeVisible();
+	await page.context().clearCookies();
+
+	await signIn(page, 'careful');
+	await page.goto('/settings');
+	await accessible(page);
+	await page.getByRole('button', { name: 'Set up' }).click();
+	await page.getByLabel('Current password').last().fill(PASSWORD);
+	await page.getByRole('button', { name: 'Continue' }).click();
+	await expect(page.getByRole('img', { name: 'QR code for your authenticator app' })).toBeVisible();
+	const key = (await page.getByTestId('totp-key').textContent()) ?? '';
+	await accessible(page);
+	await page.getByLabel('Code from the app').fill(authenticator(key, -1));
+	await page.getByRole('button', { name: 'Turn on' }).click();
+	const codes = page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem');
+	await expect(codes).toHaveCount(10);
+	const [recovery = ''] = await codes.allTextContents();
+	await accessible(page);
+	await page.setViewportSize({ width: 375, height: 740 });
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+	await page.getByRole('button', { name: 'I have saved them' }).click();
+	await expect(page.getByText('10 recovery codes left.')).toBeVisible();
+	await accessible(page);
+
+	await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+	await page.getByLabel('Username').fill('careful');
+	await page.getByLabel('Password').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page.getByLabel('Code')).toBeFocused();
+	await accessible(page);
+	await page.getByLabel('Code').fill('000000x');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page.getByRole('alert')).toContainText("That code isn't right");
+	await page.getByLabel('Code').fill(recovery);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page.getByRole('navigation', { name: 'Main' }).first()).toBeVisible();
+	await page.goto('/settings');
+	await expect(page.getByText('9 recovery codes left.')).toBeVisible();
+	await page.context().clearCookies();
+	await page.setViewportSize({ width: 1280, height: 720 });
+
+	await signIn(page, 'admin');
+	await page.goto('/settings/people');
+	await page.getByRole('button', { name: 'Edit careful' }).click();
+	await accessible(page);
+	await page.getByRole('button', { name: 'Reset two-step sign-in' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Reset' }).click();
+	await expect(page.getByText('two-step sign-in', { exact: false })).toHaveCount(0);
+	await page.context().clearCookies();
+	await signIn(page, 'careful');
 });

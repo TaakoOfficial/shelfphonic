@@ -11,6 +11,7 @@ the browser.
 | `SHELFPHONIC_TRUSTED_PROXIES` | none | Addresses or networks, separated by commas, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. See [Installation](../installation/README.md#tell-shelfphonic-about-the-proxy). |
 | `SHELFPHONIC_MEDIA_ROOTS` | none | Folders, separated by commas. When set, libraries must be inside one of them. |
 | `SHELFPHONIC_SETUP_TOKEN` | none | When set, creating the first account requires this value |
+| `SHELFPHONIC_METRICS_TOKEN` | none | At least 16 characters. When set, [`/metrics`](#metrics) answers requests that carry it. |
 | `SHELFPHONIC_APP_API` | `true` | `false` turns off the [API for Audiobookshelf apps](../abs-compatibility/README.md) |
 | `SHELFPHONIC_OUTBOUND_ALLOW` | none | Addresses or networks, separated by commas, on your own network that an S3 server may be at, such as `192.168.1.10`. Public addresses need no entry. Link-local and cloud metadata addresses are always refused. |
 | `SHELFPHONIC_CACHE_MB` | `10240` | Space for local copies of files that are in a bucket, kept in the data folder. It can be exceeded by the files fetched in the last minute. A larger single file can't be converted. |
@@ -32,8 +33,30 @@ the browser.
 | `shelfphonic restore FILE` | Replace the database. Stop the server first. |
 | `shelfphonic check [FILE]` | Look for damage |
 | `shelfphonic reset-password USERNAME` | Set a new password, typed or piped in |
+| `shelfphonic reset-two-factor USERNAME` | Turn off two-step sign-in for an account and sign it out |
 | `shelfphonic openapi` | Print the API description |
 | `shelfphonic healthcheck` | Fail unless the server is ready |
+
+## Metrics
+
+`/metrics` gives numbers in the Prometheus format. It is off, and answers 404, until
+`SHELFPHONIC_METRICS_TOKEN` is set. Then it wants `Authorization: Bearer <that value>`; signing in
+to Shelfphonic does not open it.
+
+| Metric | Meaning |
+| --- | --- |
+| `shelfphonic_http_requests_total` | Requests answered, by method and class of status |
+| `shelfphonic_http_request_duration_seconds` | Histogram of the time until an answer started; sending a file is not included |
+| `shelfphonic_sign_ins_total` | Sign-ins that succeeded and that were refused |
+| `shelfphonic_accounts`, `_sessions`, `_libraries`, `_books` | How much there is |
+| `shelfphonic_storage_offline` | Library folders that can't be reached |
+| `shelfphonic_scans` | Scans queued, running and paused |
+| `shelfphonic_conversions`, `_conversions_limit` | Audio conversions now, and allowed |
+| `shelfphonic_database_bytes` | Size of the database file |
+| `shelfphonic_start_time_seconds`, `shelfphonic_build_info` | When it started, and which version |
+
+Counters start again from zero with the server. No metric or label names a person, a book, a
+path or an address. [Installation](../installation/README.md#monitoring) shows how to scrape it.
 
 ## Health and logs
 

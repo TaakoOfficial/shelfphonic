@@ -128,31 +128,182 @@ function backup() {
 			('b3', 'book', 5, 0, 0, NULL, ${at}, ${at}, 'l');
 	`);
 	db.close();
-	const data = readFileSync(path);
-	const name = Buffer.from('absdatabase.sqlite');
-	/** @param {number} signature @param {number} extra @param {boolean} central */
-	const header = (signature, extra, central) => {
-		const out = Buffer.alloc(extra);
-		let at = out.writeUInt32LE(signature);
-		if (central) at = out.writeUInt16LE(20, at);
-		at = out.writeUInt16LE(20, at) + 8; // No flags, no compression, no date.
-		at = out.writeUInt32LE(crc32(data), at);
-		at = out.writeUInt32LE(data.length, at);
-		at = out.writeUInt32LE(data.length, at);
-		out.writeUInt16LE(name.length, at);
-		return Buffer.concat([out, name]);
-	};
-	const local = header(0x04034b50, 30, false);
-	const central = header(0x02014b50, 46, true);
+	return zip([['absdatabase.sqlite', readFileSync(path)]]);
+}
+
+/** A ZIP file, without compression. @param {[string, string | Buffer][]} entries */
+function zip(entries) {
+	const parts = [];
+	const directory = [];
+	let offset = 0;
+	for (const [file, content] of entries) {
+		const data = Buffer.from(content);
+		const name = Buffer.from(file);
+		/** @param {number} signature @param {number} size @param {boolean} central */
+		const header = (signature, size, central) => {
+			const out = Buffer.alloc(size);
+			let at = out.writeUInt32LE(signature);
+			if (central) at = out.writeUInt16LE(20, at);
+			at = out.writeUInt16LE(20, at) + 8; // No flags, no compression, no date.
+			at = out.writeUInt32LE(crc32(data), at);
+			at = out.writeUInt32LE(data.length, at);
+			at = out.writeUInt32LE(data.length, at);
+			out.writeUInt16LE(name.length, at);
+			if (central) out.writeUInt32LE(offset, 42);
+			return Buffer.concat([out, name]);
+		};
+		const local = header(0x04034b50, 30, false);
+		parts.push(local, data);
+		directory.push(header(0x02014b50, 46, true));
+		offset += local.length + data.length;
+	}
+	const central = Buffer.concat(directory);
 	const end = Buffer.alloc(22);
 	end.writeUInt32LE(0x06054b50);
-	end.writeUInt16LE(1, 8);
-	end.writeUInt16LE(1, 10);
+	end.writeUInt16LE(entries.length, 8);
+	end.writeUInt16LE(entries.length, 10);
 	end.writeUInt32LE(central.length, 12);
-	end.writeUInt32LE(local.length + data.length, 16);
-	return Buffer.concat([local, data, central, end]);
+	end.writeUInt32LE(offset, 16);
+	return Buffer.concat([...parts, central, end]);
 }
 writeFileSync(join(import.meta.dirname, '.backup.audiobookshelf'), backup());
+
+// Books to read, in a folder of their own that a test adds as a second library.
+const reading = join(root, 'reading');
+mkdirSync(reading, { recursive: true });
+
+/** @param {string} colour @param {string} size */
+function picture(colour, size) {
+	const path = join(root, `${colour}.png`);
+	execFileSync('ffmpeg', [
+		...['-v', 'error', '-nostdin', '-y', '-f', 'lavfi', '-i', `color=${colour}:s=${size}`],
+		...['-frames:v', '1', path]
+	]);
+	return readFileSync(path);
+}
+
+writeFileSync(
+	join(reading, 'Comic.cbz'),
+	zip(
+		['red', 'green', 'blue', 'yellow', 'purple'].map((colour, i) => [
+			`${i + 1}.png`,
+			picture(colour, '600x900')
+		])
+	)
+);
+
+// A book that tries to run scripts and to call home in every way it can.
+const away = 'http://tracker.invalid';
+const paragraphs = (/** @type {string} */ word) =>
+	Array.from(
+		{ length: 60 },
+		(_, i) => `<p>${word} paragraph ${i + 1}. ${'The quiet river ran on. '.repeat(8)}</p>`
+	).join('');
+const hostile = `
+	<script>window.parent.document.title = 'taken';</script>
+	<img src="${away}/pixel.png" alt="remote"/>
+	<img src="missing.png" onerror="window.parent.document.title='taken'" alt="broken"/>
+	<iframe src="${away}/frame"></iframe>
+	<object data="${away}/object"></object>
+	<video src="${away}/video" poster="${away}/poster"></video>
+	<form action="${away}/form"><input type="image" src="${away}/input"/></form>
+	<svg onload="window.parent.document.title='taken'"><image href="${away}/svg.png"/></svg>
+	<p style="background:url(${away}/inline.png); font-style: italic">Styled from within.</p>
+	<p><a href="javascript:window.parent.document.title='taken'">A script link</a>
+	<a href="${away}/page">A link elsewhere</a> <a href="two.xhtml#middle">Skip to the middle</a></p>`;
+const chapter = (/** @type {string} */ title, /** @type {string} */ body) =>
+	`<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head>
+	<title>${title}</title><link rel="stylesheet" href="book.css"/>
+	<link rel="stylesheet" href="${away}/remote.css"/><meta http-equiv="refresh" content="0;url=${away}"/>
+	</head><body onload="window.parent.document.title='taken'"><h1>${title}</h1>${body}</body></html>`;
+writeFileSync(
+	join(reading, 'Hostile.epub'),
+	zip([
+		[
+			'META-INF/container.xml',
+			'<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>'
+		],
+		[
+			'b.opf',
+			`<package><metadata><dc:title>Hostile</dc:title></metadata><manifest>
+			<item id="n" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+			<item id="a" href="one.xhtml" media-type="application/xhtml+xml"/>
+			<item id="b" href="two.xhtml" media-type="application/xhtml+xml"/>
+			</manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>`
+		],
+		[
+			'nav.xhtml',
+			`<html xmlns:epub="e"><body><nav epub:type="toc"><ol>
+			<li><a href="one.xhtml">The First Part</a></li><li><a href="two.xhtml">The Second Part</a></li>
+			</ol></nav></body></html>`
+		],
+		[
+			'book.css',
+			`@import url(${away}/import.css);
+			body { background: url(${away}/body.png); }
+			p { background-image: url(${away}/p.png); text-indent: 1.5em; }
+			@font-face { font-family: x; src: url(${away}/font.woff); }`
+		],
+		['one.xhtml', chapter('The First Part', hostile + paragraphs('First'))],
+		[
+			'two.xhtml',
+			chapter(
+				'The Second Part',
+				paragraphs('Second') + '<h2 id="middle">The middle</h2>' + paragraphs('Later')
+			)
+		]
+	])
+);
+
+/**
+ * A black square in JBIG2, as scanned books have: a page of black by default, and its end.
+ * No byte is above 127, so it survives being written as text.
+ */
+function jbig2() {
+	const word = (/** @type {number} */ n) => [0, 0, 0, n];
+	const segment = (
+		/** @type {number} */ n,
+		/** @type {number} */ type,
+		/** @type {number[]} */ data
+	) => [...word(n), type, 0, 1, ...word(data.length), ...data];
+	const information = [...word(64), ...word(64), ...word(0), ...word(0), 4, 0, 0];
+	return String.fromCharCode(...segment(0, 48, information), ...segment(1, 49, []));
+}
+
+/** A two-page PDF with a table of contents, and a picture on the second page. */
+function pdf() {
+	const content = (/** @type {string} */ text, picture = '') => {
+		const stream = `BT /F1 36 Tf 72 700 Td (${text}) Tj ET q 400 0 0 400 100 100 cm ${picture} Q`;
+		return `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
+	};
+	const sheet = (/** @type {number} */ body) =>
+		`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${body} 0 R ` +
+		'/Resources << /Font << /F1 7 0 R >> /XObject << /Im 10 0 R >> >> >>';
+	const image = jbig2();
+	const objects = [
+		'<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>',
+		'<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+		sheet(5),
+		sheet(6),
+		content('Words on the first page'),
+		content('Words on the second page', '/Im Do'),
+		'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+		'<< /Type /Outlines /First 9 0 R /Last 9 0 R /Count 1 >>',
+		'<< /Title (The second page) /Parent 8 0 R /Dest [4 0 R /Fit] >>',
+		'<< /Type /XObject /Subtype /Image /Width 64 /Height 64 /ColorSpace /DeviceGray ' +
+			`/BitsPerComponent 1 /Filter /JBIG2Decode /Length ${image.length} >>\nstream\n${image}\nendstream`
+	];
+	let out = '%PDF-1.4\n';
+	const offsets = objects.map((body, i) => {
+		const at = out.length;
+		out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+		return `${String(at).padStart(10, '0')} 00000 n \n`;
+	});
+	const xref = out.length;
+	out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}`;
+	return `${out}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+}
+writeFileSync(join(reading, 'Paper.pdf'), pdf());
 
 const binary = resolve(import.meta.dirname, '../../target/debug/shelfphonic');
 const server = spawn(binary, [], {

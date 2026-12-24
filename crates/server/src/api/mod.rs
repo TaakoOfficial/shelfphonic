@@ -1,5 +1,6 @@
 //! The native HTTP API. Handlers parse, authorize and delegate; rules live elsewhere.
 
+mod app_passwords;
 mod bookmarks;
 mod files;
 mod imports;
@@ -7,8 +8,10 @@ mod libraries;
 mod listening;
 mod lists;
 mod progress;
+mod reading;
 mod session;
 mod system;
+mod two_factor;
 mod users;
 mod works;
 
@@ -71,6 +74,14 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(session::change_password))
         .routes(routes!(session::list_sessions))
         .routes(routes!(session::revoke_session))
+        .routes(routes!(app_passwords::list, app_passwords::create))
+        .routes(routes!(app_passwords::revoke))
+        .routes(routes!(two_factor::status))
+        .routes(routes!(two_factor::setup))
+        .routes(routes!(two_factor::confirm))
+        .routes(routes!(two_factor::recovery_codes))
+        .routes(routes!(two_factor::disable))
+        .routes(routes!(two_factor::reset))
         .routes(routes!(users::list, users::create))
         .routes(routes!(users::update, users::delete))
         .routes(routes!(libraries::list, libraries::create))
@@ -109,6 +120,11 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(lists::add))
         .routes(routes!(lists::remove))
         .routes(routes!(progress::get, progress::report, progress::forget))
+        .routes(routes!(reading::get, reading::report, reading::forget))
+        .routes(routes!(reading::open))
+        .routes(routes!(reading::file))
+        .routes(routes!(reading::resource))
+        .routes(routes!(reading::page))
         .routes(routes!(listening::history))
         .routes(routes!(listening::report))
         .routes(routes!(bookmarks::all))
@@ -141,9 +157,11 @@ pub fn router(app: Shared) -> Router {
     let apps = if app.config.app_api { crate::abs::routes() } else { Router::new() };
     Router::new()
         .merge(apps)
+        .merge(crate::opds::routes())
         .nest("/api/v1", api)
         .route("/health/live", get(|| async { "ok" }))
         .route("/health/ready", get(system::ready))
+        .route("/metrics", get(crate::metrics::scrape))
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .layer(
             TraceLayer::new_for_http()
