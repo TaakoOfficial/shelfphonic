@@ -84,8 +84,8 @@ fn web_location(format: &str, progress: &str, percentage: f64) -> Option<String>
             Some(chapter) => format!("{chapter}:~{percentage:.4}"),
             None => format!("~{percentage:.4}"),
         }),
-        // KOReader's way of naming a place in an FB2 says nothing about our chapters.
-        "fb2" => Some(format!("~{percentage:.4}")),
+        // KOReader's way of naming a place in these says nothing about our chapters.
+        "fb2" | "mobi" | "azw3" => Some(format!("~{percentage:.4}")),
         _ => None,
     }
 }
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(web_location("kepub", "elsewhere", 0.25), Some("~0.2500".into()));
         assert_eq!(web_location("fb2", "/body/body/section[2]/p", 0.5), Some("~0.5000".into()));
         assert_eq!(web_location("pdf", "12", 0.5), Some("12".into()));
-        for not in [("cbz", "0"), ("pdf", "/body/DocFragment[2]"), ("mobi", "3")] {
+        for not in [("cbz", "0"), ("pdf", "/body/DocFragment[2]"), ("doc", "3")] {
             assert_eq!(web_location(not.0, not.1, 0.5), None);
         }
     }

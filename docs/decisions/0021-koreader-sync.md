@@ -36,8 +36,7 @@ kept for each person.
 |---|---|---|
 | PDF, CBZ | the same page | the same page |
 | EPUB | the same chapter, and a point estimated from how far through the book | how far through the book only |
-| FB2 | how far through the book only | how far through the book only |
-| MOBI, AZW3 and others | not shown: the web reader can't open them | - |
+| MOBI, AZW3, FB2 | how far through the book only | how far through the book only |
 
 KOReader's EPUB position is a path into the document tree its engine builds. Only its
 `DocFragment` number, the chapter, is used. Turning the rest into a character in the web reader's

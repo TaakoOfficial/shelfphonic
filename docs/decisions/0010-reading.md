@@ -1,6 +1,6 @@
 # 0010: Reading in the browser
 
-**Decision.** EPUB, PDF and CBZ books are read in the web app ([FB2](0027-fb2-reading.md) too). An EPUB or CBZ is never sent to the
+**Decision.** EPUB, PDF and CBZ books are read in the web app ([FB2](0027-fb2-reading.md), [MOBI and AZW3](0028-mobi-reading.md) too). An EPUB or CBZ is never sent to the
 browser whole: the server opens the archive and sends one entry at a time, with a size limit on
 each. A PDF is sent as it is and drawn by pdf.js.
 

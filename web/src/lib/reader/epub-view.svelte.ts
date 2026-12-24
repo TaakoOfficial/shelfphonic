@@ -82,6 +82,12 @@ export class EpubView {
 		return epubFraction(this.#sizes, this.chapter, (this.page + 1) / this.pages);
 	}
 
+	/** Whether this page is at or past a marked place. One that isn't there is the chapter's top. */
+	reached(anchor: string): boolean {
+		const element = this.#document.getElementById(anchor);
+		return !element || this.#pageOfNode(element) <= this.page;
+	}
+
 	/** Takes up the chosen size and colours. */
 	style(size: number, colours: Record<string, string>) {
 		const root = this.#document.documentElement;

@@ -4,7 +4,8 @@
 
 First working version.
 
-- FB2 books can be read in the web app.
+- MOBI, AZW3 and FB2 books can be read in the web app.
+- The reader names the part of a chapter you are in, not the last one in it.
 - Scheduled backups can also be copied to a second folder, encrypted with age.
 - Details and covers are read from FB2, MOBI and AZW3 books. Those already in a library get
   them at the next scan.

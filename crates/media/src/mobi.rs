@@ -1,6 +1,6 @@
 //! Reads MOBI and AZW3 metadata. Both are a Palm database: a list of records, of which the
 //! first holds the book's details and others its pictures. Only those are read, and nothing
-//! is decompressed or decrypted.
+//! is decompressed or decrypted. The text is read by [`crate::mobi_pages`].
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -13,7 +13,7 @@ const MAX_HEADER_RECORD: u64 = 1024 * 1024;
 const MAX_ENTRIES: u32 = 1_000;
 const MAX_PEOPLE: usize = 50;
 const MAX_NAME: usize = 1_000;
-const NONE: u32 = u32::MAX;
+pub(crate) const NONE: u32 = u32::MAX;
 
 /// Blocking: call from the blocking pool.
 pub fn read(path: &Path) -> Result<EbookInfo, MediaError> {
@@ -24,14 +24,14 @@ pub fn read(path: &Path) -> Result<EbookInfo, MediaError> {
     Ok(EbookInfo { tags, cover })
 }
 
-struct Database {
+pub(crate) struct Database {
     file: File,
     offsets: Vec<u64>,
     length: u64,
 }
 
 impl Database {
-    fn open(mut file: File) -> Result<Self, MediaError> {
+    pub(crate) fn open(mut file: File) -> Result<Self, MediaError> {
         let length = file.metadata()?.len();
         let mut header = [0; 78];
         file.read_exact(&mut header).map_err(|_| not_a_book())?;
@@ -46,7 +46,7 @@ impl Database {
         Ok(Self { file, offsets, length })
     }
 
-    fn record(&mut self, index: usize, limit: u64) -> Result<Vec<u8>, MediaError> {
+    pub(crate) fn record(&mut self, index: usize, limit: u64) -> Result<Vec<u8>, MediaError> {
         let start = *self.offsets.get(index).ok_or_else(not_a_book)?;
         let end = self.offsets.get(index + 1).copied().unwrap_or(self.length);
         if end < start || end > self.length || end - start > limit {
@@ -59,11 +59,11 @@ impl Database {
     }
 }
 
-fn not_a_book() -> MediaError {
+pub(crate) fn not_a_book() -> MediaError {
     MediaError::Corrupt("this is not a readable MOBI book".into())
 }
 
-fn number(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn number(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 

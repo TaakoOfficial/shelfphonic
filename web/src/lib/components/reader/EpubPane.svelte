@@ -82,7 +82,11 @@
 	$effect(() => {
 		if (!view || view.loading) return;
 		const here = view;
-		const heading = book.contents.findLast((h) => h.chapter <= here.chapter);
+		const heading = book.contents.findLast(
+			(h) =>
+				h.chapter < here.chapter ||
+				(h.chapter === here.chapter && (!h.anchor || here.reached(h.anchor)))
+		);
 		const percent = `${Math.round(here.fraction * 100)}%`;
 		status = {
 			label: heading ? `${heading.title} · ${percent}` : percent,

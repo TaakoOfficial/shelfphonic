@@ -15,8 +15,8 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use shelfphonic_media::reading::{self as epub, Resource};
-use shelfphonic_media::{MediaError, comic, fb2_pages};
+use shelfphonic_media::reading::{self as epub, Outline, Resource};
+use shelfphonic_media::{MediaError, comic, fb2_pages, mobi_pages};
 use shelfphonic_storage::ObjectKey;
 use utoipa::{IntoParams, ToSchema};
 
@@ -80,14 +80,27 @@ pub struct ResourceQuery {
 
 fn format_of(kind: EditionKind, file: &FileLocation) -> Result<BookFormat> {
     match (kind, file.format.as_str()) {
-        // An FB2 is served in the same shape as an EPUB, so the reader needs to know no difference.
-        (EditionKind::Ebook, "epub" | "kepub" | "fb2") => Ok(BookFormat::Epub),
+        // The others are served in the same shape as an EPUB, so the reader needs to know no
+        // difference.
+        (EditionKind::Ebook, "epub" | "kepub" | "fb2" | "mobi" | "azw3") => Ok(BookFormat::Epub),
         (EditionKind::Ebook, "pdf") => Ok(BookFormat::Pdf),
         (EditionKind::Ebook, "cbz") => Ok(BookFormat::Comic),
         _ => Err(AppError::invalid(
             "not_readable",
-            "Only EPUB, FB2, PDF and CBZ books can be read in the browser.",
+            "Only EPUB, MOBI, AZW3, FB2, PDF and CBZ books can be read in the browser.",
         )),
+    }
+}
+
+type Outliner = fn(&FsPath) -> std::result::Result<Outline, MediaError>;
+type Entry = fn(&FsPath, &str) -> std::result::Result<Option<Resource>, MediaError>;
+
+/// How a book served as chapters is taken apart.
+fn parts_of(format: &str) -> (Outliner, Entry) {
+    match format {
+        "fb2" => (fb2_pages::outline, fb2_pages::resource),
+        "mobi" | "azw3" => (mobi_pages::outline, mobi_pages::resource),
+        _ => (epub::outline, epub::resource),
     }
 }
 
@@ -122,6 +135,10 @@ async fn parse<T: Send + 'static>(
         Ok(Err(MediaError::Protected)) => Err(AppError::invalid(
             "protected_book",
             "This book is protected by its seller and can't be opened.",
+        )),
+        Ok(Err(MediaError::Unsupported)) => Err(AppError::invalid(
+            "unsupported_book",
+            "This book is compressed in a way that can't be read in the browser.",
         )),
         Ok(Err(error)) => {
             tracing::warn!(%error, "cannot open a book");
@@ -193,7 +210,7 @@ pub async fn open(
     let mut book = Book { format, chapters: vec![], contents: vec![], pages: 0, right_to_left: false };
     match format {
         BookFormat::Epub => {
-            let outliner = if file.format == "fb2" { fb2_pages::outline } else { epub::outline };
+            let outliner = parts_of(&file.format).0;
             let path = local(&app, file).await?;
             let _turn = turn(&app).await?;
             let outline = parse(path, outliner).await?;
@@ -246,7 +263,7 @@ pub async fn resource(
     Query(query): Query<ResourceQuery>,
 ) -> Result<Response> {
     let file = book(&app, &viewer, &id, BookFormat::Epub).await?;
-    let entry = if file.format == "fb2" { fb2_pages::resource } else { epub::resource };
+    let entry = parts_of(&file.format).1;
     let path = local(&app, file).await?;
     let turn = turn(&app).await?;
     let found = parse(path, move |path| entry(path, &query.path)).await?;

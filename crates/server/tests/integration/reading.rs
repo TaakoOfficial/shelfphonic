@@ -58,7 +58,7 @@ async fn library() -> (Server, String) {
     comic(&server.media("lib/Pictures/Pictures.cbz"));
     std::fs::create_dir_all(server.media("lib/Paper")).unwrap();
     std::fs::write(server.media("lib/Paper/Paper.pdf"), b"%PDF-1.4 paper").unwrap();
-    std::fs::write(server.media("lib/Paper/Old.mobi"), b"mobi").unwrap();
+    std::fs::write(server.media("lib/Paper/Broken.mobi"), b"mobi").unwrap();
     audio(&server.media("lib/Sound/Sound.mp3"), 2, &[]);
     let library = server.library("Books", "lib").await;
     (server, library)
@@ -153,8 +153,9 @@ async fn reading_needs_access_to_the_library_but_no_download_permission() {
     server.get(&path).await.fails(422, "not_readable");
     let path = format!("/editions/{}/reading", audio["id"].as_str().unwrap());
     server.get(&path).await.fails(422, "not_an_ebook");
-    let mobi = edition(&server, "Old").await;
-    server.get(&format!("/editions/{}/book", mobi["id"].as_str().unwrap())).await.fails(422, "not_readable");
+    let mobi = edition(&server, "Broken").await;
+    let path = format!("/editions/{}/book", mobi["id"].as_str().unwrap());
+    server.get(&path).await.fails(422, "unreadable_book");
 }
 
 #[tokio::test]
@@ -234,4 +235,36 @@ async fn an_fb2_is_read_the_same_way() {
     for missing in ["section-9.xhtml", "Embers.fb2"] {
         server.get(&part(missing)).await.fails(404, "entry_not_found");
     }
+}
+
+#[tokio::test]
+async fn kindle_books_are_read_the_same_way() {
+    let server = Server::new().await;
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../media/tests/fixtures");
+    for name in ["old.mobi", "new.azw3"] {
+        // A folder each, as two files of one book would be one edition's formats.
+        let folder = server.media(&format!("lib/{name}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::copy(fixtures.join(name), folder.join(name)).unwrap();
+    }
+    server.library("Books", "lib").await;
+
+    let works = server.works("q=Harbour").await;
+    let work = works[0]["id"].as_str().unwrap().to_owned();
+    let editions = server.get(&format!("/works/{work}")).await.ok()["editions"].clone();
+    let id = editions[0]["id"].as_str().unwrap();
+    let outline = server.get(&format!("/editions/{id}/book")).await.ok();
+    assert_eq!(outline["format"], "epub");
+    assert_eq!(outline["contents"][2]["title"], "The Cafe");
+
+    let part = |name: &str| format!("/editions/{id}/book/resource?path={name}");
+    let chapter = server.get(&part(outline["chapters"][0]["path"].as_str().unwrap())).await;
+    assert_eq!(chapter.headers["content-type"], "text/plain; charset=utf-8");
+    assert!(chapter.headers["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+    let text = String::from_utf8(chapter.bytes).unwrap();
+    let picture = text.split("src=\"").nth(1).unwrap().split('"').next().unwrap();
+    let picture = server.get(&part(picture)).await;
+    assert_eq!(picture.status, 200);
+    assert!(picture.headers["content-type"].to_str().unwrap().starts_with("image/"));
+    server.get(&part("part-99.html")).await.fails(404, "entry_not_found");
 }

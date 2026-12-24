@@ -32,7 +32,7 @@ account to run.
   on every device, and saves what you heard without a connection once you are back online
 - Audiobooks as single files or folders of tracks, with chapters, covers, series and
   narrators taken from tags, EPUB details or [folder names](docs/user-guide.md#organising-your-files)
-- A reader for EPUB, FB2, PDF and CBZ books: contents, text size, light, sepia and dark pages, two-page
+- A reader for EPUB, MOBI, AZW3, FB2, PDF and CBZ books: contents, text size, light, sepia and dark pages, two-page
   and right-to-left comics, and your place on every device. Books can't run code or call out
 - [Offline copies](docs/user-guide.md#without-a-connection) of books and podcast episodes in the
   browser, removed when you sign out. Tried in Chromium only.
@@ -109,7 +109,7 @@ Before letting other computers reach it, read
   books have only been tried against stand-ins, not the real services.
 - Video podcasts
 - Telling someone their book request was answered, other than on the Requests page
-- MOBI and AZW3 can't be read in the browser, only downloaded
+- MOBI and AZW3 books using Amazon's HUFF/CDIC compression can't be read in the browser
 - Remote storage besides S3 and WebDAV. Folders your system has mounted do work.
 - WebDAV has been tested with rclone 1.70.3. Nextcloud and NAS servers are still untested.
 - Passkeys have only been tried with Chromium's virtual authenticator, and provider sign-in only

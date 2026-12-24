@@ -12,6 +12,7 @@ pub mod feed;
 pub mod fingerprint;
 pub mod launcher;
 pub mod mobi;
+pub mod mobi_pages;
 pub mod naming;
 pub mod reading;
 pub mod text;
@@ -24,6 +25,8 @@ pub enum MediaError {
     Timeout,
     #[error("this book is protected by its seller and can't be opened")]
     Protected,
+    #[error("this book is compressed in a way that can't be read here")]
+    Unsupported,
     #[error("unreadable or corrupt file: {0}")]
     Corrupt(String),
     #[error("i/o error: {0}")]
