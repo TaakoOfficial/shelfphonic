@@ -465,6 +465,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which folder each library takes added books into */
+        get: operations["content_destinations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/destinations/{library_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose the folder a library takes added books into */
+        put: operations["content_set_destination"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Books being added, and what became of them */
+        get: operations["content_downloads"];
+        put?: never;
+        /** Add a book to a library */
+        post: operations["content_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/downloads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel a download, or take a finished one off the list. Added books stay. */
+        delete: operations["content_dismiss"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sources of free books. Administrators also see those that are off. */
+        get: operations["content_providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn a source on or off */
+        put: operations["content_set_provider"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/providers/{id}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search a source, or browse it */
+        get: operations["content_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/editions/{id}": {
         parameters: {
             query?: never;
@@ -1047,6 +1167,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/libraries/{id}/locations/{location_id}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the sign-in for a WebDAV folder, after checking that the new one works */
+        put: operations["libraries_set_login"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/libraries/{id}/missing": {
         parameters: {
             query?: never;
@@ -1092,6 +1229,23 @@ export interface paths {
         put?: never;
         /** Look for new, changed and missing books. Returns the current scan if one is unfinished. */
         post: operations["libraries_scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/{id}/webdav": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a folder on a WebDAV server to a library and scan it */
+        post: operations["libraries_add_webdav"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1743,6 +1897,8 @@ export interface components {
     schemas: {
         Account: {
             all_libraries: boolean;
+            /** @description Whether they may add books from the sources that are on. */
+            can_add_books: boolean;
             can_download: boolean;
             can_edit: boolean;
             /** @description Whether they may add podcasts and download episodes. */
@@ -1784,7 +1940,13 @@ export interface components {
             last_used_at?: number | null;
             /** @description What its owner calls it, usually the device it is on. */
             name: string;
+            purpose: components["schemas"]["AppPasswordPurpose"];
         };
+        /**
+         * @description What a password opens.
+         * @enum {string}
+         */
+        AppPasswordPurpose: "opds" | "koreader";
         Book: {
             /** @description EPUB only, in reading order. */
             chapters: components["schemas"]["BookChapter"][];
@@ -1860,6 +2022,32 @@ export interface components {
             op: components["schemas"]["Op"];
             value: string;
         };
+        /** @description One book a source offers. */
+        ContentItem: {
+            authors: string[];
+            /** @description A line about it, such as how long a recording lasts. */
+            detail?: string | null;
+            /** @description How the source names it. */
+            id: string;
+            language?: string | null;
+            /** @description The source's own page about it, for a person to read. */
+            page_url?: string | null;
+            title: string;
+        };
+        /** @enum {string} */
+        ContentKind: "ebooks" | "audiobooks";
+        ContentProviderInfo: {
+            enabled: boolean;
+            id: string;
+            kind: components["schemas"]["ContentKind"];
+            name: string;
+            note: string;
+            search_by: components["schemas"]["SearchBy"][];
+        };
+        ContentResults: {
+            has_more: boolean;
+            items: components["schemas"]["ContentItem"][];
+        };
         Cover: {
             /** Format: int64 */
             height: number;
@@ -1900,8 +2088,22 @@ export interface components {
             /** Format: int64 */
             listened_ms: number;
         };
+        Destination: {
+            /** @description The folder added books go to. Only shown to administrators. */
+            folder?: string | null;
+            library_id: string;
+            library_name: string;
+            /** @description Whether books can be added to this library. */
+            ready: boolean;
+        };
+        DestinationChange: {
+            /** @description A folder on the server, or null for none. */
+            folder?: string | null;
+        };
         /** @enum {string} */
         Download: "none" | "queued" | "downloading" | "done" | "failed";
+        /** @enum {string} */
+        DownloadState: "queued" | "downloading" | "done" | "failed" | "cancelled";
         Edition: {
             asin?: string | null;
             chapters: components["schemas"]["Chapter"][];
@@ -2124,6 +2326,14 @@ export interface components {
         };
         /** @enum {string} */
         JobState: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+        LeftAlone: {
+            reason: string;
+            /**
+             * Format: int64
+             * @description Until it is tried again. A scan someone asks for tries at once.
+             */
+            retry_in_seconds: number;
+        };
         /** @description Things in the backup that this server can't hold yet. */
         LeftOut: {
             /** @description None of their books are here, or their owner is skipped. */
@@ -2224,9 +2434,13 @@ export interface components {
         };
         Location: {
             id: string;
-            /** @description `local` for a folder on the server, `s3` for one in a bucket. */
+            /**
+             * @description `local` for a folder on the server, `s3` for one in a bucket, `webdav` for one on
+             *     a WebDAV server.
+             */
             kind: string;
             last_error?: string | null;
+            left_alone?: components["schemas"]["LeftAlone"] | null;
             path: string;
             /** @description `unknown`, `online` or `offline`, as of the last scan. */
             status: string;
@@ -2273,6 +2487,7 @@ export interface components {
         /** @enum {string} */
         MatchMode: "all" | "any";
         Me: {
+            can_add_books: boolean;
             can_download: boolean;
             can_edit: boolean;
             can_manage_podcasts: boolean;
@@ -2306,12 +2521,22 @@ export interface components {
             /** @description Your account password. */
             current_password: string;
             name: string;
+            /** @description What it opens. The catalogue if left out. */
+            purpose?: components["schemas"]["AppPasswordPurpose"];
+        };
+        NewDownload: {
+            /** @description The `id` a search of that source gave. */
+            item_id: string;
+            library_id: string;
+            /** @description Which source, such as `gutenberg`. */
+            provider: string;
         };
         NewLibrary: {
             name: string;
             /** @description Folders on the server. */
             paths?: string[];
             s3?: components["schemas"]["NewS3"] | null;
+            webdav?: components["schemas"]["NewWebDav"] | null;
         };
         NewLocation: {
             path: string;
@@ -2345,6 +2570,7 @@ export interface components {
         };
         NewUser: {
             all_libraries: boolean;
+            can_add_books?: boolean;
             can_download: boolean;
             can_edit: boolean;
             can_manage_podcasts?: boolean;
@@ -2352,6 +2578,13 @@ export interface components {
             password: string;
             role: components["schemas"]["Role"];
             username: string;
+        };
+        NewWebDav: {
+            /** @description The folder that holds the media, such as `https://cloud.example.com/dav/books`. */
+            address: string;
+            password?: string;
+            /** @description Left empty, with the password, for a server that asks for neither. */
+            username?: string;
         };
         /** @description A paragraph of show notes. */
         NoteBlock: {
@@ -2567,6 +2800,34 @@ export interface components {
             /** Format: int64 */
             removed_editions: number;
         };
+        Queued: {
+            id: string;
+        };
+        QueuedBook: {
+            /** @description Separated by commas. */
+            authors: string;
+            /**
+             * Format: int64
+             * @description Bytes fetched so far.
+             */
+            bytes: number;
+            /** Format: int64 */
+            created_at: number;
+            error?: string | null;
+            /** Format: int64 */
+            files_done: number;
+            /** Format: int64 */
+            files_total: number;
+            id: string;
+            item_id: string;
+            library_id: string;
+            library_name: string;
+            provider: string;
+            /** @description Who asked. Only administrators see other people's. */
+            requested_by?: string | null;
+            state: components["schemas"]["DownloadState"];
+            title: string;
+        };
         ReadingProgress: {
             finished: boolean;
             /**
@@ -2576,7 +2837,8 @@ export interface components {
             fraction: number;
             /**
              * @description Where the reader was, in its own terms. EPUB: `chapter:character`, both from 0.
-             *     PDF and comics: the page, from 1.
+             *     PDF and comics: the page, from 1. A place taken from KOReader in an EPUB is an
+             *     estimate, `chapter:~fraction` or `~fraction`, with the fraction of the whole book.
              */
             location: string;
             /**
@@ -2683,6 +2945,11 @@ export interface components {
              */
             updated: number;
         };
+        /**
+         * @description What a search looks at.
+         * @enum {string}
+         */
+        SearchBy: "any" | "title" | "author";
         SeriesCover: {
             cover: components["schemas"]["Cover"];
             work_id: string;
@@ -2764,6 +3031,9 @@ export interface components {
             shared: boolean;
             /** Format: int64 */
             updated_at: number;
+        };
+        SourceChange: {
+            enabled: boolean;
         };
         Statistics: {
             /** @description Most listened to first. */
@@ -2850,6 +3120,7 @@ export interface components {
         /** @description Fields left out stay as they are. */
         UserPatch: {
             all_libraries?: boolean | null;
+            can_add_books?: boolean | null;
             can_download?: boolean | null;
             can_edit?: boolean | null;
             can_manage_podcasts?: boolean | null;
@@ -2859,6 +3130,10 @@ export interface components {
             password?: string | null;
             role?: components["schemas"]["Role"] | null;
             username?: string | null;
+        };
+        WebDavLogin: {
+            password: string;
+            username: string;
         };
         WorkDetail: components["schemas"]["WorkSummary"] & {
             description?: string | null;
@@ -3898,6 +4173,338 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonSummary"][];
+                };
+            };
+        };
+    };
+    content_destinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Destination"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    content_set_destination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DestinationChange"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    content_downloads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuedBook"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    content_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDownload"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Queued"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    content_dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    content_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentProviderInfo"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    content_set_provider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceChange"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    content_search: {
+        parameters: {
+            query?: {
+                /** @description Sent to the source. Empty browses what it has. */
+                q?: string | null;
+                by?: ("any" | "title" | "author") | null;
+                /** @description From 0. */
+                page?: number | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentResults"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -5486,6 +6093,48 @@ export interface operations {
             };
         };
     };
+    libraries_set_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebDavLogin"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     libraries_purge_missing: {
         parameters: {
             query?: never;
@@ -5596,6 +6245,55 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    libraries_add_webdav: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewWebDav"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

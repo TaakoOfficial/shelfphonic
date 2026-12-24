@@ -17,14 +17,16 @@ those as a choice, except the WebAuthn packages, which are under MPL-2.0 and nam
 | --- | --- | --- |
 | Web server | axum, tower-http, tokio, tokio-util, futures, bytes, mime_guess | MIT or MIT/Apache-2.0 |
 | Database | sqlx, which includes SQLite (public domain) | MIT/Apache-2.0 |
-| Security | argon2, bcrypt (only for imported passwords), jsonwebtoken, getrandom, subtle, blake3, ipnet, aws-lc-rs (stored keys) | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0, ISC |
+| Security | argon2, bcrypt (only for imported passwords), jsonwebtoken, getrandom, subtle, blake3, md-5 (KOReader only), ipnet, aws-lc-rs (stored keys) | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0, ISC |
 | Media | quick-xml, zip, image, unicode-normalization | MIT or MIT/Apache-2.0, Unicode-3.0 |
+| Reading Project Gutenberg's catalogue | csv (with csv-core) | MIT/Unlicense |
 | Passkeys | webauthn-rs, webauthn-rs-proto (with webauthn-rs-core, webauthn-attestation-ca and crypto-glue) | MPL-2.0 |
 | OpenID Connect | openidconnect (with oauth2), url, http | MIT, MIT/Apache-2.0 |
 | QR code for two-step sign-in | qrcode, without its image features | MIT/Apache-2.0 |
 | API description | utoipa, utoipa-axum | MIT/Apache-2.0 |
 | Watching folders | notify, same-file | CC0-1.0, MIT/Unlicense |
 | Remote storage | object_store, reqwest, with aws-lc for TLS and signing | MIT/Apache-2.0, ISC |
+| WebDAV listings | quick-xml, percent-encoding, httpdate | MIT, MIT/Apache-2.0 |
 | Everything else | clap, serde, serde_json, tracing, tracing-subscriber, thiserror, anyhow, uuid, async-trait, rust-embed, dunce, tempfile | MIT or MIT/Apache-2.0 |
 
 `deny.toml` ignores one advisory, RUSTSEC-2023-0071: a timing weakness in private-key

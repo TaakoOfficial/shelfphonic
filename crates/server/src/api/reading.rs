@@ -303,5 +303,6 @@ pub async fn report(
     responses((status = 204), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
 pub async fn forget(State(app): State<Shared>, viewer: Viewer, Path(id): Path<String>) -> Result<StatusCode> {
     reading::forget(&app.db, &viewer, &id).await?;
+    crate::koreader::forget(&app.db, &viewer, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

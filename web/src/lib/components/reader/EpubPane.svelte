@@ -4,7 +4,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { EpubView } from '#lib/reader/epub-view.svelte.ts';
 	import { gestures } from '#lib/reader/gestures.ts';
-	import { parseEpubLocation } from '#lib/reader/position.ts';
+	import { epubTarget } from '#lib/reader/position.ts';
 	import { settings, type Theme } from '#lib/reader/settings.svelte.ts';
 	import type { ViewProps } from '#lib/reader/view.ts';
 
@@ -31,9 +31,10 @@
 	export const next = () => view?.next();
 	export const previous = () => view?.previous();
 	export const seek = (value: number) => view?.seek(value / 1000);
+	const sizes = () => book.chapters.map((c) => c.size);
 	export function restore(location: string) {
-		const { chapter, offset } = parseEpubLocation(location);
-		void view?.goTo(chapter, { offset });
+		const { chapter, target } = epubTarget(location, sizes());
+		void view?.goTo(chapter, target);
 	}
 
 	function ready() {
@@ -65,8 +66,8 @@
 			clearTimeout(timer);
 		};
 		view = made;
-		const { chapter, offset } = parseEpubLocation(start);
-		void made.goTo(chapter, { offset });
+		const { chapter, target } = epubTarget(start, sizes());
+		void made.goTo(chapter, target);
 	}
 	onDestroy(() => tidy());
 

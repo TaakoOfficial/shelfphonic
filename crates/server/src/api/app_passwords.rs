@@ -5,7 +5,7 @@ use utoipa::ToSchema;
 
 use super::{Body, Path, Private, Shared};
 use crate::auth::Viewer;
-use crate::auth::app_passwords::AppPassword;
+use crate::auth::app_passwords::{AppPassword, AppPasswordPurpose};
 use crate::auth::extract::ClientInfo;
 use crate::error::{AppError, ErrorBody, Result};
 
@@ -14,6 +14,9 @@ use crate::error::{AppError, ErrorBody, Result};
 pub struct NewAppPassword {
     #[schema(min_length = 1, max_length = 100)]
     name: String,
+    /// What it opens. The catalogue if left out.
+    #[serde(default)]
+    purpose: AppPasswordPurpose,
     /// Your account password.
     current_password: String,
 }
@@ -43,8 +46,14 @@ pub async fn create(
     client: ClientInfo,
     Body(body): Body<NewAppPassword>,
 ) -> Result<Private<CreatedAppPassword>> {
-    let (entry, password) =
-        app.auth.create_app_password(&viewer, &body.name, &body.current_password, &client).await?;
+    let (entry, password) = app
+        .auth
+        .create_app_password(&viewer, &body.name, body.purpose, &body.current_password, &client)
+        .await?;
+    // Books are identified for KOReader only once somebody can ask about them.
+    if entry.purpose == AppPasswordPurpose::Koreader {
+        app.koreader.waiting.notify_one();
+    }
     Ok(Private(CreatedAppPassword { entry, password }))
 }
 

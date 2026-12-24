@@ -33,10 +33,11 @@ Ordered by priority within each phase.
 
 1. ~~Guarded outbound client (SSRF, redirects)~~ (done; a size limit comes with the first feature that reads whole answers)
 2. ~~Encrypted credential storage~~
-3. ~~S3 provider, used by libraries~~ (tested against Versity Gateway, since MinIO no longer publishes images; try Amazon S3 and others); WebDAV provider
-4. ~~Disk cache with single-flight and eviction~~; circuit breaker
+3. ~~S3 provider, used by libraries~~ (tested against Versity Gateway, since MinIO no longer publishes images; try Amazon S3 and others); ~~WebDAV provider~~ (done, [ADR 0020](../decisions/0020-webdav-and-resting-storage.md); try Nextcloud, Apache, nginx, rclone and a NAS)
+4. ~~Disk cache with single-flight and eviction~~; ~~circuit breaker~~
 5. ~~Ranged probing of remote media~~
-6. Content-provider interface; Gutenberg, Standard Ebooks and LibriVox connectors
+6. ~~Content-provider interface; Gutenberg, Standard Ebooks and LibriVox connectors~~ (done,
+   [ADR 0019](../decisions/0019-content-sources.md); try them against the real services)
 7. ~~Looking up details on Open Library, choosing field by field~~ (done, [ADR 0015](../decisions/0015-metadata.md)); more providers, matching many books at once
 8. PostgreSQL at full parity
 
@@ -45,7 +46,8 @@ Ordered by priority within each phase.
 ~~OPDS 1.2 catalogue~~ (done, [ADR 0011](../decisions/0011-opds.md)); try it with reading apps.
 ~~EPUB, PDF and CBZ readers~~ (done, [ADR 0010](../decisions/0010-reading.md)); try them in Safari
 and on real phones; ~~report reading places to apps~~ (done; saving them from apps is left); CBR, ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
-feeds, then video; ~~the app API~~ (done, try it with real apps), converting episodes not downloaded), KOReader and Kobo sync, requests,
+feeds, then video; ~~the app API~~ (done, try it with real apps), converting episodes not downloaded), ~~KOReader progress sync~~ (done, [ADR 0021](../decisions/0021-koreader-sync.md); try it on devices),
+Kobo sync (left out, see ADR 0021), requests,
 ~~smart collections, statistics, typo-tolerant search~~ (done,
 [ADR 0014](../decisions/0014-statistics-and-smart-collections.md); ~~show smart collections to apps~~ (done, read-only)), ~~Calibre libraries~~ (done,
 [ADR 0015](../decisions/0015-metadata.md)); try one that Calibre itself made.

@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use shelfphonic_storage::{
-    Cache, Cached, LocalStorage, Outbound, S3Config, S3Error, S3Storage, StorageError, StorageProvider,
+    Breaker, Cache, Cached, Guarded, LocalStorage, Outbound, Resting, S3Config, S3Error, S3Storage,
+    StorageError, StorageProvider, WebDavConfig, WebDavError, WebDavStorage,
 };
 use sqlx::{FromRow, SqlitePool};
 use tokio::sync::Mutex;
@@ -15,19 +16,31 @@ use crate::config::Config;
 use crate::secrets::Secrets;
 
 const LOST_KEYS: &str = "the stored keys for this bucket can't be read; enter them again";
+const LOST_LOGIN: &str = "the stored sign-in for this server can't be read; enter it again";
 
 pub struct Remotes {
     cache: Arc<Cache>,
     outbound: Outbound,
     secrets: Secrets,
     /// Providers in use, by location.
-    open: Mutex<HashMap<String, Arc<dyn StorageProvider>>>,
+    open: Mutex<HashMap<String, Open>>,
+}
+
+struct Open {
+    storage: Arc<dyn StorageProvider>,
+    breaker: Arc<Breaker>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Keys {
     access_key: String,
     secret_key: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Login {
+    username: String,
+    password: String,
 }
 
 #[derive(FromRow)]
@@ -89,6 +102,40 @@ impl Remotes {
         }))
     }
 
+    /// A provider for a WebDAV folder that is not saved, to see whether it works.
+    pub fn try_out_webdav(&self, config: &WebDavConfig) -> Result<WebDavStorage, WebDavError> {
+        WebDavStorage::new(config, &self.outbound)
+    }
+
+    /// The sign-in as it goes into the database.
+    pub fn seal_login(&self, location_id: &str, config: &WebDavConfig) -> anyhow::Result<Vec<u8>> {
+        let login = Login { username: config.username.clone(), password: config.password.clone() };
+        self.secrets.seal(&serde_json::to_vec(&login)?, location_id)
+    }
+
+    /// The saved settings of a WebDAV folder, and whether its sign-in can still be read.
+    pub async fn webdav_settings(
+        &self,
+        pool: &SqlitePool,
+        location_id: &str,
+    ) -> Result<Option<(WebDavConfig, bool)>, sqlx::Error> {
+        let row: Option<(String, Vec<u8>)> =
+            sqlx::query_as("SELECT address, credentials FROM webdav_locations WHERE location_id = ?")
+                .bind(location_id)
+                .fetch_optional(pool)
+                .await?;
+        Ok(row.map(|(address, credentials)| {
+            let login = self
+                .secrets
+                .open(&credentials, location_id)
+                .and_then(|plain| serde_json::from_slice::<Login>(&plain).ok());
+            let readable = login.is_some();
+            let Login { username, password } =
+                login.unwrap_or(Login { username: String::new(), password: String::new() });
+            (WebDavConfig { address, username, password }, readable)
+        }))
+    }
+
     pub async fn open(
         &self,
         pool: &SqlitePool,
@@ -99,27 +146,54 @@ impl Remotes {
         let unavailable = |reason: String| StorageError::Unavailable(reason);
         match provider {
             "local" => Ok(Arc::new(LocalStorage::new(path))),
-            "s3" => {
+            "s3" | "webdav" => {
                 // Held while loading, so that `reload` can't be overtaken by old settings.
                 let mut open = self.open.lock().await;
-                if let Some(storage) = open.get(location_id) {
-                    return Ok(storage.clone());
+                if let Some(found) = open.get(location_id) {
+                    return Ok(found.storage.clone());
                 }
-                let config = self
-                    .settings(pool, location_id)
-                    .await
-                    .map_err(|e| unavailable(e.to_string()))?
-                    .ok_or(StorageError::NotFound)?;
-                if config.secret_key.is_empty() {
-                    return Err(unavailable(LOST_KEYS.into()));
-                }
-                let inner = self.try_out(&config).map_err(|e| unavailable(e.to_string()))?;
+                let database = |e: sqlx::Error| unavailable(e.to_string());
+                let inner: Arc<dyn StorageProvider> = if provider == "s3" {
+                    let config = self
+                        .settings(pool, location_id)
+                        .await
+                        .map_err(database)?
+                        .ok_or(StorageError::NotFound)?;
+                    if config.secret_key.is_empty() {
+                        return Err(unavailable(LOST_KEYS.into()));
+                    }
+                    Arc::new(self.try_out(&config).map_err(|e| unavailable(e.to_string()))?)
+                } else {
+                    let (config, readable) = self
+                        .webdav_settings(pool, location_id)
+                        .await
+                        .map_err(database)?
+                        .ok_or(StorageError::NotFound)?;
+                    if !readable {
+                        return Err(unavailable(LOST_LOGIN.into()));
+                    }
+                    Arc::new(self.try_out_webdav(&config).map_err(|e| unavailable(e.to_string()))?)
+                };
+                let breaker = Arc::new(Breaker::default());
+                let guarded = Arc::new(Guarded::new(inner, breaker.clone()));
                 let storage: Arc<dyn StorageProvider> =
-                    Arc::new(Cached::new(Arc::new(inner), self.cache.clone(), location_id));
-                open.insert(location_id.to_owned(), storage.clone());
+                    Arc::new(Cached::new(guarded, self.cache.clone(), location_id));
+                open.insert(location_id.to_owned(), Open { storage: storage.clone(), breaker });
                 Ok(storage)
             }
             other => Err(unavailable(format!("unknown provider {other}"))),
+        }
+    }
+
+    /// Why a location is being left alone and for how long, if it is.
+    pub async fn resting(&self, location_id: &str) -> Option<Resting> {
+        self.open.lock().await.get(location_id)?.breaker.resting()
+    }
+
+    /// Tries a location again at once, as someone who asks for a scan expects.
+    pub async fn wake(&self, location_id: &str) {
+        if let Some(found) = self.open.lock().await.get(location_id) {
+            found.breaker.wake();
         }
     }
 

@@ -5,6 +5,7 @@
 	import {
 		Activity,
 		BookOpen,
+		BookPlus,
 		ChartColumn,
 		Folder,
 		HardDriveDownload,
@@ -186,6 +187,11 @@
 							<Activity size={19} />
 						</a>
 					{/if}
+					{#if session.user?.can_add_books}
+						<a href="/add" class="icon add" aria-label="Add books" title="Add books">
+							<BookPlus size={19} />
+						</a>
+					{/if}
 					<a href="/downloads" class="icon" aria-label="On this device" title="On this device">
 						<HardDriveDownload size={19} />
 					</a>
@@ -262,6 +268,9 @@
 	@media (max-width: 30rem) {
 		.icon {
 			width: 2.25rem;
+		}
+		.add {
+			display: none;
 		}
 	}
 	.icon:hover {

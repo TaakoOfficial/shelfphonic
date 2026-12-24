@@ -16,7 +16,8 @@ const MAX_LOCATION: usize = 200;
 #[derive(Debug, Clone, PartialEq, Serialize, FromRow, ToSchema)]
 pub struct ReadingProgress {
     /// Where the reader was, in its own terms. EPUB: `chapter:character`, both from 0.
-    /// PDF and comics: the page, from 1.
+    /// PDF and comics: the page, from 1. A place taken from KOReader in an EPUB is an
+    /// estimate, `chapter:~fraction` or `~fraction`, with the fraction of the whole book.
     pub location: String,
     /// How much of the book, from 0 to 1.
     pub fraction: f64,
@@ -80,6 +81,32 @@ pub async fn report(
     check(db, viewer, edition_id).await?;
     let at = now_ms().saturating_sub(report.age_ms);
     let finished = report.finished.unwrap_or(report.fraction >= 1.0);
+    store(db, viewer, edition_id, &report.location, report.fraction, finished, at).await
+}
+
+/// Stores a place reached at `at`, unless something newer is known. For places that arrive
+/// by another protocol; reaching the end finishes the book.
+pub async fn record(
+    db: &Db,
+    viewer: &Viewer,
+    edition_id: &str,
+    location: &str,
+    fraction: f64,
+    at: i64,
+) -> Result<ReadingProgress> {
+    check(db, viewer, edition_id).await?;
+    store(db, viewer, edition_id, location, fraction, fraction >= 1.0, at).await
+}
+
+async fn store(
+    db: &Db,
+    viewer: &Viewer,
+    edition_id: &str,
+    location: &str,
+    fraction: f64,
+    finished: bool,
+    at: i64,
+) -> Result<ReadingProgress> {
     let mut tx = db.write.begin().await?;
     sqlx::query(
         "INSERT INTO reading (user_id, edition_id, location, fraction, finished, updated_at, started_at,
@@ -92,8 +119,8 @@ pub async fn report(
     )
     .bind(&viewer.user_id)
     .bind(edition_id)
-    .bind(&report.location)
-    .bind(report.fraction)
+    .bind(location)
+    .bind(fraction)
     .bind(finished)
     .bind(at)
     .execute(&mut *tx)

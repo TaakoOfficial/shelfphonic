@@ -56,6 +56,11 @@ impl Outbound {
         Self { allowed: allowed.into(), only_allowed: false }
     }
 
+    /// The same rules, but for the listed networks only.
+    pub(crate) fn only_listed(&self) -> Self {
+        Self { only_allowed: true, ..self.clone() }
+    }
+
     pub fn permits(&self, address: IpAddr) -> bool {
         // An IPv4 address written as IPv6 is judged as what it is.
         let address = address.to_canonical();
@@ -154,8 +159,7 @@ impl Outbound {
         time: Duration,
     ) -> Result<http::Response<Vec<u8>>, OutboundError> {
         let url = Url::parse(&request.uri().to_string()).map_err(|_| OutboundError::BadAddress)?;
-        let mut rules = self.clone();
-        rules.only_allowed = url.scheme() == "http";
+        let rules = if url.scheme() == "http" { self.only_listed() } else { self.clone() };
         rules.reachable(&url)?;
         let exchange = async {
             let request = reqwest::Request::try_from(request).map_err(reqwest::Error::without_url)?;
@@ -178,7 +182,7 @@ impl Outbound {
     }
 
     /// What can be judged of an address before connecting. Names are judged on connecting.
-    fn reachable(&self, url: &Url) -> Result<(), OutboundError> {
+    pub(crate) fn reachable(&self, url: &Url) -> Result<(), OutboundError> {
         if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some()
         {
             return Err(OutboundError::BadAddress);

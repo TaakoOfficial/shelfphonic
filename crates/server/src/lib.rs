@@ -7,11 +7,13 @@ pub mod auth;
 mod bookmarks;
 pub mod catalog;
 pub mod config;
+mod content;
 pub mod db;
 mod delivery;
 pub mod error;
 mod import;
 pub mod jobs;
+mod koreader;
 mod listening;
 mod lists;
 mod metadata;
@@ -62,6 +64,8 @@ pub struct App {
     /// Held while part of a book is unpacked and sent, which takes memory.
     reading: Arc<tokio::sync::Semaphore>,
     podcasts: podcasts::Podcasts,
+    koreader: koreader::Sync,
+    content: content::Content,
 }
 
 /// Something that open apps want to hear about.
@@ -108,6 +112,8 @@ impl App {
             converting: transcode::Waiting::default(),
             reading: Arc::new(tokio::sync::Semaphore::new(8)),
             podcasts: podcasts::Podcasts::new(&config)?,
+            koreader: koreader::Sync::default(),
+            content: content::Content::new(&config)?,
             config,
             db,
         });
@@ -118,6 +124,8 @@ impl App {
         tokio::spawn(jobs::work(Arc::downgrade(&app)));
         tokio::spawn(podcasts::refresh_work(Arc::downgrade(&app)));
         tokio::spawn(podcasts::download_work(Arc::downgrade(&app)));
+        tokio::spawn(koreader::work(Arc::downgrade(&app)));
+        tokio::spawn(content::download_work(Arc::downgrade(&app)));
         if app.config.watch_delay > 0 {
             tokio::spawn(watch::run(Arc::downgrade(&app)));
         }

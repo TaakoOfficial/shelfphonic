@@ -13,10 +13,13 @@ the browser.
 | `SHELFPHONIC_SETUP_TOKEN` | none | When set, creating the first account requires this value |
 | `SHELFPHONIC_METRICS_TOKEN` | none | At least 16 characters. When set, [`/metrics`](#metrics) answers requests that carry it. |
 | `SHELFPHONIC_APP_API` | `true` | `false` turns off the [API for Audiobookshelf apps](../abs-compatibility/README.md) |
-| `SHELFPHONIC_OUTBOUND_ALLOW` | none | Addresses or networks, separated by commas, on your own network that an S3 server may be at, such as `192.168.1.10`. Public addresses need no entry. Link-local and cloud metadata addresses are always refused. |
+| `SHELFPHONIC_OUTBOUND_ALLOW` | none | Addresses or networks, separated by commas, on your own network that an S3 or WebDAV server may be at, such as `192.168.1.10`. Public addresses need no entry. Link-local and cloud metadata addresses are always refused. |
 | `SHELFPHONIC_PUBLIC_URL` | none | The address people use, such as `https://books.example.com`, with no path. Needed for [passkeys](../user-guide.md#passkeys), which also require https (or `localhost`) and a host name rather than an IP address, and for [signing in with a provider](../user-guide.md#signing-in-with-a-provider). |
 | `SHELFPHONIC_OIDC_ALLOW` | none | Addresses or networks, separated by commas, on your own network that the OpenID Connect provider may be at. Public providers need no entry and must use https; plain http is only ever sent to a listed address. |
 | `SHELFPHONIC_OPENLIBRARY_URL`, `SHELFPHONIC_OPENLIBRARY_COVERS_URL` | `https://openlibrary.org`, `https://covers.openlibrary.org` | Where [looked-up details](../user-guide.md#looking-up-details) come from. Only needed for testing against a stand-in. Nothing is asked until an administrator turns it on. |
+| `SHELFPHONIC_GUTENBERG_MIRROR_URL` | `https://gutenberg.pglaf.org` | The Project Gutenberg mirror that [added books](../user-guide.md#adding-free-books) come from. Use a mirror, not the main site, which forbids automated use. |
+| `SHELFPHONIC_STANDARD_EBOOKS_URL`, `SHELFPHONIC_LIBRIVOX_URL` | `https://standardebooks.org`, `https://librivox.org` | The other sources of free books. Only needed for testing against a stand-in. Nothing is asked of a source until an administrator turns it on. |
+| `SHELFPHONIC_CONTENT_MAX_BOOK_MB` | `4096` | The largest book, all its files together, that is added from a source |
 | `SHELFPHONIC_PODCAST_ALLOW` | none | The same, for podcast feeds and their audio and artwork. Needed only for a feed on your own network. |
 | `SHELFPHONIC_PODCAST_MAX_MB` | `10240` | Space for downloaded podcast episodes in all, in the data folder |
 | `SHELFPHONIC_PODCAST_MAX_EPISODE_MB` | `500` | The largest episode that is downloaded or played |

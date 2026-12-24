@@ -27,12 +27,14 @@ Server modules:
 | `bookmarks` | Places people marked in a recording |
 | `lists` | Collections and playlists, and who may change them |
 | `podcasts` | Feeds, episodes, downloads, streaming, and places in episodes |
+| `content` | Sources of free books, the queue of books being fetched, and where they are put |
 | `smart` | Smart collections; the rules themselves are compiled in `catalog` |
 | `statistics` | A person's own numbers, from listening sessions and finished books |
 | `import` | Reads an Audiobookshelf backup and matches its people and books to those here |
 | `jobs` | Durable queue, cancel, pause, resume, crash recovery |
 | `api` | Native `/api/v1` handlers. Thin: parse, authorize, call a module |
 | `opds` | The OPDS catalogue for reading apps. Writes Atom; asks `catalog` and `auth` for everything |
+| `koreader` | KOReader's progress sync: identifying ebooks, and translating places |
 | `metrics` | Counts for Prometheus, behind a token |
 | `web` | Embedded web client and security headers |
 

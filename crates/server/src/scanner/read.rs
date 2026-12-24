@@ -208,7 +208,9 @@ async fn read_sidecar(task: &Task) -> Result<(Option<BookTags>, Option<String>),
     let bytes = match bytes.await {
         Ok(bytes) => bytes,
         Err(error) if storage.capabilities().copies => return Err(fetch_failure(storage, error).await),
-        Err(error @ StorageError::Unavailable(_)) => return Err(ReadFailure::Offline(error.to_string())),
+        Err(error @ (StorageError::Unavailable(_) | StorageError::Resting { .. })) => {
+            return Err(ReadFailure::Offline(error.to_string()));
+        }
         Err(error) => {
             tracing::warn!(file = %key, %error, "cannot read a Calibre record");
             return Ok((None, Some(TRY_AGAIN.to_owned())));
@@ -252,7 +254,9 @@ async fn local_path(
         Ok(Some(path)) => Ok(Ok(path)),
         Ok(None) => Ok(Err("this storage type can't be scanned yet".into())),
         Err(e) if storage.capabilities().copies => Err(fetch_failure(storage, e).await),
-        Err(e @ StorageError::Unavailable(_)) => Err(ReadFailure::Offline(e.to_string())),
+        Err(e @ (StorageError::Unavailable(_) | StorageError::Resting { .. })) => {
+            Err(ReadFailure::Offline(e.to_string()))
+        }
         Err(e) => Ok(Err(e.to_string())),
     }
 }

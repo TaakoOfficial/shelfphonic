@@ -5,6 +5,7 @@
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import WebDavFields from '#lib/components/WebDavFields.svelte';
 	import { count, when } from '#lib/format.ts';
 	import { Task } from '#lib/task.svelte.ts';
 
@@ -28,6 +29,11 @@
 	/** The bucket whose keys are being replaced, or ''. */
 	let rekeying = $state('');
 	let keys = $state({ access_key: '', secret_key: '' });
+	const emptyWebDav = () => ({ address: '', username: '', password: '' });
+	let webdav = $state(emptyWebDav());
+	/** The WebDAV folder whose sign-in is being replaced, or ''. */
+	let signingIn = $state('');
+	let login = $state({ username: '', password: '' });
 	let confirmDelete: Confirm;
 	let confirmPurge: Confirm;
 	let confirmFolder: Confirm;
@@ -78,6 +84,33 @@
 			await goto('/activity');
 		});
 	}
+	function addWebDav(event: SubmitEvent) {
+		event.preventDefault();
+		void task.run(async () => {
+			await ok(api.POST('/api/v1/libraries/{id}/webdav', { params, body: webdav }));
+			webdav = emptyWebDav();
+			await goto('/activity');
+		});
+	}
+	function startSigningIn(location: string) {
+		login = { username: '', password: '' };
+		signingIn = signingIn === location ? '' : location;
+	}
+	function replaceLogin(event: SubmitEvent) {
+		event.preventDefault();
+		void task.run(async () => {
+			const path = { id: library.id, location_id: signingIn };
+			await ok(
+				api.PUT('/api/v1/libraries/{id}/locations/{location_id}/login', {
+					params: { path },
+					body: login
+				})
+			);
+			signingIn = '';
+			await goto('/activity');
+		});
+	}
+	const minutes = (seconds: number) => count(Math.max(1, Math.ceil(seconds / 60)), 'minute');
 	const removeFolder = () =>
 		task.run(async () => {
 			const path = { id: library.id, location_id: doomed.id };
@@ -133,7 +166,13 @@
 			>
 				<span class="min-w-0 flex-1">
 					<span class="break-all">{location.path}</span>
-					{#if location.status === 'offline'}
+					{#if location.left_alone}
+						<span class="block text-sm text-danger">
+							Keeps failing: {location.left_alone.reason}. It is left alone and tried again in about
+							{minutes(location.left_alone.retry_in_seconds)}. Its books are kept. “Scan now” tries
+							at once.
+						</span>
+					{:else if location.status === 'offline'}
 						<span class="block text-sm text-danger">Can't be read: {location.last_error}</span>
 					{/if}
 				</span>
@@ -145,6 +184,15 @@
 						onclick={() => startRekeying(location.id)}
 					>
 						Change keys
+					</button>
+				{:else if location.kind === 'webdav'}
+					<button
+						class="button shrink-0"
+						disabled={task.busy}
+						aria-expanded={signingIn === location.id}
+						onclick={() => startSigningIn(location.id)}
+					>
+						Change sign-in
 					</button>
 				{/if}
 				{#if library.locations.length > 1}
@@ -181,6 +229,26 @@
 						</button>
 					</form>
 				{/if}
+				{#if signingIn === location.id}
+					<form class="flex w-full max-w-md flex-col gap-3" onsubmit={replaceLogin}>
+						<Field
+							label="New user name"
+							bind:value={login.username}
+							autocomplete="off"
+							autocapitalize="none"
+							spellcheck={false}
+						/>
+						<Field
+							label="New password"
+							type="password"
+							bind:value={login.password}
+							autocomplete="off"
+						/>
+						<button class="button button-main self-start" disabled={task.busy}>
+							Save sign-in and scan
+						</button>
+					</form>
+				{/if}
 			</li>
 		{/each}
 	</ul>
@@ -199,6 +267,13 @@
 				<form class="mt-2 flex max-w-md flex-col gap-4" onsubmit={addBucket}>
 					<BucketFields bind:bucket />
 					<button class="button self-start" disabled={task.busy}>Add bucket and scan</button>
+				</form>
+			</details>
+			<details>
+				<summary class="cursor-pointer py-2 font-medium">Add a folder on a WebDAV server</summary>
+				<form class="mt-2 flex max-w-md flex-col gap-4" onsubmit={addWebDav}>
+					<WebDavFields bind:folder={webdav} />
+					<button class="button self-start" disabled={task.busy}>Add WebDAV folder and scan</button>
 				</form>
 			</details>
 			<div class="flex flex-col gap-1.5">

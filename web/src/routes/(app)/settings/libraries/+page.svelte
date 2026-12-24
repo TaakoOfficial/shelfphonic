@@ -4,6 +4,7 @@
 	import BucketFields from '#lib/components/BucketFields.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import WebDavFields from '#lib/components/WebDavFields.svelte';
 	import { count } from '#lib/format.ts';
 	import { Task } from '#lib/task.svelte.ts';
 	import LibraryCard from './LibraryCard.svelte';
@@ -12,7 +13,8 @@
 	let { data } = $props();
 	let name = $state('');
 	let path = $state('');
-	let place = $state<'folder' | 'bucket'>('folder');
+	let place = $state<'folder' | 'bucket' | 'webdav'>('folder');
+	let webdav = $state({ address: '', username: '', password: '' });
 	let bucket = $state({
 		endpoint: '',
 		region: '',
@@ -25,7 +27,12 @@
 
 	async function add(event: SubmitEvent) {
 		event.preventDefault();
-		const body = place === 'folder' ? { name, paths: [path] } : { name, s3: bucket };
+		const body =
+			place === 'folder'
+				? { name, paths: [path] }
+				: place === 'bucket'
+					? { name, s3: bucket }
+					: { name, webdav };
 		const added = await adding.run(() => ok(api.POST('/api/v1/libraries', { body })));
 		if (added) await goto('/activity');
 	}
@@ -65,6 +72,10 @@
 				<input type="radio" value="bucket" bind:group={place} />
 				In an S3 bucket
 			</label>
+			<label class="flex min-h-11 items-center gap-2">
+				<input type="radio" value="webdav" bind:group={place} />
+				On a WebDAV server
+			</label>
 		</fieldset>
 		{#if place === 'folder'}
 			<Field
@@ -75,8 +86,10 @@
 				spellcheck={false}
 				required
 			/>
-		{:else}
+		{:else if place === 'bucket'}
 			<BucketFields bind:bucket />
+		{:else}
+			<WebDavFields bind:folder={webdav} />
 		{/if}
 		{#if adding.error}<Notice>{adding.error}</Notice>{/if}
 		<button class="button button-main self-start" disabled={adding.busy}>Add and scan</button>

@@ -9,6 +9,7 @@
 		...(session.user?.role === 'admin'
 			? [
 					{ href: '/settings/libraries', label: 'Libraries' },
+					{ href: '/settings/sources', label: 'Content sources' },
 					{ href: '/settings/people', label: 'People' },
 					{ href: '/settings/sign-in', label: 'Sign-in provider' },
 					{ href: '/settings/import', label: 'Import' }

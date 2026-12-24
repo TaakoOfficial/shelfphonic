@@ -36,6 +36,8 @@ account to run.
 - Two-step sign-in with an authenticator app, for those who want it
 - Passkeys, and signing in through your own OpenID Connect provider
 - Metrics for Prometheus, off unless you turn them on
+- [Free books](docs/user-guide.md#adding-free-books) from Project Gutenberg, Standard Ebooks and
+  LibriVox, fetched into your library, each source off until you turn it on
 - [Podcasts](docs/user-guide.md#podcasts) from RSS feeds, played through your server or downloaded
   to it, with OPML import and export
 - A private history of what you listened to and for how long
@@ -45,6 +47,8 @@ account to run.
   each audiobook, bookmarks, history, collections and playlists, with a trial run first
 - An [OPDS catalogue](docs/user-guide.md#reading-apps) so e-reader apps can browse, search and
   download ebooks, each with its own password. No reading app has been tested yet.
+- [KOReader progress sync](docs/user-guide.md#koreader-progress-sync), so your place follows you
+  between an e-reader and the web app. No device has been tested yet.
 - A documented [HTTP API](docs/api/README.md)
 - Dark and light themes, phone to desktop, keyboard and screen reader support
 
@@ -76,12 +80,17 @@ Before letting other computers reach it, read
   reading places are offered to them, but no real app has been tried with any of it.
 - Saving a reading place from a phone app
 - Converting has only been tried in Chromium; Safari may refuse the web player's stream. Files in
-  an S3 bucket are never converted.
+  an S3 bucket or on a WebDAV server are never converted.
 - Tested support for OPDS reading apps, and OPDS 2.0
+- Kobo's built-in sync ([why](docs/decisions/0021-koreader-sync.md#kobo)), and KOReader sync tried on
+  a real device
 - CBR comics
+- Searching the whole of Standard Ebooks, which is open to its supporters only. The sources of free
+  books have only been tried against stand-ins, not the real services.
 - Video podcasts
 - MOBI, AZW3 and FB2 can't be read in the browser, only downloaded
-- WebDAV and other remote storage besides S3. Folders your system has mounted do work.
+- Remote storage besides S3 and WebDAV. Folders your system has mounted do work.
+- WebDAV has only been tried against stand-ins in the tests, not against a real server
 - Passkeys have only been tried with Chromium's virtual authenticator, and provider sign-in only
   against a test provider
 - Requiring two-step sign-in or passkeys of administrators

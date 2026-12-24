@@ -24,7 +24,8 @@ enables per location, so a read-only source cannot be written to by mistake.
 |---|---|
 | Local filesystem, including mounted shares | Implemented |
 | S3-compatible | Implemented. Tried against Versity Gateway; not yet against Amazon S3 itself |
-| WebDAV, authorized HTTP | Phase 3 |
+| WebDAV | Implemented. Tried against stand-ins only, no real server yet |
+| Authorized HTTP | Phase 3 |
 
 **Outbound rules.** A remote provider connects only through `Outbound`: public addresses, plus
 private networks the person running the server lists, which is where a NAS or a MinIO server
@@ -35,6 +36,16 @@ that can't be listed makes the provider unavailable, never its files missing. Ev
 listing is checked, because an answer that isn't one, or is cut off, would otherwise pass for an
 empty or smaller bucket. A name that can't be used on this system marks its folder unreadable.
 
+**WebDAV.** Only `PROPFIND`, one folder level at a time, and `GET` are sent. Only names directly
+inside the folder asked about count, addresses in an answer are never connected to, and what
+can't be listed whole is reported as unreadable. The password goes only to the configured server,
+and over plain HTTP only on a listed network. A server that ignores `Range` has parts served from
+the cache. See [ADR 0020](../decisions/0020-webdav-and-resting-storage.md).
+
+**Circuit breaker.** `Guarded` wraps each remote provider. After five failures in a row the
+location is left alone, for 30 seconds at first and up to 10 minutes, and requests fail with
+`Resting` without reaching the server. A scan someone starts tries at once.
+
 **Cache.** `Cached` wraps a remote provider and gives it a `local_path`: the object is downloaded
 once, checked for length, and kept until space is needed. A changed object gets a new copy. Two
 requests for the same file wait for one download. Playing and downloading don't use it. When a
@@ -44,8 +55,6 @@ copy can't be had, a scan leaves what it knows about that book unchanged.
 given an address on the loopback interface that passes its range requests on to the provider. If a
 file doesn't arrive whole, what FFprobe made of it is thrown away. EPUBs and cover images are
 fetched into the cache.
-
-Still to come: a circuit breaker for a server that is down.
 
 **Local provider.** Symbolic links are not followed when listing. On read, the resolved
 path must still be inside the resolved root.

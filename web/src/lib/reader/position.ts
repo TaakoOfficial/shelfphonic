@@ -15,6 +15,27 @@ export function parseEpubLocation(location: string | undefined): {
 	return { chapter: Number(match?.[1] ?? 0), offset: Number(match?.[2] ?? 0) };
 }
 
+/**
+ * Where to open an EPUB at a saved location. One taken from KOReader is an estimate,
+ * `chapter:~fraction` or `~fraction`: the chapter is certain if given, and the point in it
+ * follows from how far through the whole book the place was.
+ */
+export function epubTarget(
+	location: string | undefined,
+	sizes: number[]
+): { chapter: number; target: { offset: number } | { within: number } } {
+	const match = /^(?:(\d+):)?~(\d+(?:\.\d+)?)$/.exec(location ?? '');
+	if (!match) {
+		const { chapter, offset } = parseEpubLocation(location);
+		return { chapter, target: { offset } };
+	}
+	const guess = epubAt(sizes, Number(match[2]));
+	const chapter = match[1] === undefined ? guess.chapter : Number(match[1]);
+	// An estimate that falls outside the known chapter is held at its nearer end.
+	const within = chapter === guess.chapter ? guess.within : chapter > guess.chapter ? 0 : 0.999;
+	return { chapter, target: { within: Math.min(within, 0.999) } };
+}
+
 /** A page number, kept within the book. */
 export function parsePage(location: string | undefined, pages: number): number {
 	const page = Math.trunc(Number(location));

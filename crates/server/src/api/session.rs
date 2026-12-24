@@ -74,6 +74,7 @@ pub struct Me {
     can_download: bool,
     can_edit: bool,
     can_manage_podcasts: bool,
+    can_add_books: bool,
 }
 
 fn set_cookie(
@@ -99,7 +100,8 @@ pub(super) async fn respond(
     let user: Me = sqlx::query_as(
         "SELECT id, username, role, can_download OR role = 'admin' AS can_download,
                 can_edit OR role = 'admin' AS can_edit,
-                can_manage_podcasts OR role = 'admin' AS can_manage_podcasts FROM users WHERE id = ?",
+                can_manage_podcasts OR role = 'admin' AS can_manage_podcasts,
+                can_add_books OR role = 'admin' AS can_add_books FROM users WHERE id = ?",
     )
     .bind(&tokens.user_id)
     .fetch_one(&app.db.write)
@@ -204,6 +206,7 @@ pub async fn me(viewer: Viewer) -> Private<Me> {
         can_download: viewer.can_download(),
         can_edit: viewer.can_edit(),
         can_manage_podcasts: viewer.can_manage_podcasts(),
+        can_add_books: viewer.can_add_books(),
         id: viewer.user_id,
         username: viewer.username,
     })

@@ -73,6 +73,33 @@ pub struct Config {
     )]
     pub openlibrary_covers_url: String,
 
+    /// The Project Gutenberg mirror that books and the catalogue are fetched from, once an
+    /// administrator has turned that source on. Its main site does not allow automated use.
+    #[arg(
+        long,
+        env = "SHELFPHONIC_GUTENBERG_MIRROR_URL",
+        default_value = "https://gutenberg.pglaf.org",
+        global = true
+    )]
+    pub gutenberg_mirror_url: String,
+
+    /// Where Standard Ebooks is. Changed only to use a stand-in for testing.
+    #[arg(
+        long,
+        env = "SHELFPHONIC_STANDARD_EBOOKS_URL",
+        default_value = "https://standardebooks.org",
+        global = true
+    )]
+    pub standard_ebooks_url: String,
+
+    /// Where the LibriVox catalogue is. Changed only to use a stand-in for testing.
+    #[arg(long, env = "SHELFPHONIC_LIBRIVOX_URL", default_value = "https://librivox.org", global = true)]
+    pub librivox_url: String,
+
+    /// Megabytes that one book added from a free source may take.
+    #[arg(long, env = "SHELFPHONIC_CONTENT_MAX_BOOK_MB", default_value_t = 4096, global = true)]
+    pub content_max_book_mb: u64,
+
     /// Megabytes of local copies to keep of files that are in a bucket.
     #[arg(long, env = "SHELFPHONIC_CACHE_MB", default_value_t = 10240, global = true)]
     pub cache_mb: u64,
@@ -190,6 +217,11 @@ impl Config {
             && url.query().is_none()
             && url.fragment().is_none();
         plain.then_some(url)
+    }
+
+    /// Catalogues kept from sources of free books. Safe to delete at any time.
+    pub fn content_dir(&self) -> PathBuf {
+        self.data_dir.join("content")
     }
 
     /// Downloaded podcast episodes.

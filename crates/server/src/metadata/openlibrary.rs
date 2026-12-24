@@ -81,7 +81,7 @@ enum Text {
 
 type Cached = HashMap<String, (Instant, Arc<Vec<u8>>)>;
 
-type Waiting = Arc<Mutex<HashMap<String, u8>>>;
+pub type Waiting = Arc<Mutex<HashMap<String, u8>>>;
 
 /// One of a person's places in the queue, given back when dropped.
 #[derive(Debug)]
@@ -102,7 +102,7 @@ impl Drop for Turn {
     }
 }
 
-fn take_turn(waiting: &Waiting, person: &str) -> Result<Turn> {
+pub fn take_turn(waiting: &Waiting, person: &str) -> Result<Turn> {
     let mut counts = waiting.lock().unwrap_or_else(PoisonError::into_inner);
     let count = counts.entry(person.to_owned()).or_default();
     if *count >= PER_PERSON {

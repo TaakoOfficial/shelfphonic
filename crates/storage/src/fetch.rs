@@ -83,12 +83,24 @@ impl Outbound {
     /// none may go from HTTPS to HTTP. `headers` are sent at every step, so they must not
     /// hold anything secret.
     pub async fn fetch(&self, address: &str, headers: &[(&str, &str)]) -> Result<Fetched, FetchError> {
+        self.fetch_within(address, "Shelfphonic", headers, &|_| true).await
+    }
+
+    /// Like [`Outbound::fetch`], under the given `User-Agent`, and following a redirect
+    /// only where `follow` allows.
+    pub async fn fetch_within(
+        &self,
+        address: &str,
+        agent: &str,
+        headers: &[(&str, &str)],
+        follow: &(dyn Fn(&Url) -> bool + Send + Sync),
+    ) -> Result<Fetched, FetchError> {
         let mut url = self.check_resource(address)?;
         for _ in 0..=MAX_REDIRECTS {
             let mut request = self
                 .client(&url)?
                 .get(url.clone())
-                .header(USER_AGENT, "Shelfphonic")
+                .header(USER_AGENT, agent)
                 .header(ACCEPT_ENCODING, "identity");
             for (name, value) in headers {
                 if let Ok(name) = name.parse::<HeaderName>() {
@@ -116,6 +128,10 @@ impl Outbound {
                     .ok_or(FetchError::Unreachable)?;
                 if url.scheme() == "https" && next.scheme() != "https" {
                     return Err(FetchError::Downgrade);
+                }
+                if !follow(&next) {
+                    let host = next.host_str().unwrap_or("there").to_owned();
+                    return Err(FetchError::Refused(OutboundError::NotAllowed(host)));
                 }
                 url = self.check_resource(next.as_str())?;
                 continue;

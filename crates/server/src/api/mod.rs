@@ -2,6 +2,7 @@
 
 mod app_passwords;
 mod bookmarks;
+mod content;
 mod files;
 mod imports;
 mod libraries;
@@ -19,6 +20,7 @@ mod statistics;
 mod system;
 mod two_factor;
 mod users;
+mod webdav;
 mod works;
 
 use std::sync::Arc;
@@ -70,9 +72,18 @@ impl Modify for Security {
     }
 }
 
+/// One function for each area: every route added leaves a large value on the stack until its
+/// function returns, and Windows gives the main thread little of it.
 fn routes() -> OpenApiRouter<Shared> {
-    OpenApiRouter::with_openapi(Document::openapi())
-        .routes(routes!(session::setup_status, session::setup))
+    let mut api = OpenApiRouter::with_openapi(Document::openapi());
+    for area in [accounts, libraries, catalog, personal, podcasts, discovery] {
+        api = area(api);
+    }
+    api
+}
+
+fn accounts(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
+    api.routes(routes!(session::setup_status, session::setup))
         .routes(routes!(session::login))
         .routes(routes!(session::refresh))
         .routes(routes!(session::logout))
@@ -105,12 +116,17 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(oidc::reset_provider_link))
         .routes(routes!(users::list, users::create))
         .routes(routes!(users::update, users::delete))
-        .routes(routes!(libraries::list, libraries::create))
+}
+
+fn libraries(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
+    api.routes(routes!(libraries::list, libraries::create))
         .routes(routes!(libraries::update, libraries::delete))
         .routes(routes!(libraries::add_location))
         .routes(routes!(libraries::remove_location))
         .routes(routes!(libraries::add_bucket))
         .routes(routes!(libraries::set_keys))
+        .routes(routes!(webdav::add_webdav))
+        .routes(routes!(webdav::set_login))
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::purge_missing))
         .routes(routes!(system::list_jobs))
@@ -119,7 +135,10 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(system::pause_job))
         .routes(routes!(system::resume_job))
         .routes(routes!(system::info))
-        .routes(routes!(works::list))
+}
+
+fn catalog(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
+    api.routes(routes!(works::list))
         .routes(routes!(works::get, works::update))
         .routes(routes!(works::merge))
         .routes(routes!(works::update_edition))
@@ -140,7 +159,10 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(imports::preview))
         .routes(routes!(imports::apply))
         .routes(routes!(imports::discard))
-        .routes(routes!(lists::all, lists::create))
+}
+
+fn personal(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
+    api.routes(routes!(lists::all, lists::create))
         .routes(routes!(lists::get, lists::update, lists::delete))
         .routes(routes!(lists::add))
         .routes(routes!(lists::remove))
@@ -154,7 +176,10 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(listening::report))
         .routes(routes!(bookmarks::all))
         .routes(routes!(bookmarks::save, bookmarks::remove))
-        .routes(routes!(podcasts::list, podcasts::add))
+}
+
+fn podcasts(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
+    api.routes(routes!(podcasts::list, podcasts::add))
         .routes(routes!(podcasts::export, podcasts::import))
         .routes(routes!(podcasts::started))
         .routes(routes!(podcasts::get, podcasts::update, podcasts::remove))
@@ -165,12 +190,22 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(podcasts::download, podcasts::discard))
         .routes(routes!(podcasts::progress, podcasts::report, podcasts::forget))
         .routes(routes!(podcasts::heard))
-        .routes(routes!(statistics::get))
+}
+
+fn discovery(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
+    api.routes(routes!(statistics::get))
         .routes(routes!(smart::all, smart::create))
         .routes(routes!(smart::get, smart::update, smart::delete))
         .routes(routes!(smart::works))
         .routes(routes!(smart::preview))
         .routes(routes!(smart::languages))
+        .routes(routes!(content::providers))
+        .routes(routes!(content::set_provider))
+        .routes(routes!(content::search))
+        .routes(routes!(content::destinations))
+        .routes(routes!(content::set_destination))
+        .routes(routes!(content::downloads, content::add))
+        .routes(routes!(content::dismiss))
 }
 
 pub fn openapi() -> utoipa::openapi::OpenApi {
@@ -200,6 +235,7 @@ pub fn router(app: Shared) -> Router {
     Router::new()
         .merge(apps)
         .merge(crate::opds::routes())
+        .merge(crate::koreader::routes())
         .nest("/api/v1", api)
         .route("/health/live", get(|| async { "ok" }))
         .route("/health/ready", get(system::ready))

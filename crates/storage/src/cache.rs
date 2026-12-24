@@ -11,7 +11,8 @@ use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use futures::stream::{BoxStream, StreamExt};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio_util::io::ReaderStream;
 
 use crate::{
     ByteRange, ByteStream, Capabilities, ListEntry, ObjectKey, ObjectMeta, StorageError, StorageProvider,
@@ -28,6 +29,21 @@ pub struct Cache {
     limit: u64,
     /// One lock for each copy being fetched, so that it is fetched once.
     fetching: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
+    /// Places among the downloads.
+    downloads: Arc<tokio::sync::Semaphore>,
+    sources: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+}
+
+/// How many files are fetched at once, however many are asked for.
+const DOWNLOADS: usize = 4;
+/// Of those, how many one source may have, so that a slow one leaves room for the rest.
+const PER_SOURCE: usize = 2;
+/// A download gets this long, and more for its size at the slowest rate put up with.
+const AT_LEAST: Duration = Duration::from_secs(10 * 60);
+const SLOWEST_PER_SECOND: u64 = 32 * 1024;
+
+fn time_for(size: u64) -> Duration {
+    AT_LEAST + Duration::from_secs(size / SLOWEST_PER_SECOND)
 }
 
 impl Cache {
@@ -39,7 +55,8 @@ impl Cache {
                 let _ = std::fs::remove_file(path);
             }
         }
-        Self { dir, limit, fetching: Mutex::default() }
+        let downloads = Arc::new(tokio::sync::Semaphore::new(DOWNLOADS));
+        Self { dir, limit, fetching: Mutex::default(), downloads, sources: Mutex::default() }
     }
 
     /// Forgets the copies of one provider.
@@ -103,6 +120,7 @@ fn use_copy(path: &Path, size: u64) -> bool {
 }
 
 /// A provider whose objects can also be had as local files.
+#[derive(Clone)]
 pub struct Cached {
     inner: Arc<dyn StorageProvider>,
     cache: Arc<Cache>,
@@ -125,6 +143,19 @@ impl Cached {
             name = format!("{name}.{extension}");
         }
         self.cache.dir.join(&self.space).join(name)
+    }
+
+    /// A part of the local copy, unless the file is too large to have one.
+    async fn read_copy(&self, key: &ObjectKey, part: ByteRange) -> Result<Option<ByteStream>, StorageError> {
+        let meta = self.inner.stat(key).await?;
+        if meta.size > self.cache.limit {
+            return Ok(None);
+        }
+        let path = self.copy(meta).await?;
+        let mut file = tokio::fs::File::open(path).await?;
+        file.seek(std::io::SeekFrom::Start(part.start)).await?;
+        let wanted = part.end.saturating_sub(part.start);
+        Ok(Some(ReaderStream::new(file.take(wanted)).boxed()))
     }
 
     async fn fetch(&self, meta: &ObjectMeta, to: &Path) -> Result<(), StorageError> {
@@ -184,11 +215,32 @@ impl StorageProvider for Cached {
     }
 
     async fn read(&self, key: &ObjectKey, range: Option<ByteRange>) -> Result<ByteStream, StorageError> {
-        self.inner.read(key, range).await
+        let Some(part) = range else { return self.inner.read(key, None).await };
+        // A server that can't send a part sends the whole file every time, so it is kept.
+        if !self.inner.capabilities().range_reads
+            && let Some(found) = self.read_copy(key, part).await?
+        {
+            return Ok(found);
+        }
+        let found = self.inner.read(key, range).await?;
+        // Which is only known once one has been asked for.
+        if !self.inner.capabilities().range_reads
+            && let Some(copy) = self.read_copy(key, part).await?
+        {
+            return Ok(copy);
+        }
+        Ok(found)
     }
 
     async fn local_path(&self, key: &ObjectKey) -> Result<Option<PathBuf>, StorageError> {
         let meta = self.inner.stat(key).await?;
+        self.copy(meta).await.map(Some)
+    }
+}
+
+impl Cached {
+    /// The local copy of this version of an object, fetched if there is none.
+    async fn copy(&self, meta: ObjectMeta) -> Result<PathBuf, StorageError> {
         let place = self.place(&meta);
         let lock = {
             let mut fetching = self.cache.fetching.lock().unwrap_or_else(PoisonError::into_inner);
@@ -196,11 +248,28 @@ impl StorageProvider for Cached {
             fetching.retain(|_, lock| Arc::strong_count(lock) > 1);
             fetching.entry(place.clone()).or_default().clone()
         };
-        let _turn = lock.lock().await;
+        let turn = lock.lock_owned().await;
         if !use_copy(&place, meta.size) {
-            self.fetch(&meta, &place).await?;
+            let source = {
+                let mut sources = self.cache.sources.lock().unwrap_or_else(PoisonError::into_inner);
+                let new = || Arc::new(tokio::sync::Semaphore::new(PER_SOURCE));
+                sources.entry(self.space.clone()).or_insert_with(new).clone()
+            };
+            // The source's own place first, so that waiting for it takes none from others.
+            let source = source.acquire_owned().await.map_err(std::io::Error::other)?;
+            let permit = self.cache.downloads.clone().acquire_owned().await.map_err(std::io::Error::other)?;
+            let (this, to) = (self.clone(), place.clone());
+            // Goes on if whoever asked stops waiting: a player that gives up and asks again
+            // would otherwise start the download over every time.
+            tokio::spawn(async move {
+                let _held = (turn, source, permit);
+                let slow = || StorageError::Unavailable("a download took too long".into());
+                tokio::time::timeout(time_for(meta.size), this.fetch(&meta, &to)).await.map_err(|_| slow())?
+            })
+            .await
+            .map_err(std::io::Error::other)??;
         }
-        Ok(Some(place))
+        Ok(place)
     }
 }
 

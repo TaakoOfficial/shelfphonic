@@ -1,7 +1,9 @@
 //! Passwords for reading apps. Each is made here, shown once, and can be revoked on its own.
-//! They open the OPDS catalogue and nothing else. See ADR 0011.
+//! Each opens one thing and nothing else: the OPDS catalogue, or KOReader's progress sync.
+//! See ADR 0011 and ADR 0021.
 
-use serde::Serialize;
+use md5::{Digest, Md5};
+use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 
@@ -18,11 +20,36 @@ const LENGTH: usize = 16;
 const PER_USER: i64 = 50;
 const MAX_NAME: usize = 100;
 
+/// What a password opens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(rename_all = "lowercase")]
+pub enum AppPasswordPurpose {
+    /// The OPDS catalogue.
+    #[default]
+    Opds,
+    /// KOReader's progress sync.
+    Koreader,
+}
+
+/// What is kept for a password as it arrives. KOReader never sends the password, only its
+/// MD5, so for those the digest is what gets hashed.
+fn stored_hash(purpose: AppPasswordPurpose, secret: &str) -> String {
+    match purpose {
+        AppPasswordPurpose::Opds => token_hash(&normalise(secret)),
+        AppPasswordPurpose::Koreader => {
+            let sent: String = Md5::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+            token_hash(&sent)
+        }
+    }
+}
+
 #[derive(Debug, Serialize, FromRow, ToSchema)]
 pub struct AppPassword {
     pub id: String,
     /// What its owner calls it, usually the device it is on.
     pub name: String,
+    pub purpose: AppPasswordPurpose,
     pub created_at: i64,
     /// Null until an app has signed in with it.
     pub last_used_at: Option<i64>,
@@ -49,7 +76,7 @@ fn normalise(typed: &str) -> String {
 impl Auth {
     pub async fn app_passwords(&self, viewer: &Viewer) -> Result<Vec<AppPassword>> {
         Ok(sqlx::query_as(
-            "SELECT id, name, created_at, last_used_at FROM app_passwords
+            "SELECT id, name, purpose, created_at, last_used_at FROM app_passwords
              WHERE user_id = ? ORDER BY created_at DESC, id DESC",
         )
         .bind(&viewer.user_id)
@@ -63,10 +90,12 @@ impl Auth {
         &self,
         viewer: &Viewer,
         name: &str,
+        purpose: AppPasswordPurpose,
         current_password: &str,
         client: &ClientInfo,
     ) -> Result<(AppPassword, String)> {
-        if !viewer.can_download() {
+        // Keeping one's place needs no more than reading does.
+        if purpose == AppPasswordPurpose::Opds && !viewer.can_download() {
             return Err(AppError::forbidden());
         }
         let name = name.trim();
@@ -74,18 +103,23 @@ impl Auth {
             return Err(AppError::invalid("invalid_name", "Give it a name of up to 100 characters."));
         }
         self.confirm_password(viewer, current_password, client).await?;
-        let (id, secret, now) = (new_id(), generate()?, now_ms());
+        let (id, mut secret, now) = (new_id(), generate()?, now_ms());
+        // Its MD5 is what arrives, so it has to be typed exactly: no dashes to wonder about.
+        if purpose == AppPasswordPurpose::Koreader {
+            secret = normalise(&secret);
+        }
         let added = sqlx::query(
-            "INSERT INTO app_passwords (id, user_id, name, hash, created_at)
-             SELECT ?1, ?2, ?3, ?4, ?5
+            "INSERT INTO app_passwords (id, user_id, name, hash, created_at, purpose)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?7
              WHERE (SELECT COUNT(*) FROM app_passwords WHERE user_id = ?2) < ?6",
         )
         .bind(&id)
         .bind(&viewer.user_id)
         .bind(name)
-        .bind(token_hash(&normalise(&secret)))
+        .bind(stored_hash(purpose, &secret))
         .bind(now)
         .bind(PER_USER)
+        .bind(purpose)
         .execute(&self.db.write)
         .await?;
         if added.rows_affected() == 0 {
@@ -96,7 +130,7 @@ impl Auth {
         }
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "app_password.created", Some(&id), Some(client)).await;
-        let entry = AppPassword { id, name: name.to_owned(), created_at: now, last_used_at: None };
+        let entry = AppPassword { id, name: name.to_owned(), purpose, created_at: now, last_used_at: None };
         Ok((entry, secret))
     }
 
@@ -115,13 +149,49 @@ impl Auth {
         Ok(true)
     }
 
-    /// The person a reading app signs in as, with permissions as they are now. Failures are
-    /// limited as sign-ins are, but counted apart: an app left with a revoked password keeps
-    /// trying, and must not lock its owner out of the web app.
+    /// The person a catalogue app signs in as.
     pub async fn authenticate_app(
         &self,
         username: &str,
         password: &str,
+        client: &ClientInfo,
+    ) -> Result<Viewer> {
+        let hash = token_hash(&normalise(password));
+        self.app_sign_in(username, hash, AppPasswordPurpose::Opds, client).await
+    }
+
+    /// The person KOReader signs in as, from the MD5 of a KOReader password.
+    pub async fn authenticate_koreader(
+        &self,
+        username: &str,
+        key: &str,
+        client: &ClientInfo,
+    ) -> Result<Viewer> {
+        let hash = token_hash(&key.to_ascii_lowercase());
+        self.app_sign_in(username, hash, AppPasswordPurpose::Koreader, client).await
+    }
+
+    /// An active account as it is now, for work done on its behalf.
+    pub async fn viewer(&self, user_id: &str) -> Result<Option<Viewer>> {
+        Ok(sqlx::query_as(
+            "SELECT id AS user_id, username, role, '' AS session_id, created_at, can_download, can_edit,
+                    all_libraries, can_manage_podcasts, can_add_books, 0 AS last_used_at, 0 AS rotated_at,
+                    1 AS rotation_seen
+             FROM users WHERE id = ? AND is_active = 1",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.db.read)
+        .await?)
+    }
+
+    /// The person an app signs in as, with permissions as they are now. Failures are
+    /// limited as sign-ins are, but counted apart: an app left with a revoked password keeps
+    /// trying, and must not lock its owner out of the web app.
+    async fn app_sign_in(
+        &self,
+        username: &str,
+        hash: String,
+        purpose: AppPasswordPurpose,
         client: &ClientInfo,
     ) -> Result<Viewer> {
         let username = username.trim();
@@ -135,14 +205,15 @@ impl Auth {
             }
             sqlx::query_as::<_, Row>(
                 "SELECT u.id AS user_id, u.username, u.role, '' AS session_id, u.created_at,
-                        u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts, 0 AS last_used_at,
+                        u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books, 0 AS last_used_at,
                         0 AS rotated_at, 1 AS rotation_seen,
                         p.id AS password_id, p.last_used_at AS password_used_at
                  FROM app_passwords p JOIN users u ON u.id = p.user_id
-                 WHERE u.username = ?1 AND p.hash = ?2 AND u.is_active = 1",
+                 WHERE u.username = ?1 AND p.hash = ?2 AND u.is_active = 1 AND p.purpose = ?3",
             )
             .bind(username)
-            .bind(token_hash(&normalise(password)))
+            .bind(hash)
+            .bind(purpose)
             .fetch_optional(&self.db.read)
             .await?
             .map(|row| (row.viewer, row.password_id, row.password_used_at))

@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import Shelf from '#lib/components/Shelf.svelte';
 	import { count } from '#lib/format.ts';
+	import { session } from '#lib/session.svelte.ts';
 
 	let { data } = $props();
 	const query = $derived(data.query);
@@ -37,6 +38,10 @@
 		</p>
 	</div>
 	<div class="flex flex-wrap gap-3">
+		{#if session.user?.can_add_books}
+			<!-- The top bar has no room for this on a phone. -->
+			<a class="button min-[30.0625rem]:hidden" href="/add">Add books</a>
+		{/if}
 		{#if data.libraries.length > 1}
 			<select
 				class="field w-auto"

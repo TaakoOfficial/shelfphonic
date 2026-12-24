@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -890,6 +890,48 @@ function authenticator(key: string, offset = 0) {
 	return String((digest.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
+test('lets KOReader keep a place, once a password is made for it', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/settings/apps');
+	await page.getByLabel('KOReader progress sync').check();
+	await page.getByLabel('Name').fill('Pocket reader');
+	await page.getByLabel('Your account password').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Create' }).click();
+	const heading = page.getByRole('heading', { name: 'Password for Pocket reader' });
+	await expect(heading).toBeFocused();
+	const password = (await heading.locator('~ p').first().innerText()).trim();
+	expect(password).toMatch(/^[a-z2-9]{16}$/);
+	await accessible(page);
+	await page.setViewportSize({ width: 375, height: 740 });
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await accessible(page);
+
+	// What KOReader sends: the username and the MD5 of what was typed.
+	const headers = {
+		'x-auth-user': 'admin',
+		'x-auth-key': createHash('md5').update(password).digest('hex')
+	};
+	const check = () => page.request.get('/kosync/users/auth', { headers });
+	expect((await check()).status()).toBe(200);
+	const pushed = await page.request.put('/kosync/syncs/progress', {
+		headers,
+		data: { document: 'abc123', progress: '7', percentage: 0.5, device: 'e2e', device_id: 'e2e' }
+	});
+	expect(pushed.status()).toBe(200);
+	const pulled = await page.request.get('/kosync/syncs/progress/abc123', { headers });
+	expect(await pulled.json()).toMatchObject({ progress: '7', percentage: 0.5 });
+
+	await page.getByRole('button', { name: 'Revoke Pocket reader' }).click();
+	await expect(page.getByText('The device using it stops syncing.')).toBeVisible();
+	await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
+	await expect(page.getByText('Pocket reader can no longer sign in.')).toBeVisible();
+	expect((await check()).status()).toBe(401);
+});
+
 test('asks for a second step once it is set up, and lets an administrator reset it', async ({
 	page
 }) => {
@@ -1724,4 +1766,97 @@ test.describe('kept on this device', () => {
 		await page.getByRole('dialog').getByRole('button', { name: 'Remove podcast' }).click();
 		await expect(page).toHaveURL('/podcasts');
 	});
+});
+
+test('keeps a library on a WebDAV server', async ({ page }) => {
+	// The stand-in that plays the identity provider also serves one folder.
+	const address = readFileSync(join(import.meta.dirname, '.issuer'), 'utf8').replace(
+		'/idp',
+		'/dav'
+	);
+	await page.setViewportSize({ width: 360, height: 780 });
+	await signIn(page, 'admin');
+	await page.goto('/settings/libraries');
+	// Each library card has a form of its own for another folder, with the same labels.
+	const adding = page.locator('section').filter({
+		has: page.getByRole('heading', { name: 'Add a library' })
+	});
+	await adding.getByLabel('Name', { exact: true }).fill('Elsewhere');
+	await adding.getByLabel('On a WebDAV server').check();
+	await adding.getByLabel('Folder address').fill(address);
+	await adding.getByLabel('User name').fill('reader');
+	await adding.getByLabel('Password').fill('not it');
+	await accessible(page);
+	await page.getByRole('button', { name: 'Add and scan' }).click();
+	await expect(page.getByRole('alert')).toContainText('refused the user name or password');
+	await adding.getByLabel('Password').fill('dav secret');
+	await page.getByRole('button', { name: 'Add and scan' }).click();
+	await expect(page).toHaveURL('/activity');
+	await expect(page.getByText('1 book added.')).toBeVisible({ timeout: 20_000 });
+
+	await page.goto('/settings/libraries');
+	const card = page.locator('section').filter({
+		has: page.getByRole('heading', { name: 'Elsewhere' })
+	});
+	await expect(card.getByText(address)).toBeVisible();
+	await card.getByRole('button', { name: 'Change sign-in' }).click();
+	await card.getByLabel('New user name').fill('reader');
+	await accessible(page);
+	expect(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+		)
+	).toBeLessThanOrEqual(0);
+	await card.getByText('Options').click();
+	await card.getByRole('button', { name: 'Delete library' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete library' }).click();
+	await expect(page.getByRole('heading', { name: 'Elsewhere' })).toHaveCount(0);
+});
+
+test('adds a free book once an administrator allows it', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/add');
+	await expect(page.getByText('No source of free books is on.')).toBeVisible();
+	await accessible(page);
+
+	await page.getByRole('link', { name: 'Settings, under Content sources' }).click();
+	await page.getByRole('checkbox', { name: 'Project Gutenberg (ebooks)' }).check();
+	const folder = page.getByLabel('Folder for added books in Classics');
+	await folder.fill(join(media(), '..', 'nowhere'));
+	await page.getByRole('button', { name: 'Save the folder for Classics' }).click();
+	await expect(page.getByRole('alert')).toContainText("can't open");
+	await folder.fill(join(media(), '..', 'added'));
+	await page.getByRole('button', { name: 'Save the folder for Classics' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+	await accessible(page);
+
+	await page.getByRole('link', { name: 'Add books' }).first().click();
+	await page.getByLabel('Search Project Gutenberg').fill('austen');
+	await page.getByRole('button', { name: 'Search', exact: true }).click();
+	const results = page.getByRole('list', { name: 'Results' });
+	await expect(results.getByRole('listitem')).toHaveCount(1);
+	await accessible(page);
+	// By keyboard.
+	await results.getByRole('button', { name: 'Add Pride and Prejudice' }).press('Enter');
+	const added = page.getByRole('list', { name: 'Added books' });
+	await expect(added).toContainText('Added to Classics', { timeout: 30_000 });
+	await expect(results).toContainText('In the list below');
+	await accessible(page);
+	await page.setViewportSize({ width: 375, height: 800 });
+	await accessible(page);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+	// On a phone the way here is from the library.
+	await page.goto('/library');
+	await page.getByRole('main').getByRole('link', { name: 'Add books' }).click();
+
+	await page.getByRole('button', { name: 'Clear Pride and Prejudice' }).click();
+	await expect(added).toBeHidden();
+	// The scan that follows a download finds it.
+	await expect(async () => {
+		await page.goto('/library?q=Pride');
+		await expect(page.getByRole('link', { name: /Pride and Prejudice/ })).toBeVisible({
+			timeout: 2000
+		});
+	}).toPass({ timeout: 30_000 });
 });

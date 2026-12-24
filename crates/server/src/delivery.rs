@@ -105,6 +105,7 @@ pub fn storage_error(error: StorageError) -> AppError {
     match error {
         StorageError::NotFound => AppError::not_found("file_missing", "This file is no longer in storage."),
         StorageError::Unavailable(_) => AppError::storage_unavailable(),
+        StorageError::Resting { retry_in, .. } => AppError::storage_resting(retry_in),
         other => AppError::internal(other),
     }
 }

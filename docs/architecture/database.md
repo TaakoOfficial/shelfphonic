@@ -23,6 +23,7 @@ lists --< list_items >-- editions        a list belongs to a library, a playlist
 users --- totp --< recovery_codes
 users --< sessions        users >--< libraries (user_libraries)
 users --< app_passwords
+users --< koreader_places     media_files --- koreader_files
 jobs                      audit_log
 ```
 
@@ -70,6 +71,10 @@ time step used and the count of wrong codes; `recovery_codes` holds hashes. See
 **Podcasts.** `podcasts` holds a feed and its settings, `episodes` what it lists and the state of
 the server's copy, `episode_progress` each person's place, and `episode_sessions` their history.
 See [ADR 0013](../decisions/0013-podcasts.md).
+
+**Free books.** `content_providers` says which sources are on and `content_downloads` is the queue
+and history of added books; `libraries.added_books_folder` is where they go. See
+[ADR 0019](../decisions/0019-content-sources.md).
 
 Planned tables, not present: `provider_credentials`, `cache_entries`
 (Phase 3); `annotations`, `requests` (Phase 4).

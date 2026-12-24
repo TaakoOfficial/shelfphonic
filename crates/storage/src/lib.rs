@@ -2,13 +2,16 @@
 //!
 //! Callers address objects by [`ObjectKey`] and never build paths themselves.
 
+mod breaker;
 mod cache;
 mod fetch;
 mod key;
 mod local;
 mod net;
 mod s3;
+mod webdav;
 
+pub use breaker::{Breaker, Guarded, Resting};
 pub use cache::{Cache, Cached};
 pub use fetch::{FetchError, Fetched};
 pub use key::{InvalidKey, ObjectKey};
@@ -16,8 +19,10 @@ pub use local::LocalStorage;
 pub use net::{Limits, Outbound, OutboundError};
 pub use reqwest::Url;
 pub use s3::{S3Config, S3Error, S3Storage};
+pub use webdav::{WebDavConfig, WebDavError, WebDavStorage};
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -31,10 +36,25 @@ pub enum StorageError {
     /// The provider itself could not be reached. Says nothing about the object.
     #[error("storage unavailable: {0}")]
     Unavailable(String),
+    /// The provider kept failing and is left alone for now. Says nothing about the object.
+    #[error(
+        "storage unavailable: {reason}. It failed several times in a row, so it is left alone for now \
+         and tried again in {}",
+        in_words(*retry_in)
+    )]
+    Resting { retry_in: Duration, reason: String },
     #[error("access denied by storage")]
     Denied,
     #[error("storage error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+/// A wait, roughly, for a message to a person.
+fn in_words(wait: Duration) -> String {
+    match wait.as_secs().div_ceil(60) {
+        0 | 1 => "about a minute".into(),
+        minutes => format!("about {minutes} minutes"),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

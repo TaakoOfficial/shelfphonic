@@ -12,6 +12,7 @@ export type Chapter = Schemas['Chapter'];
 export type Progress = Schemas['Progress'];
 export type Library = Schemas['Library'];
 export type NewS3 = Schemas['NewS3'];
+export type NewWebDav = Schemas['NewWebDav'];
 export type Job = Schemas['Job'];
 export type User = Schemas['User'];
 export type TwoFactorStatus = Schemas['TwoFactorStatus'];
@@ -30,6 +31,10 @@ export type EpisodeDetail = Schemas['EpisodeDetail'];
 export type NoteBlock = Schemas['NoteBlock'];
 export type EpisodeListening = Schemas['EpisodeListening'];
 export type WorkPage = Schemas['WorkPage'];
+export type ContentProvider = Schemas['ContentProviderInfo'];
+export type ContentResults = Schemas['ContentResults'];
+export type Destination = Schemas['Destination'];
+export type QueuedBook = Schemas['QueuedBook'];
 
 export class ApiError extends Error {
 	constructor(

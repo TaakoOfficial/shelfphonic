@@ -55,6 +55,30 @@ Choose **In an S3 bucket** when adding a library, or **Add a folder in an S3 buc
 - A single file larger than the cache (`SHELFPHONIC_CACHE_MB`, 10 GB unless changed) can't be
   converted, and an EPUB that large can't be scanned.
 
+## Files on a WebDAV server
+
+A library's folder can be on a server that offers WebDAV, as many NAS devices and file services
+do. Choose **On a WebDAV server** when adding a library, or **Add a folder on a WebDAV server**
+under its **Options**.
+
+- Give the address of the folder itself, such as `https://cloud.example.com/dav/books`. If the
+  server redirects, enter the address it redirects to.
+- Use an account or app password that can only read. It is stored encrypted and not shown again.
+  **Change sign-in** replaces it, after checking that the new one works.
+- A password is only sent over `http://` to a network listed in `SHELFPHONIC_OUTBOUND_ALLOW`.
+  A server on your own network has to be listed there in any case.
+- Basic authentication is used. A server that only offers Digest can't be used.
+- Changes aren't noticed by themselves. Set **Look for changes** or choose **Scan now**.
+- A server that can't send part of a file works, but the first play or scan of a file downloads
+  all of it into the cache.
+
+## When a server or bucket keeps failing
+
+Nothing is marked missing or removed because storage can't be reached. After several failures
+in a row, on different files or on the folder itself, a bucket or WebDAV folder is left alone for a while, so that players and scans don't
+wait on it again and again. The library settings say so and why. It is tried again by itself,
+and **Scan now** tries it at once.
+
 ## Correcting a book
 
 Open the book and choose **Edit details**. Your files don't change. Scans leave alone every
@@ -284,6 +308,32 @@ revokes all of them.
 The app sends the password with every request, so use HTTPS for anything beyond a network you
 trust. After ten wrong passwords from one place, the catalogue refuses it for ten minutes.
 
+## KOReader progress sync
+
+KOReader can keep your place with this server, so a book carries on where you left it in the web
+app or on another device. It hasn't been tried on a real device yet.
+
+1. Open **Settings, Reading apps**, choose **KOReader progress sync**, name the device, enter your
+   account password and choose **Create**. Type the password exactly as shown.
+2. In KOReader, open a book and find **Progress sync** in the menu. Set **Custom sync server** to
+   the address on the settings page. It ends in `/kosync`.
+3. Choose **Login**, not Register, with your username and that password.
+4. Leave **Document matching method** on **Binary**. Use **Filename** only if the device's copies
+   differ from the server's files, and then only books with a name of their own are matched.
+
+Push and pull from KOReader's menu, or turn on its automatic sync.
+
+- The server needs a little while after the first password to identify your books.
+- PDF and comic pages carry over exactly. In an EPUB, going from KOReader to the web app lands in
+  the same chapter, near the same point. Going the other way, KOReader jumps to about as far
+  through the book.
+- The newest place wins. KOReader doesn't say when you read, so a place saved offline counts from
+  when it arrives. Sending the same place again changes nothing.
+- A book the server doesn't have still syncs between your KOReader devices.
+- Use HTTPS beyond a network you trust. **Revoke** the password to stop a device.
+
+Kobo's built-in sync is not supported; [why](decisions/0021-koreader-sync.md#kobo).
+
 ## Phone apps
 
 Support for Audiobookshelf apps is experimental, and none has been tested on a phone yet. To try
@@ -312,6 +362,35 @@ server was stopped wait for the next scan too.
   everything, **Activity** offers to scan again and accept it.
 
 Deleting a library removes its records, never your files.
+
+## Adding free books
+
+Shelfphonic can fetch books from three outside services. All are off until an administrator turns
+them on under **Settings, Content sources**.
+
+| Source | What you can find | Searching |
+| --- | --- | --- |
+| [Project Gutenberg](https://www.gutenberg.org) | Ebooks that are free in the United States | Words from the title or author |
+| [Standard Ebooks](https://standardebooks.org) | Only its newest releases; the rest of its catalogue is for its supporters | Words among the newest releases |
+| [LibriVox](https://librivox.org) | Public domain audiobooks read by volunteers | The start of a title, or an author's whole family name |
+
+Under the same page, give each library that should take added books a folder: one it already has,
+one inside it, or a new one on the server, which becomes part of the library. The server must be
+able to write there. In the Docker setup the books folder is read-only; mount a second, writable
+folder for added books.
+
+Then use **Add books** in the top bar (on a phone, the button on the **Library** page): choose a
+source and a library, search or leave the box empty to browse the newest, and choose **Add**. The
+list below shows each book's progress and why one failed. Cancelling leaves nothing behind.
+Clearing a finished entry keeps the book.
+
+Each book gets a new folder, `Author/Title (Source)`. Files you already have are never changed.
+Accounts other than administrators need the *Add free books* permission under **People**.
+
+The first Project Gutenberg search fetches its whole catalogue, which can take a minute. To stay
+within what the services ask, the server fetches one book at a time, at most 100 a day from each
+ebook source and 50 from LibriVox, and each person other than an administrator can add a
+quarter of that. Whether a book is free to copy depends on where you live.
 
 ## Activity
 
@@ -361,7 +440,7 @@ your password:
 docker compose exec shelfphonic shelfphonic reset-two-factor USERNAME
 ```
 
-Changing or resetting a password leaves two-step sign-in on.
+A reset signs the account out and removes its app passwords. Changing or resetting a password leaves two-step sign-in on.
 
 ## Passkeys
 

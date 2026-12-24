@@ -402,9 +402,12 @@ async fn list(
                 unreadable.push(prefix);
             }
         }
-        if objects.len().is_multiple_of(1024) {
-            control.check().map_err(ListError::Stopped)?;
-        }
+        // A slow server can spend a long time on few files, so this is asked every time.
+        control.check().map_err(ListError::Stopped)?;
+    }
+    // A listing from elsewhere that broke off may mean that the server has gone meanwhile.
+    if location.provider != "local" && unreadable.iter().any(Option::is_none) {
+        storage.health().await.map_err(offline)?;
     }
     if media == 0 && expected > 0 && !allow_empty {
         return Err(ListError::Offline(format!(

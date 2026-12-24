@@ -128,6 +128,22 @@ impl AppError {
         )
     }
 
+    /// Storage that kept failing is not asked again for a while.
+    pub fn storage_resting(retry_in: std::time::Duration) -> Self {
+        let wait = match retry_in.as_secs().div_ceil(60) {
+            0 | 1 => "a minute".to_owned(),
+            minutes => format!("{minutes} minutes"),
+        };
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "storage_resting",
+            format!(
+                "The storage holding this file has failed several times in a row, so it is being left \
+                 alone for now. Try again in {wait}."
+            ),
+        )
+    }
+
     pub fn internal(cause: impl std::fmt::Display) -> Self {
         tracing::error!(%cause, "internal error");
         Self::new(

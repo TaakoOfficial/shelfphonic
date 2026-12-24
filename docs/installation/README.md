@@ -135,8 +135,9 @@ docker compose up --detach
 
 The database being replaced is kept beside the new one.
 
-**Two-step sign-in and libraries in an S3 bucket.** The database holds the secrets shared with
-authenticator apps, and the keys to buckets, encrypted with `secrets.key` in the data folder.
+**Two-step sign-in and remote libraries.** The database holds the secrets shared with
+authenticator apps, the keys to S3 buckets and the sign-ins to WebDAV servers, encrypted with
+`secrets.key` in the data folder.
 The backup does not include that file. Copy it once, and keep it apart from your backups:
 
 ```sh
@@ -144,7 +145,7 @@ docker compose cp shelfphonic:/data/secrets.key .
 ```
 
 Restored without it, those libraries are still listed, and you enter their keys again with
-**Change keys**. Accounts with two-step sign-in can then sign in only with a recovery code;
+**Change keys** or **Change sign-in**. Accounts with two-step sign-in can then sign in only with a recovery code;
 reset it for them under **People**, or with `shelfphonic reset-two-factor USERNAME`, and they set
 it up again. The `cache` folder never needs a backup.
 

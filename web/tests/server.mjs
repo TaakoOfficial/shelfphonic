@@ -391,11 +391,63 @@ async function identity(request, response) {
 	return json(404, {});
 }
 
+// A stand-in for a WebDAV server with one folder and one book in it.
+const shared = Buffer.from('%PDF-1.4 The Invisible Man');
+const signedIn = `Basic ${Buffer.from('reader:dav secret').toString('base64')}`;
+
+/** @param {import('node:http').IncomingMessage} request @param {import('node:http').ServerResponse} response */
+function dav(request, response) {
+	if (request.headers.authorization !== signedIn) return response.writeHead(401).end();
+	const path = new URL(request.url ?? '/', 'http://stand.in').pathname;
+	const entry = (/** @type {string} */ href, /** @type {string} */ properties) =>
+		`<d:response><d:href>${href}</d:href><d:propstat><d:prop>${properties}</d:prop>` +
+		'<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
+	const folder = entry('/dav/', '<d:resourcetype><d:collection/></d:resourcetype>');
+	const book = entry(
+		'/dav/The%20Invisible%20Man.pdf',
+		`<d:resourcetype/><d:getcontentlength>${shared.length}</d:getcontentlength>`
+	);
+	if (request.method === 'PROPFIND' && (path === '/dav/' || path.endsWith('.pdf'))) {
+		const found = path === '/dav/' ? [folder] : [book];
+		if (path === '/dav/' && request.headers.depth === '1') found.push(book);
+		response.writeHead(207, { 'content-type': 'application/xml' });
+		return response.end(`<d:multistatus xmlns:d="DAV:">${found.join('')}</d:multistatus>`);
+	}
+	if (request.method !== 'GET' || !path.endsWith('.pdf')) return response.writeHead(404).end();
+	const [, start, last] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '') ?? [];
+	if (start === undefined) return response.writeHead(200).end(shared);
+	const end = Math.min(Number(last) + 1, shared.length);
+	response.writeHead(206, { 'content-range': `bytes ${start}-${end - 1}/${shared.length}` });
+	response.end(shared.subarray(Number(start), end));
+}
+// A stand-in for the mirror that free books come from, with a catalogue of two.
+const catalog = `Text#,Type,Issued,Title,Language,Authors
+1342,Text,1998-06-01,Pride and Prejudice,en,"Austen, Jane, 1775-1817"
+98,Text,1994-01-01,A Tale of Two Cities,en,"Dickens, Charles, 1812-1870"
+`;
+const freeBook = zip([
+	[
+		'META-INF/container.xml',
+		'<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>'
+	],
+	[
+		'b.opf',
+		`<package><metadata><dc:title>Pride and Prejudice</dc:title>
+		<dc:creator>Jane Austen</dc:creator></metadata><manifest/></package>`
+	]
+]);
+// Where added books go: outside the library's own folder, until it is chosen for it.
+mkdirSync(join(root, 'added'), { recursive: true });
+
 // A stand-in for Open Library, so that looking up details never leaves this computer.
 const found = picture('navy', '600x900');
 const standIn = createServer((request, response) => {
 	const path = new URL(request.url ?? '/', 'http://stand.in').pathname;
 	if (path.startsWith('/idp/')) return identity(request, response);
+	if (path.startsWith('/dav/')) return dav(request, response);
+	if (path === '/cache/epub/feeds/pg_catalog.csv') return response.end(catalog);
+	if (path === '/cache/epub/1342/pg1342-images-3.epub') return response.end(freeBook);
+	if (path.startsWith('/cache/')) return response.writeHead(404).end();
 	if (path.startsWith('/b/id/')) {
 		response.writeHead(200, { 'content-type': 'image/png' });
 		return response.end(found);
@@ -437,6 +489,9 @@ const server = spawn(binary, [], {
 		SHELFPHONIC_OPENLIBRARY_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OPENLIBRARY_COVERS_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OUTBOUND_ALLOW: '127.0.0.1',
+		SHELFPHONIC_GUTENBERG_MIRROR_URL: `http://127.0.0.1:${port}`,
+		SHELFPHONIC_STANDARD_EBOOKS_URL: `http://127.0.0.1:${port}`,
+		SHELFPHONIC_LIBRIVOX_URL: `http://127.0.0.1:${port}`,
 		// The podcast test serves its feed from this machine.
 		SHELFPHONIC_PODCAST_ALLOW: '127.0.0.1'
 	}

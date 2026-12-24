@@ -44,7 +44,7 @@ between their phone app and the second step. `SHELFPHONIC_APP_API=false` still r
 routes.
 
 **Turning it off.** Takes the password and a code. An administrator can reset someone else's,
-which also signs them out, but not their own. `shelfphonic reset-two-factor USERNAME` does the
+which also signs them out and removes their app passwords, but not their own. `shelfphonic reset-two-factor USERNAME` does the
 same for anyone with access to the server, as the last resort. A new password, set by anyone,
 leaves the second step in place. All of these are in the audit log.
 

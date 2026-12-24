@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	epubAt,
 	epubFraction,
+	epubTarget,
 	parseEpubLocation,
 	parsePage,
 	resolvePath,
@@ -50,4 +51,13 @@ describe('places in a book', () => {
 			expect(resolvePath('a/one.xhtml', outside)).toBeNull();
 		}
 	});
+});
+
+it('estimates where a place from KOReader lies', () => {
+	const sizes = [100, 300];
+	expect(epubTarget('1:40', sizes)).toEqual({ chapter: 1, target: { offset: 40 } });
+	expect(epubTarget('1:~0.6250', sizes)).toEqual({ chapter: 1, target: { within: 0.5 } });
+	expect(epubTarget('~0.1250', sizes)).toEqual({ chapter: 0, target: { within: 0.5 } });
+	expect(epubTarget('1:~0.1000', sizes)).toEqual({ chapter: 1, target: { within: 0 } });
+	expect(epubTarget('0:~0.9000', sizes)).toEqual({ chapter: 0, target: { within: 0.999 } });
 });

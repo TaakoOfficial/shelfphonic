@@ -4,6 +4,8 @@
 
 First working version.
 
+- Free books from Project Gutenberg, Standard Ebooks (its newest releases) and LibriVox can be
+  added to a library, once an administrator turns a source on and chooses a folder
 - Apps made for Audiobookshelf are offered podcasts, converted audio for files they can't play,
   smart collections (read-only) and how far you have read. None of this has been tried with a
   real app.
@@ -21,6 +23,9 @@ First working version.
   and top authors and narrators
 - Smart collections: saved rules whose books update by themselves
 - Search finds books despite a misspelled title or name
+- KOReader progress sync, with a password for each device; PDF and comic pages carry over to the
+  web reader exactly, EPUB places approximately. No device has been tried yet. Kobo sync is left out.
+- An administrator's reset of two-step sign-in now removes the person's app passwords too
 - An OPDS catalogue for e-reader apps, with app passwords that can be revoked one at a time. No
   reading app has been tested yet.
 - Two-step sign-in with an authenticator app, with recovery codes and ways to reset it
@@ -28,6 +33,9 @@ First working version.
 - EPUB, PDF and CBZ books can be read in the web app, and your place follows you between devices
 - CBZ comics are added to libraries, with their first page as the cover
 - A library's folders can be in an S3 bucket
+- A library's folders can be on a WebDAV server
+- A bucket or WebDAV server that keeps failing is left alone for a while, and nothing is marked
+  missing because of it
 - Backups from Audiobookshelf 2.3.0 can be imported; they were refused before
 - The web app opens without a connection and says the server can't be reached
 - Library folders are watched, and changes are scanned shortly after they happen

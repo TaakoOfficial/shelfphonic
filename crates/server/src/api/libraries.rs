@@ -7,6 +7,7 @@ use shelfphonic_storage::{S3Config, StorageProvider};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 
+use super::webdav::{self, NewWebDav};
 use super::{Body, Path, Private, Shared};
 use crate::audit;
 use crate::auth::Viewer;
@@ -44,12 +45,23 @@ pub struct Location {
     id: String,
     #[serde(skip)]
     library_id: String,
-    /// `local` for a folder on the server, `s3` for one in a bucket.
+    /// `local` for a folder on the server, `s3` for one in a bucket, `webdav` for one on
+    /// a WebDAV server.
     kind: String,
     path: String,
     /// `unknown`, `online` or `offline`, as of the last scan.
     status: String,
     last_error: Option<String>,
+    /// Set while the folder is left alone because it kept failing.
+    #[sqlx(skip)]
+    left_alone: Option<LeftAlone>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct LeftAlone {
+    /// Until it is tried again. A scan someone asks for tries at once.
+    retry_in_seconds: u64,
+    reason: String,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -61,6 +73,8 @@ pub struct NewLibrary {
     paths: Vec<String>,
     /// A folder in a bucket, in place of or besides those.
     s3: Option<NewS3>,
+    /// A folder on a WebDAV server, likewise.
+    webdav: Option<NewWebDav>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -136,7 +150,7 @@ fn name_taken(error: sqlx::Error) -> AppError {
 }
 
 /// Confirms a folder exists, is allowed, and does not contain our own data.
-async fn check_path(app: &Shared, raw: &str) -> Result<String> {
+pub(super) async fn check_path(app: &Shared, raw: &str) -> Result<String> {
     let raw = raw.trim().to_owned();
     let given = PathBuf::from(&raw);
     if !given.is_absolute() {
@@ -267,6 +281,12 @@ async fn load(app: &Shared, viewer: &Viewer, id: Option<&str>) -> Result<Vec<Lib
     } else {
         Vec::new()
     };
+    for location in &mut locations {
+        location.left_alone = app.storage.resting(&location.id).await.map(|resting| LeftAlone {
+            retry_in_seconds: resting.retry_in.as_secs(),
+            reason: resting.reason,
+        });
+    }
     Ok(rows
         .into_iter()
         .map(|row| Library {
@@ -281,7 +301,7 @@ async fn load(app: &Shared, viewer: &Viewer, id: Option<&str>) -> Result<Vec<Lib
         .collect())
 }
 
-async fn load_one(app: &Shared, viewer: &Viewer, id: &str) -> Result<Private<Library>> {
+pub(super) async fn load_one(app: &Shared, viewer: &Viewer, id: &str) -> Result<Private<Library>> {
     load(app, viewer, Some(id)).await?.pop().map(Private).ok_or_else(not_found)
 }
 
@@ -311,7 +331,7 @@ pub async fn create(
     Body(body): Body<NewLibrary>,
 ) -> Result<Private<Library>> {
     let name = check_name(&body.name)?;
-    let folders = body.paths.len() + usize::from(body.s3.is_some());
+    let folders = body.paths.len() + usize::from(body.s3.is_some()) + usize::from(body.webdav.is_some());
     if folders == 0 || folders > 50 {
         return Err(AppError::invalid("folders_required", "Choose between 1 and 50 folders."));
     }
@@ -325,6 +345,10 @@ pub async fn create(
     // Before anything is written: it asks the storage server.
     let bucket = match &body.s3 {
         Some(new) => Some(check_bucket(&app, new).await?),
+        None => None,
+    };
+    let remote_folder = match &body.webdav {
+        Some(new) => Some(webdav::check(&app, new).await?),
         None => None,
     };
     let (id, now) = (new_id(), now_ms());
@@ -349,6 +373,9 @@ pub async fn create(
     }
     if let Some(bucket) = &bucket {
         insert_bucket(&app, &mut tx, &id, bucket).await?;
+    }
+    if let Some(folder) = &remote_folder {
+        webdav::insert(&app, &mut tx, &id, folder).await?;
     }
     tx.commit().await?;
     app.jobs.enqueue_scan(&id, false, false, Some(&admin.user_id)).await?;
@@ -571,6 +598,14 @@ pub async fn scan(
     Body(body): Body<ScanOptions>,
 ) -> Result<Private<Job>> {
     load_one(&app, &admin, &id).await?;
+    // Someone who asks for a scan wants the storage tried now, not when its wait is over.
+    let locations: Vec<String> = sqlx::query_scalar("SELECT id FROM storage_locations WHERE library_id = ?")
+        .bind(&id)
+        .fetch_all(&app.db.read)
+        .await?;
+    for location in locations {
+        app.storage.wake(&location).await;
+    }
     app.jobs.enqueue_scan(&id, body.full, body.allow_empty, Some(&admin.user_id)).await.map(Private)
 }
 

@@ -23,6 +23,9 @@ shell access to the host is out of scope.
 | Theft of a password a reading app keeps | A generated app password, not the account's: opens the OPDS catalogue only, read-only, stored hashed, revocable alone, gone when the account password changes; see [ADR 0011](../decisions/0011-opds.md) | Done |
 | Guessing app passwords | 80 random bits; failures limited like sign-ins | Done |
 | Borrowed session leaving a lasting way in | Making an app password asks for the account password | Done |
+| Theft of what KOReader keeps or sends | Its own app password, never the account's: opens progress sync only, stored hashed, revocable alone; see [ADR 0021](../decisions/0021-koreader-sync.md) | Done |
+| A device reporting books or places it shouldn't | Matched only to books its owner may see; a place in anything else is linked to nothing | Done |
+| A KOReader password used to load the server or fill the disk | 120 requests a minute, 16 KiB bodies, bounded fields, 5000 places a person | Done |
 | Hostile metadata breaking out of an OPDS feed | All text escaped; characters XML forbids are dropped | Done |
 | Stolen or reused password | Optional two-step sign-in with an authenticator app (RFC 6238); see [ADR 0012](../decisions/0012-two-factor.md) | Done, opt-in |
 | Taking over an account through the sign-in provider | Accounts are found by issuer and subject only, never by username or email; only the signed-in owner can link, after the password and a code; new accounts are off by default and never reuse an existing one; see [ADR 0016](../decisions/0016-passkeys-and-openid-connect.md) | Done |
@@ -74,7 +77,10 @@ shell access to the host is out of scope.
 | Access token in an address | Accepted only for files; 15 minutes | Done |
 | Secrets in logs | Tokens, passwords, app passwords, playback addresses and query strings are never logged | Done |
 | Vulnerable dependency | `cargo deny` and `pnpm audit` in CI | Done |
-| SSRF through feeds, covers, remote sources | One guarded client: public addresses only, plus networks the operator lists; never link-local or known cloud metadata addresses; names checked at each connection; no proxies. The client follows no redirects unless a feature allows them, and each is checked again; feeds are never followed from HTTPS to HTTP | Done for S3, Open Library and podcasts |
+| Hostile WebDAV server | Answers limited in size, XML depth, namespaces and value length, no document types; listings limited in folders, files, depth and time; only names directly inside the folder asked about; addresses in answers never connected to; errors carry status codes, never the server's text | Done, tried against stand-ins |
+| WebDAV password taken on the way | Sent only to the configured scheme, host and port, not along redirects elsewhere; over plain HTTP only to listed networks; encrypted in the database like S3 keys | Done |
+| A source that is down or failing tying up scans and players | Circuit breaker per location; at most four cache downloads at once; an outage never marks files missing | Done |
+| SSRF through feeds, covers, remote sources | One guarded client: public addresses only, plus networks the operator lists; never link-local or known cloud metadata addresses; names checked at each connection; no proxies. The client follows no redirects unless a feature allows them, and each is checked again; feeds are never followed from HTTPS to HTTP | Done for S3, WebDAV, Open Library and podcasts |
 | A feed sending the server into the private network | Its own allow list, empty by default, apart from the one for S3; see [ADR 0013](../decisions/0013-podcasts.md). A device on your network with a global IPv6 address counts as public: the host firewall has to cover that | Done |
 | Hostile feed, OPML file or show notes | Size, depth, field and item limits; custom entities never expanded; notes rebuilt from plain text and `http(s)` links, never shown as HTML | Done |
 | Podcast server sending something other than audio | Passed on under the server's own content type with `sandbox; default-src 'none'`; web pages refused | Done |
@@ -85,6 +91,11 @@ shell access to the host is out of scope.
 | Looking up details telling an outside service about the household | Off until an administrator turns it on; only people who may edit; only what they type into the search is sent, with a `User-Agent` naming the application; covers are fetched by the server; see [ADR 0015](../decisions/0015-metadata.md) | Done, opt-in |
 | A provider's answer or redirect used to reach or exhaust the server | Guarded client; caps on size and time; one request a second with a short queue; redirects only to the provider and the Internet Archive; covers decoded within limits and re-encoded | Done |
 | Hostile Calibre record | The EPUB package parser: no custom entities, 8 MiB cap; descriptions reduced to text | Done |
+| A source of free books telling outsiders about the household | Each off until an administrator turns it on; only people given the permission; only what they type and which book they chose are sent, under the application's name; see [ADR 0019](../decisions/0019-content-sources.md) | Done, opt-in |
+| A source's answer, redirect or file address used to reach the private network | Guarded client; files only from the source itself or, for LibriVox, the Internet Archive over https; every redirect checked the same way | Done |
+| A source's names used to write outside the chosen folder or over files | Each name reduced to one safe component; books assembled in a hidden folder and moved to one that must not exist; links in the way are refused; only an administrator chooses the folder, which must belong to one library | Done |
+| Adding books used to fill the disk or get the server blocked | Its own permission; queue, daily, size and time limits; one book and one request at a time; a source that says to stop is left alone. There is no total quota beyond these | Done |
+| A source sending something other than a book | First bytes checked against EPUB, MP3 or JPEG; web pages refused; what arrives is then treated as any scanned file | Done |
 | Malicious plugin | WebAssembly isolation, declared permissions | Later |
 
 ## Accepted risks

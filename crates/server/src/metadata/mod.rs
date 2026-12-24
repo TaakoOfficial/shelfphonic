@@ -3,7 +3,7 @@
 
 mod openlibrary;
 
-pub use openlibrary::{Match, OpenLibrary, is_work_key as is_match_id};
+pub use openlibrary::{Match, OpenLibrary, Turn, Waiting, is_work_key as is_match_id, take_turn};
 
 use crate::db::Db;
 
