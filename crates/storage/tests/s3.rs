@@ -109,3 +109,35 @@ async fn reads_a_bucket() {
     // Without permission to reach this computer, nothing is sent at all.
     assert!(S3Storage::new(&config(&endpoint), &Outbound::default()).is_err());
 }
+
+#[tokio::test]
+#[ignore = "needs an S3 server"]
+async fn keeps_files_in_a_bucket() {
+    let endpoint = std::env::var("SHELFPHONIC_TEST_S3").expect("SHELFPHONIC_TEST_S3 is not set");
+    let lan = Outbound::new(vec!["127.0.0.0/8".parse().unwrap(), "::1/128".parse().unwrap()]);
+    let mut settings = config(&endpoint);
+    settings.prefix = "kept".into();
+    let storage = S3Storage::new(&settings, &lan).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+
+    // One small enough for a single request, and one that goes in three pieces.
+    for (name, size) in [("small.age", 10_usize), ("large.age", 20 * 1024 * 1024 + 7)] {
+        let bytes: Vec<u8> = (0..size).map(|n| (n % 251) as u8).collect();
+        let file = dir.path().join(name);
+        std::fs::write(&file, &bytes).unwrap();
+        storage.upload(name, &file).await.unwrap();
+        let key = ObjectKey::new(name).unwrap();
+        let mut stream = storage.read(&key, None).await.unwrap();
+        let mut back = Vec::new();
+        while let Some(piece) = stream.next().await {
+            back.extend_from_slice(&piece.unwrap());
+        }
+        assert!(back == bytes, "{name} came back changed");
+    }
+    let mut names = storage.names().await.unwrap();
+    names.sort();
+    assert_eq!(names, ["large.age", "small.age"]);
+    storage.remove("small.age").await.unwrap();
+    storage.remove("large.age").await.unwrap();
+    assert!(storage.names().await.unwrap().is_empty());
+}

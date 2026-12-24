@@ -186,6 +186,43 @@ age -d -i shelfphonic-backups.key -o restored.db auto-....db.age
 The copies hold the database only, so `secrets.key` and your media still need their own copies.
 A decrypted file is not protected: delete it when you are done.
 
+### Encrypted copies in an S3 bucket
+
+The same encrypted copies can be sent straight to a bucket of Amazon S3 or a service that speaks
+its protocol, with no drive to mount. It works alone or together with the folder.
+
+1. Make the age key as in step 1 above.
+2. Make a bucket, and a key for it that may **list, write and delete** objects there. Nothing
+   needs to read them back.
+3. Add to `.env`, beside the interval above:
+
+   ```dotenv
+   SHELFPHONIC_BACKUP_RECIPIENT=age1...
+   SHELFPHONIC_BACKUP_S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com
+   SHELFPHONIC_BACKUP_S3_REGION=eu-west-1
+   SHELFPHONIC_BACKUP_S3_BUCKET=my-backups
+   SHELFPHONIC_BACKUP_S3_PREFIX=shelfphonic
+   SHELFPHONIC_BACKUP_S3_ACCESS_KEY=...
+   SHELFPHONIC_BACKUP_S3_SECRET_KEY=...
+   ```
+
+4. Run `docker compose up --detach`, then check that a file ending in `.db.age` appears in the
+   bucket.
+
+A server on your own network also needs `SHELFPHONIC_OUTBOUND_ALLOW`, as for
+[a library in a bucket](../user-guide.md#files-in-an-s3-bucket). The keys are read from the environment and are not
+stored in the database. A failed upload is counted and tried again every five minutes. A large
+database is sent in 8 MiB pieces, and each has to arrive within a minute. Stopping the server in
+the middle of one can leave unfinished pieces that the service charges for, so set a lifecycle
+rule that removes incomplete multipart uploads.
+
+The bucket keeps the same number of copies as there are snapshots. A key that may delete can also
+delete every copy, if the server is taken over. To prevent that, give it no permission to delete,
+set `SHELFPHONIC_BACKUP_S3_PRUNE=false`, and expire old copies with a lifecycle rule of the
+bucket. A key that may write can still replace a copy, so turn on versioning or object lock too.
+
+Get a copy back with the service's own tools, then decrypt and restore it as above.
+
 ### Manual backups and restore
 
 ```sh

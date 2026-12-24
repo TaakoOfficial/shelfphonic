@@ -128,6 +128,40 @@ async fn encrypted_copies_restore_and_wait_for_their_folder() {
     assert_eq!(std::fs::read(&restored).unwrap(), std::fs::read(&local[0]).unwrap());
 }
 
+#[test]
+fn backup_uploads_need_the_whole_bucket_and_a_public_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let public = age::pq::Identity::generate().to_public().to_string();
+    let all = ["https://s3.example.com", "safe", "me", "very-secret"];
+    let lan = ["http://192.168.1.5:9000", "safe", "me", "very-secret"];
+    for (s3, recipient, allowed, valid) in [
+        (all, true, "", true),
+        // As Compose passes variables that aren't set.
+        (["", "", "", ""], false, "", true),
+        (["https://s3.example.com", "safe", "me", ""], true, "", false),
+        (["https://s3.example.com", "", "", ""], true, "", false),
+        (all, false, "", false),
+        (["https://s3.example.com", "Not A Bucket", "me", "very-secret"], true, "", false),
+        // A server at home has to be allowed, as for a library.
+        (lan, true, "", false),
+        (lan, true, "192.168.1.5", true),
+    ] {
+        let mut config = crate::support::config(dir.path());
+        config.backup_interval_hours = 24;
+        config.backup_keep = 7;
+        config.outbound_allow = vec![allowed.to_owned()];
+        let [endpoint, bucket, access, secret] = s3.map(|v| Some(v.to_owned()));
+        config.backup_s3_endpoint = endpoint;
+        config.backup_s3_bucket = bucket;
+        config.backup_s3_access_key = access;
+        config.backup_s3_secret_key = secret;
+        config.backup_recipient = recipient.then(|| public.clone());
+        let result = config.validate();
+        assert_eq!(result.is_ok(), valid, "{s3:?} {recipient} {allowed}: {result:?}");
+        assert!(!format!("{result:?}").contains("very-secret"));
+    }
+}
+
 #[tokio::test]
 async fn scheduled_snapshots_survive_restarts_and_rotate_only_their_own_files() {
     let server = Server::new().await;

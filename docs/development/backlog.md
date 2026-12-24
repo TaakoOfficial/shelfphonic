@@ -59,7 +59,8 @@ Kobo sync (left out, see ADR 0021), ~~requests~~ (done, [ADR 0022](../decisions/
 
 ~~Scheduled database snapshots and retention~~ (done, [setup and restore](../installation/README.md#scheduled-backups)).
 ~~Encrypted copies to a second folder~~ (done, [setup](../installation/README.md#encrypted-copies-in-a-second-folder)).
-Uploading to S3 or another service directly remains open.
+~~Encrypted copies uploaded to an S3 bucket~~ (done, [ADR 0031](../decisions/0031-backup-uploads.md)).
+Uploading to other services directly remains open.
 
 Hosting API, quotas, ~~OIDC~~ (done, [ADR 0016](../decisions/0016-passkeys-and-openid-connect.md);
 try it with real providers), ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),

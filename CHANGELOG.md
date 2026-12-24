@@ -10,7 +10,7 @@ First working version.
   at the next scan.
 - MOBI, AZW3 and FB2 books can be read in the web app.
 - The reader names the part of a chapter you are in, not the last one in it.
-- Scheduled backups can also be copied to a second folder, encrypted with age.
+- Scheduled backups can also be copied to a second folder or an S3 bucket, encrypted with age.
 - Details and covers are read from FB2, MOBI and AZW3 books. Those already in a library get
   them at the next scan.
 - An OPDS 2.0 (JSON) catalogue at `/opds/v2`, alongside the OPDS 1.2 one.

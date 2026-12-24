@@ -20,6 +20,14 @@ services:
       # Encrypted copies of those snapshots. Mount a folder below, then set both.
       SHELFPHONIC_BACKUP_COPY_DIR: ${SHELFPHONIC_BACKUP_COPY_DIR:-}
       SHELFPHONIC_BACKUP_RECIPIENT: ${SHELFPHONIC_BACKUP_RECIPIENT:-}
+      # The same copies, sent to a bucket of an S3 server. Needs the recipient above too.
+      SHELFPHONIC_BACKUP_S3_ENDPOINT: ${SHELFPHONIC_BACKUP_S3_ENDPOINT:-}
+      SHELFPHONIC_BACKUP_S3_BUCKET: ${SHELFPHONIC_BACKUP_S3_BUCKET:-}
+      SHELFPHONIC_BACKUP_S3_PREFIX: ${SHELFPHONIC_BACKUP_S3_PREFIX:-}
+      SHELFPHONIC_BACKUP_S3_REGION: ${SHELFPHONIC_BACKUP_S3_REGION:-us-east-1}
+      SHELFPHONIC_BACKUP_S3_ACCESS_KEY: ${SHELFPHONIC_BACKUP_S3_ACCESS_KEY:-}
+      SHELFPHONIC_BACKUP_S3_SECRET_KEY: ${SHELFPHONIC_BACKUP_S3_SECRET_KEY:-}
+      SHELFPHONIC_BACKUP_S3_PRUNE: ${SHELFPHONIC_BACKUP_S3_PRUNE:-true}
       # Asked for once, when the first account is made. Set it in a file named .env
       # before the server is reachable by others.
       SHELFPHONIC_SETUP_TOKEN: ${SHELFPHONIC_SETUP_TOKEN:-}

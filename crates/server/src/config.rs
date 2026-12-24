@@ -5,6 +5,7 @@ use anyhow::{Context, ensure};
 use clap::{Args, ValueEnum};
 use ipnet::IpNet;
 use shelfphonic_media::launcher::Runner;
+use shelfphonic_storage::{Outbound, S3Config, S3Storage};
 use url::Url;
 
 /// Every option is also an environment variable. See docs/configuration.
@@ -30,6 +31,35 @@ pub struct Config {
     /// The age public key those copies are encrypted to, which starts with "age1".
     #[arg(long, env = "SHELFPHONIC_BACKUP_RECIPIENT", global = true)]
     pub backup_recipient: Option<String>,
+
+    /// An S3 server, or one that speaks its protocol, that gets an encrypted copy of each
+    /// scheduled snapshot. Needs the bucket, both keys and the recipient too.
+    #[arg(long, env = "SHELFPHONIC_BACKUP_S3_ENDPOINT", global = true)]
+    pub backup_s3_endpoint: Option<String>,
+
+    #[arg(long, env = "SHELFPHONIC_BACKUP_S3_BUCKET", global = true)]
+    pub backup_s3_bucket: Option<String>,
+
+    /// The folder in the bucket that the copies go in.
+    #[arg(long, env = "SHELFPHONIC_BACKUP_S3_PREFIX", default_value = "", global = true)]
+    pub backup_s3_prefix: String,
+
+    #[arg(long, env = "SHELFPHONIC_BACKUP_S3_REGION", default_value = "us-east-1", global = true)]
+    pub backup_s3_region: String,
+
+    #[arg(long, env = "SHELFPHONIC_BACKUP_S3_ACCESS_KEY", hide_env_values = true, global = true)]
+    pub backup_s3_access_key: Option<String>,
+
+    #[arg(long, env = "SHELFPHONIC_BACKUP_S3_SECRET_KEY", hide_env_values = true, global = true)]
+    pub backup_s3_secret_key: Option<String>,
+
+    /// Whether old copies in the bucket are removed. Turn off for a key that may not delete,
+    /// and let the bucket's own rules expire them.
+    #[arg(
+        long, env = "SHELFPHONIC_BACKUP_S3_PRUNE", default_value_t = true,
+        action = clap::ArgAction::Set, global = true
+    )]
+    pub backup_s3_prune: bool,
 
     /// Address and port to listen on.
     #[arg(long, env = "SHELFPHONIC_LISTEN", default_value = "127.0.0.1:8484", global = true)]
@@ -210,22 +240,65 @@ impl Config {
         anyhow::bail!("SHELFPHONIC_BACKUP_RECIPIENT must be an age public key starting with \"age1\"")
     }
 
+    /// Where copies are uploaded to, if anywhere.
+    pub(crate) fn backup_bucket(&self) -> anyhow::Result<Option<S3Storage>> {
+        let (Some(endpoint), Some(bucket), Some(access_key), Some(secret_key)) = (
+            &self.backup_s3_endpoint,
+            &self.backup_s3_bucket,
+            &self.backup_s3_access_key,
+            &self.backup_s3_secret_key,
+        ) else {
+            return Ok(None);
+        };
+        let settings = S3Config {
+            endpoint: endpoint.clone(),
+            region: self.backup_s3_region.clone(),
+            bucket: bucket.clone(),
+            prefix: self.backup_s3_prefix.clone(),
+            access_key: access_key.clone(),
+            secret_key: secret_key.clone(),
+        };
+        // The same rules as for a library's bucket.
+        let outbound = Outbound::new(self.outbound_networks()?);
+        Ok(Some(S3Storage::new(&settings, &outbound).context("SHELFPHONIC_BACKUP_S3 settings")?))
+    }
+
     pub fn validate(&mut self) -> anyhow::Result<()> {
         ensure!(self.backup_interval_hours <= 8760, "SHELFPHONIC_BACKUP_INTERVAL_HOURS must be 0 to 8760");
         ensure!((1..=365).contains(&self.backup_keep), "SHELFPHONIC_BACKUP_KEEP must be 1 to 365");
         // Compose passes a variable that isn't set as an empty one.
         self.backup_copy_dir.take_if(|v| v.is_empty());
         self.backup_recipient.take_if(|v| v.is_empty());
+        self.backup_s3_endpoint.take_if(|v| v.is_empty());
+        self.backup_s3_bucket.take_if(|v| v.is_empty());
+        self.backup_s3_access_key.take_if(|v| v.is_empty());
+        self.backup_s3_secret_key.take_if(|v| v.is_empty());
+        if self.backup_s3_region.is_empty() {
+            self.backup_s3_region = "us-east-1".into();
+        }
+        let s3 = [
+            &self.backup_s3_endpoint,
+            &self.backup_s3_bucket,
+            &self.backup_s3_access_key,
+            &self.backup_s3_secret_key,
+        ];
+        let s3_set = s3.iter().filter(|v| v.is_some()).count();
         ensure!(
-            self.backup_copy_dir.is_some() == self.backup_recipient.is_some(),
-            "SHELFPHONIC_BACKUP_COPY_DIR and SHELFPHONIC_BACKUP_RECIPIENT go together"
+            s3_set == 0 || s3_set == s3.len(),
+            "SHELFPHONIC_BACKUP_S3_ENDPOINT, _BUCKET, _ACCESS_KEY and _SECRET_KEY go together"
         );
-        if self.backup_copy_dir.is_some() {
+        let copies = self.backup_copy_dir.is_some() || s3_set > 0;
+        ensure!(
+            copies == self.backup_recipient.is_some(),
+            "SHELFPHONIC_BACKUP_RECIPIENT goes with SHELFPHONIC_BACKUP_COPY_DIR or the BACKUP_S3 settings"
+        );
+        if copies {
             ensure!(
                 self.backup_interval_hours > 0,
                 "backup copies need SHELFPHONIC_BACKUP_INTERVAL_HOURS to be set"
             );
             self.backup_recipient()?;
+            self.backup_bucket()?;
         }
         ensure!((1..=32).contains(&self.scan_workers), "SHELFPHONIC_SCAN_WORKERS must be between 1 and 32");
         ensure!(self.max_transcodes <= 64, "SHELFPHONIC_MAX_TRANSCODES must be 64 or less");

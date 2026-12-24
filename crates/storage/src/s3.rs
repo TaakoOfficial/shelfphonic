@@ -1,4 +1,5 @@
-//! Media in a bucket of Amazon S3 or a server that speaks the same protocol.
+//! Media in a bucket of Amazon S3 or a server that speaks the same protocol, and the few things
+//! needed to keep backups in one.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,8 +12,11 @@ use object_store::client::{
     HttpClient, HttpConnector, HttpError, HttpErrorKind, HttpRequest, HttpResponse, HttpService,
 };
 use object_store::path::Path;
-use object_store::{ClientOptions, GetOptions, GetRange, ObjectStore, ObjectStoreExt, RetryConfig};
+use object_store::{
+    ClientOptions, GetOptions, GetRange, ObjectStore, ObjectStoreExt, PutPayload, RetryConfig, WriteMultipart,
+};
 use quick_xml::events::Event;
+use tokio::io::AsyncReadExt;
 
 use crate::{
     ByteRange, ByteStream, Capabilities, ListEntry, ObjectKey, ObjectMeta, Outbound, OutboundError,
@@ -56,6 +60,9 @@ impl HttpConnector for Connector {
 
 /// A page of a listing holds at most 1000 keys of at most 1024 bytes.
 const LARGEST_PAGE: usize = 16 * 1024 * 1024;
+/// How much of a file is sent in one request. S3 takes no smaller pieces than 5 MiB, and a
+/// piece has to be sent before the client gives up waiting for its answer, after a minute.
+const PART: usize = 8 * 1024 * 1024;
 
 /// Looks at every page of a listing before the store does. The store takes a web page for an
 /// empty bucket, and a cut-off page without a way to continue for the whole bucket. Either
@@ -171,6 +178,8 @@ impl S3Storage {
             .with_access_key_id(&config.access_key)
             .with_secret_access_key(&config.secret_key)
             .with_virtual_hosted_style_request(false)
+            // Not every server takes the request that removes many at once, and one is enough.
+            .with_disable_bulk_delete(true)
             .with_retry(RetryConfig {
                 max_retries: 2,
                 retry_timeout: Duration::from_secs(30),
@@ -252,6 +261,67 @@ impl S3Storage {
             StorageError::NotFound => self.health().await.err().unwrap_or(StorageError::NotFound),
             other => other,
         }
+    }
+}
+
+/// Writing, which no library ever does: these are for keeping backups in a bucket.
+impl S3Storage {
+    fn named(&self, name: &str) -> Result<Path, StorageError> {
+        self.path(&ObjectKey::new(name).map_err(|_| StorageError::NotFound)?)
+    }
+
+    /// The objects directly in the folder, not in folders below it.
+    pub async fn names(&self) -> Result<Vec<String>, StorageError> {
+        let prefix = (!self.prefix.as_ref().is_empty()).then_some(&self.prefix);
+        let found = self.store.list_with_delimiter(prefix).await.map_err(failure)?;
+        Ok(found
+            .objects
+            .iter()
+            .filter_map(|object| match key_below(&self.prefix, &object.location) {
+                Listed::Key(key) if !key.as_str().contains('/') => Some(key.as_str().to_owned()),
+                _ => None,
+            })
+            .collect())
+    }
+
+    /// Sends a file, a piece at a time if it is large. The object appears only once it is whole.
+    pub async fn upload(&self, name: &str, file: &std::path::Path) -> Result<(), StorageError> {
+        let path = self.named(name)?;
+        let local = |error: std::io::Error| StorageError::Io(error);
+        let mut file = tokio::fs::File::open(file).await.map_err(local)?;
+        if file.metadata().await.map_err(local)?.len() <= PART as u64 {
+            let mut all = Vec::new();
+            file.read_to_end(&mut all).await.map_err(local)?;
+            self.store.put(&path, PutPayload::from(all)).await.map_err(failure)?;
+            return Ok(());
+        }
+        let upload = self.store.put_multipart(&path).await.map_err(failure)?;
+        let mut parts = WriteMultipart::new_with_chunk_size(upload, PART);
+        let mut piece = vec![0; 256 * 1024];
+        let sent: Result<(), StorageError> = async {
+            loop {
+                let read = file.read(&mut piece).await.map_err(local)?;
+                if read == 0 {
+                    return Ok(());
+                }
+                // One piece on its way at a time, so that only that much is held.
+                parts.wait_for_capacity(1).await.map_err(failure)?;
+                parts.write(&piece[..read]);
+            }
+        }
+        .await;
+        match sent {
+            Ok(()) => parts.finish().await.map(drop).map_err(failure),
+            Err(error) => {
+                // What was sent would otherwise stay in the bucket, unseen and paid for.
+                let _ = parts.abort().await;
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn remove(&self, name: &str) -> Result<(), StorageError> {
+        self.store.delete(&self.named(name)?).await.map_err(failure)
     }
 }
 

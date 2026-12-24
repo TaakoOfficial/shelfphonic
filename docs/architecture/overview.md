@@ -18,7 +18,7 @@ Server modules:
 |---|---|
 | `config` | Environment and file configuration, validated at start |
 | `db` | Connection pools, migrations, backup, restore, integrity check |
-| `backups` | Schedules [verified database snapshots](../decisions/0025-scheduled-backups.md) and removes old scheduled copies |
+| `backups` | Schedules [verified database snapshots](../decisions/0025-scheduled-backups.md) and removes old scheduled copies, and keeps [encrypted ones](../decisions/0031-backup-uploads.md) elsewhere |
 | `auth` | Passwords, two-step codes, passkeys, provider sign-in, sessions, tokens, rate limiting, request extractors |
 | `catalog` | Works, editions, people, series: every read and write, permission-scoped |
 | `scanner` | Listing, grouping, change and move detection, applying results |

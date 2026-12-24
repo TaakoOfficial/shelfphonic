@@ -16,6 +16,8 @@ pub(crate) struct Status {
     pub latest_ms: AtomicI64,
     /// When the snapshot that the newest encrypted copy holds was taken.
     pub copied_ms: AtomicI64,
+    /// The same for the newest copy in the bucket.
+    pub uploaded_ms: AtomicI64,
     pub failures: AtomicU64,
 }
 
@@ -92,7 +94,7 @@ async fn run(app: &App, now: i64) -> anyhow::Result<Duration> {
             match db::check(path).await {
                 Ok(()) => {
                     app.backups.latest_ms.store(*at, Ordering::Relaxed);
-                    copy(app, path, *at, now).await?;
+                    send(app, path, *at, now).await?;
                     return Ok(interval - age);
                 }
                 Err(error) => {
@@ -113,8 +115,56 @@ async fn run(app: &App, now: i64) -> anyhow::Result<Duration> {
         }
     }
     app.backups.latest_ms.store(now, Ordering::Relaxed);
-    copy(app, &target, now, now).await?;
+    send(app, &target, now, now).await?;
     Ok(interval)
+}
+
+/// Puts an encrypted copy of a verified snapshot everywhere one is wanted. A place that can't
+/// be reached does not keep the copy from the other.
+async fn send(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result<()> {
+    let folder = copy(app, snapshot, at, now).await;
+    let bucket = upload(app, snapshot, at, now).await;
+    match (folder, bucket) {
+        (Err(first), Err(second)) => Err(anyhow::anyhow!("{first:#}; {second:#}")),
+        (folder, bucket) => folder.and(bucket),
+    }
+}
+
+/// The same for a bucket, where it is encrypted beside the snapshot first and removed after.
+async fn upload(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result<()> {
+    let Some(bucket) = app.config.backup_bucket()? else { return Ok(()) };
+    let name = snapshot.file_name().and_then(|n| n.to_str()).context("a snapshot has no name")?;
+    let target = format!("{name}.age");
+    let mut names = bucket.names().await.context("cannot list the backup bucket")?;
+    if !names.contains(&target) {
+        let recipient = app.config.backup_recipient()?;
+        let dir = app.config.data_dir.join("backups");
+        let from = snapshot.to_owned();
+        let sealed = tokio::task::spawn_blocking(move || encrypt(&from, &dir, recipient.as_ref())).await??;
+        bucket.upload(&target, sealed.path()).await.context("cannot upload the backup copy")?;
+        tracing::info!(object = %target, "encrypted backup copy uploaded");
+        names.push(target.clone());
+    }
+    app.backups.uploaded_ms.store(at, Ordering::Relaxed);
+
+    if !app.config.backup_s3_prune {
+        return Ok(());
+    }
+    let mut copies: Vec<_> = names
+        .into_iter()
+        .filter_map(|n| Some((n.strip_suffix(".age").and_then(timestamp)?, n)))
+        .filter(|(taken, _)| *taken <= now)
+        .collect();
+    copies.sort_unstable_by_key(|(taken, _)| std::cmp::Reverse(*taken));
+    for (_, old) in copies.into_iter().skip(app.config.backup_keep) {
+        if old != target
+            && let Err(error) = bucket.remove(&old).await
+        {
+            app.backups.failures.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(%error, object = %old, "could not remove old backup copy from the bucket");
+        }
+    }
+    Ok(())
 }
 
 /// Puts an encrypted copy of a verified snapshot in the other folder, unless it is there
@@ -132,10 +182,15 @@ async fn copy(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result<(
     let target = dir.join(format!("{name}.age"));
     if !fs::try_exists(&target).await? {
         let recipient = app.config.backup_recipient()?;
-        let (from, to) = (snapshot.to_owned(), target.clone());
-        tokio::task::spawn_blocking(move || encrypt(&from, &to, recipient.as_ref()))
-            .await?
-            .with_context(|| format!("cannot write {}", target.display()))?;
+        let (from, dir) = (snapshot.to_owned(), dir.to_owned());
+        let to = target.clone();
+        // Renamed when complete, so a file with the final name is always a whole copy.
+        tokio::task::spawn_blocking(move || {
+            encrypt(&from, &dir, recipient.as_ref())?.persist(to)?;
+            anyhow::Ok(())
+        })
+        .await?
+        .with_context(|| format!("cannot write {}", target.display()))?;
         tracing::info!(file = %target.display(), "encrypted backup copy written");
     }
     app.backups.copied_ms.store(at, Ordering::Relaxed);
@@ -163,16 +218,17 @@ async fn copy(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result<(
     Ok(())
 }
 
-/// Written under a temporary name and renamed when complete, so a file with the final name is
-/// always a whole copy.
-fn encrypt(from: &Path, to: &Path, recipient: &dyn age::Recipient) -> anyhow::Result<()> {
-    let dir = to.parent().context("the copy has no folder")?;
+/// An encrypted copy under a temporary name in `dir`, removed again unless it is kept.
+fn encrypt(
+    from: &Path,
+    dir: &Path,
+    recipient: &dyn age::Recipient,
+) -> anyhow::Result<tempfile::NamedTempFile> {
     let mut incoming = tempfile::Builder::new().prefix(".incoming-").tempfile_in(dir)?;
     let encryptor = age::Encryptor::with_recipients(std::iter::once(recipient))?;
     let mut out = encryptor.wrap_output(incoming.as_file_mut())?;
     std::io::copy(&mut std::fs::File::open(from)?, &mut out)?;
     out.finish()?;
     incoming.as_file().sync_all()?;
-    incoming.persist(to)?;
-    Ok(())
+    Ok(incoming)
 }

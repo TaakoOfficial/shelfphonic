@@ -3,12 +3,14 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Request as HttpRequest, State};
 use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
+use shelfphonic_server::db;
 
 use crate::support::{Server, audio, epub, m4b};
 
@@ -49,6 +51,9 @@ fn refused(status: StatusCode, code: &str) -> Response {
 }
 
 async fn answer(State(bucket): State<Bucket>, request: HttpRequest) -> Response {
+    let (head, body) = request.into_parts();
+    let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+    let request = HttpRequest::from_parts(head, axum::body::Body::empty());
     let mut stored = bucket.0.lock().unwrap();
     let headers = request.headers();
     let signed_by = format!("Credential={}/", stored.access_key);
@@ -79,6 +84,14 @@ async fn answer(State(bucket): State<Bucket>, request: HttpRequest) -> Response 
             .into_response();
     }
     let key = key.replace("%20", " ");
+    if request.method() == Method::PUT {
+        stored.objects.insert(key, body.to_vec());
+        return [(header::ETAG, "\"1\"")].into_response();
+    }
+    if request.method() == Method::DELETE {
+        stored.objects.remove(&key);
+        return StatusCode::NO_CONTENT.into_response();
+    }
     let Some(bytes) = stored.objects.get(&key).cloned() else {
         return refused(StatusCode::NOT_FOUND, "NoSuchKey");
     };
@@ -322,4 +335,91 @@ async fn refuses_buckets_that_cannot_be_used() {
     let reply = server.post(&add, settings(&endpoint)).await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(String::from_utf8_lossy(&reply.bytes).contains("isn't allowed"));
+}
+
+fn keys(bucket: &Bucket) -> Vec<String> {
+    bucket.0.lock().unwrap().objects.keys().cloned().collect()
+}
+
+#[tokio::test]
+async fn encrypted_backups_go_to_a_bucket_and_old_ones_leave_it() {
+    let (bucket, endpoint) = Bucket::start().await;
+    let identity = age::pq::Identity::generate();
+    let old = format!("safe/auto-1000000000000-{}.db.age", db::new_id());
+    let others = ["safe/holiday.jpg".to_owned(), format!("safe/deeper/{}", &old[5..])];
+    for key in others.iter().chain([&old]) {
+        bucket.0.lock().unwrap().objects.insert(key.clone(), b"mine".to_vec());
+    }
+    let settings = |prune: bool| {
+        let (endpoint, recipient) = (endpoint.clone(), identity.to_public().to_string());
+        move |config: &mut shelfphonic_server::config::Config| {
+            config.outbound_allow = vec!["127.0.0.1".into(), String::new()];
+            config.backup_interval_hours = 24;
+            config.backup_keep = 1;
+            config.metrics_token = Some("backup-bucket-tests".into());
+            config.backup_recipient = Some(recipient.clone());
+            config.backup_s3_endpoint = Some(endpoint.clone());
+            config.backup_s3_bucket = Some("books".into());
+            config.backup_s3_prefix = "safe".into();
+            config.backup_s3_access_key = Some("first".into());
+            config.backup_s3_secret_key = Some("very-secret".into());
+            config.backup_s3_prune = prune;
+        }
+    };
+
+    // Told not to remove anything, it only adds.
+    let server = Server::new().await.restart(settings(false)).await;
+    uploaded(&server).await;
+    let now = keys(&bucket);
+    assert_eq!(now.len(), 4, "{now:?}");
+    assert!(now.contains(&old));
+    let copy = now.iter().find(|key| !others.contains(key) && **key != old).unwrap().clone();
+    let snapshot =
+        server.data().join("backups").join(copy.strip_prefix("safe/").unwrap().trim_end_matches(".age"));
+
+    let encrypted = bucket.0.lock().unwrap().objects[&copy].clone();
+    assert!(encrypted.starts_with(b"age-encryption.org/v1\n"));
+    let decryptor = age::Decryptor::new(&encrypted[..]).unwrap();
+    let mut reader = decryptor.decrypt(std::iter::once(&identity as &dyn age::Identity)).unwrap();
+    let mut restored = Vec::new();
+    std::io::Read::read_to_end(&mut reader, &mut restored).unwrap();
+    assert_eq!(restored, std::fs::read(&snapshot).unwrap());
+
+    // Nothing of the encryption is left beside the snapshot.
+    assert_eq!(std::fs::read_dir(snapshot.parent().unwrap()).unwrap().count(), 1);
+
+    // The same copy is not sent again, and now the older one goes.
+    let server = server.restart(settings(true)).await;
+    uploaded(&server).await;
+    for _ in 0..200 {
+        if !keys(&bucket).contains(&old) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let mut expected = vec![copy.clone(), others[0].clone(), others[1].clone()];
+    expected.sort();
+    assert_eq!(keys(&bucket), expected);
+    assert_eq!(bucket.0.lock().unwrap().objects[&copy], encrypted);
+
+    // A refused key is a failure that is counted.
+    bucket.0.lock().unwrap().access_key = "changed".into();
+    let server = server.restart(settings(true)).await;
+    metric(&server, "shelfphonic_backup_failures_total ").await;
+}
+
+async fn metric(server: &Server, name: &str) {
+    for _ in 0..200 {
+        let reply = server.app(Method::GET, "/metrics", "backup-bucket-tests", None).await;
+        let text = String::from_utf8(reply.bytes).unwrap();
+        if text.lines().any(|l| l.starts_with(name) && !l.ends_with(" 0")) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the backup worker did not report {name}");
+}
+
+async fn uploaded(server: &Server) {
+    metric(server, "shelfphonic_backup_upload_last_success_timestamp_seconds ").await;
 }

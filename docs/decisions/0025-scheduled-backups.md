@@ -29,7 +29,7 @@ A second folder can receive each verified snapshot, encrypted with
 can be mounted or synced works, with no credentials for the server to hold. The format is a
 published one with its own tools, so recovery does not depend on Shelfphonic. Only a public key is
 accepted, and only encrypted copies are written there, so whoever takes over the server or the
-drive cannot read them.
+drive cannot read them. [ADR 0031](0031-backup-uploads.md) later added a bucket as a second place.
 
 A copy is written under a temporary name and renamed when whole. A missing copy is made again from
 the latest snapshot, so a drive that was away catches up with that one. The server cannot decrypt
