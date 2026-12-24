@@ -38,7 +38,9 @@
 							? ''
 							: ', turned off'}{user.last_seen_at
 							? `, last seen ${when(user.last_seen_at)}`
-							: ', never signed in'}{user.two_factor ? ', two-step sign-in' : ''}
+							: ', never signed in'}{user.two_factor ? ', two-step sign-in' : ''}{user.passkeys
+							? `, ${user.passkeys === 1 ? '1 passkey' : `${user.passkeys} passkeys`}`
+							: ''}{user.provider_linked ? ', linked to the provider' : ''}
 					</p>
 				</div>
 				{#if open !== user.id}

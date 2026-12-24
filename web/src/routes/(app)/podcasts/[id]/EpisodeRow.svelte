@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { Check, CircleCheck, Download, Pause, Play, RotateCcw, Trash2, X } from '@lucide/svelte';
 	import { api, ok, type Episode, type NoteBlock } from '#lib/api/client.ts';
+	import KeepButton from '#lib/components/KeepButton.svelte';
 	import Notes from '#lib/components/Notes.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { bytes, duration, fraction } from '#lib/format.ts';
@@ -10,7 +11,7 @@
 	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 
-	let { episode }: { episode: Episode } = $props();
+	let { episode, podcast }: { episode: Episode; podcast: string } = $props();
 
 	const manage = $derived(session.user?.can_manage_podcasts ?? false);
 	const current = $derived(player.episode?.episode.id === episode.id);
@@ -146,6 +147,18 @@
 				{/if}
 			</div>
 			{#if task.error}<div class="mt-2"><Notice>{task.error}</Notice></div>{/if}
+			<div class="mt-2">
+				<KeepButton
+					small
+					wanted={{
+						kind: 'episode',
+						id: episode.id,
+						page: episode.podcast_id,
+						title: episode.title,
+						by: podcast
+					}}
+				/>
+			</div>
 			{#if open && notes}
 				<div class="mt-3">
 					{#if notes.length > 0}

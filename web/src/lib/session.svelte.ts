@@ -1,4 +1,5 @@
 import type { components } from '#lib/api/schema.d.ts';
+import * as store from '#lib/offline/store.ts';
 
 type SessionResponse = components['schemas']['SessionResponse'];
 type Me = components['schemas']['Me'];
@@ -12,6 +13,8 @@ const RENEW_EARLY_SECONDS = 60;
 class Session {
 	user = $state<Me | null>(null);
 	token = '';
+	/** Signed in as last time, with no server to ask. Only what is kept here can be used. */
+	offline = $state(false);
 	#expiresAt = 0;
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#started: Promise<void> | undefined;
@@ -30,7 +33,20 @@ class Session {
 		return this.#started;
 	}
 
-	accept(response: SessionResponse) {
+	async accept(response: SessionResponse) {
+		// Before anything of this account is shown: whatever another one kept is removed.
+		await store
+			.claim(response.user)
+			.then((emptied) => {
+				if (emptied) this.#unmark();
+				store.announce();
+			})
+			.catch(async () => {
+				// The store could not be handed over, so nothing of another account may stay.
+				const held = await store.owner().catch(() => undefined);
+				if (held?.id !== response.user.id) await this.clearDevice();
+			});
+		this.offline = false;
 		this.token = response.access_token;
 		this.user = response.user;
 		const seconds = Math.max(response.expires_in - RENEW_EARLY_SECONDS, 5);
@@ -43,6 +59,41 @@ class Session {
 		clearTimeout(this.#timer);
 		this.token = '';
 		this.user = null;
+		this.offline = false;
+		// The sign-in is over, so what was kept under it goes too.
+		void this.clearDevice();
+	}
+
+	/** Removes everything kept in the browser for use without a connection. */
+	async clearDevice() {
+		this.#unmark();
+		await store
+			.wipe()
+			.then(store.announce)
+			.catch(() => undefined);
+	}
+
+	/** Forgets how much was kept, so that emptying on purpose is not taken for loss. */
+	#unmark() {
+		for (const key of Object.keys(localStorage)) {
+			if (key.startsWith('kept:')) localStorage.removeItem(key);
+		}
+	}
+
+	/**
+	 * Without a connection the server can't say who is signed in. Whoever last did, and has not
+	 * signed out since, may use what they kept on this device.
+	 */
+	async resumeOffline(): Promise<boolean> {
+		try {
+			const owner = await store.owner();
+			if (!owner || (await store.items(owner.id)).length === 0) return false;
+			this.user = owner.user;
+			this.offline = true;
+			return true;
+		} catch {
+			return false;
+		}
 	}
 
 	/** Resolves to false if nobody is signed in any more. */
@@ -65,7 +116,7 @@ class Session {
 				? await navigator.locks.request('shelfphonic-refresh', request)
 				: await request();
 			if (response.ok) {
-				this.accept(await response.json());
+				await this.accept(await response.json());
 				return true;
 			}
 			if (response.status === 401) this.forget();

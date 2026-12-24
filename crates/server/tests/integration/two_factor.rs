@@ -8,19 +8,19 @@ use serde_json::{Value, json};
 
 use crate::support::{PASSWORD, Reply, Server};
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
 }
 
 /// Waits out the end of a time step, so that the codes made next stay current for a while.
-async fn settle() {
+pub(crate) async fn settle() {
     if now() % 30 > 20 {
         tokio::time::sleep(Duration::from_secs(31 - now() % 30)).await;
     }
 }
 
 /// What an authenticator app would show, `offset` steps from now.
-fn code(secret: &str, offset: i64) -> String {
+pub(crate) fn code(secret: &str, offset: i64) -> String {
     let (mut key, mut buffer, mut bits) = (Vec::new(), 0u32, 0);
     for letter in secret.bytes() {
         let value = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".iter().position(|&c| c == letter).unwrap();
@@ -41,14 +41,14 @@ fn code(secret: &str, offset: i64) -> String {
 }
 
 /// Six digits that no step near now produces.
-fn wrong(secret: &str) -> String {
+pub(crate) fn wrong(secret: &str) -> String {
     let near: Vec<_> = (-2..=2).map(|offset| code(secret, offset)).collect();
     (0..10).map(|n| format!("{n}{n}{n}{n}{n}{n}")).find(|c| !near.contains(c)).unwrap()
 }
 
-struct Account {
-    secret: String,
-    recovery: Vec<String>,
+pub(crate) struct Account {
+    pub(crate) secret: String,
+    pub(crate) recovery: Vec<String>,
     token: String,
 }
 
@@ -57,7 +57,7 @@ async fn post(server: &Server, path: &str, token: &str, body: Value) -> Reply {
 }
 
 /// Turns two-step sign-in on, using the code of the previous step.
-async fn enrol(server: &Server, token: &str) -> Account {
+pub(crate) async fn enrol(server: &Server, token: &str) -> Account {
     let start = post(server, "/auth/two-factor/setup", token, json!({ "password": PASSWORD })).await.ok();
     let secret = start["secret"].as_str().unwrap().to_owned();
     settle().await;

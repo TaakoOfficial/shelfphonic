@@ -45,6 +45,11 @@ tempfile.workspace = true
 bcrypt = "0.19.3"
 notify = "9.0.1"
 qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
+webauthn-rs = { version = "0.6.3", features = ["conditional-ui"] }
+openidconnect = { version = "4.1.0", default-features = false }
+url = "2"
+http = "1"
+webauthn-rs-proto = "0.6.3"
 
 [target.'cfg(windows)'.dependencies]
 same-file = "1"

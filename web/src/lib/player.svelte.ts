@@ -3,6 +3,7 @@ import {
 	messageOf,
 	ok,
 	toError,
+	unreachable,
 	type Chapter,
 	type Edition,
 	type EpisodeDetail,
@@ -11,6 +12,7 @@ import {
 	type WorkDetail
 } from '#lib/api/client.ts';
 import { localDay, names } from '#lib/format.ts';
+import { keptEpisode, keptWork } from '#lib/offline/fallback.ts';
 import { outbox } from '#lib/outbox.ts';
 import { session } from '#lib/session.svelte.ts';
 
@@ -211,7 +213,14 @@ class Player {
 		this.loading = true;
 		try {
 			await outbox.flush();
-			const work = await ok(api.GET('/api/v1/works/{id}', { params: { path: { id: workId } } }));
+			const work = await ok(
+				api.GET('/api/v1/works/{id}', { params: { path: { id: workId } } })
+			).catch(async (error: unknown) => {
+				const kept = unreachable(error) && (await keptWork(workId, editionId, 'audiobook'));
+				if (!kept) throw error;
+				// Only what is on this device can be played.
+				return { ...kept.work, editions: kept.work.editions.filter((e) => kept.ids.has(e.id)) };
+			});
 			if (turn !== this.#opening) return;
 			const wanted = editionId ?? work.progress?.edition_id;
 			const playable = work.editions.filter(
@@ -251,7 +260,13 @@ class Player {
 		this.loading = true;
 		try {
 			await outbox.flush();
-			const found = await ok(api.GET('/api/v1/episodes/{id}', { params: { path: { id } } }));
+			const found = await ok(api.GET('/api/v1/episodes/{id}', { params: { path: { id } } })).catch(
+				async (error: unknown) => {
+					const kept = unreachable(error) && (await keptEpisode(id));
+					if (!kept) throw error;
+					return kept;
+				}
+			);
 			if (turn !== this.#opening) return;
 			const { progress, audio_type: format, title } = found.episode;
 			this.work = this.edition = null;

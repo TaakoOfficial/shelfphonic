@@ -4,6 +4,7 @@
 	import { api, ok, type Edition } from '#lib/api/client.ts';
 	import AddToList from '#lib/components/AddToList.svelte';
 	import Cover from '#lib/components/Cover.svelte';
+	import KeepButton from '#lib/components/KeepButton.svelte';
 	import { bytes, count, duration, fraction, names, timestamp } from '#lib/format.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { player, tracksOf } from '#lib/player.svelte.ts';
@@ -253,6 +254,25 @@
 					<p class="mt-2 text-soft">
 						This format can't be opened in the browser. Download it to read it in another app.
 					</p>
+				{/if}
+				{#if canListen(edition) || canRead(edition)}
+					<div class="mt-4">
+						<KeepButton
+							wanted={{
+								kind: edition.kind === 'ebook' ? 'ebook' : 'audiobook',
+								id: edition.id,
+								page: work.id,
+								title: work.title,
+								by: names(
+									edition.kind === 'ebook'
+										? work.authors
+										: edition.narrators.length
+											? edition.narrators
+											: work.authors
+								)
+							}}
+						/>
+					</div>
 				{/if}
 				<dl class="mt-4 flex flex-wrap gap-x-10 gap-y-3">
 					{#each facts(edition) as [name, value] (name)}

@@ -3,6 +3,7 @@
 //!
 //! A feed and everything it names is hostile. All of it is fetched through [`Outbound`].
 
+pub mod apps;
 mod download;
 mod listen;
 mod refresh;

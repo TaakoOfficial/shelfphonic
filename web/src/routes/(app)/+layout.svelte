@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -6,6 +7,7 @@
 		BookOpen,
 		ChartColumn,
 		Folder,
+		HardDriveDownload,
 		Headphones,
 		House,
 		Layers,
@@ -18,6 +20,7 @@
 		Users
 	} from '@lucide/svelte';
 	import Player from '#lib/components/Player.svelte';
+	import { downloads } from '#lib/offline/downloads.svelte.ts';
 	import { outbox } from '#lib/outbox.ts';
 	import { player } from '#lib/player.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -70,9 +73,13 @@
 		void goto(q ? `/library?q=${encodeURIComponent(q)}` : '/library');
 	}
 
+	let connected = $state(navigator.onLine);
+
 	// The session can end while a page is open, for example from another device.
 	$effect(() => {
-		if (session.user) void outbox.flush();
+		// What is kept is checked against what the account may still have, and what stopped for
+		// want of a connection carries on.
+		if (session.user) void outbox.flush().then(() => untrack(() => downloads.reconnected()));
 		else {
 			player.close();
 			void goto(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
@@ -80,7 +87,11 @@
 	});
 </script>
 
-<svelte:window onkeydown={shortcut} />
+<svelte:window
+	onkeydown={shortcut}
+	ononline={() => (connected = true)}
+	onoffline={() => (connected = false)}
+/>
 
 {#if reading}
 	{@render children()}
@@ -175,6 +186,9 @@
 							<Activity size={19} />
 						</a>
 					{/if}
+					<a href="/downloads" class="icon" aria-label="On this device" title="On this device">
+						<HardDriveDownload size={19} />
+					</a>
 					<a href="/statistics" class="icon" aria-label="Statistics" title="Statistics">
 						<ChartColumn size={19} />
 					</a>
@@ -192,6 +206,14 @@
 					player.loaded || player.error ? 'pb-56 md:pb-40' : 'pb-28 md:pb-12'
 				]}
 			>
+				{#if session.offline || !connected}
+					<p class="panel mb-4 px-4 py-3" role="status">
+						You're offline. Only what is <a class="link underline" href="/downloads">
+							kept on this device
+						</a>
+						can be played and read. Your places are sent when the connection returns.
+					</p>
+				{/if}
 				{@render children()}
 			</main>
 		</div>
@@ -235,6 +257,12 @@
 	}
 	.fold {
 		display: none;
+	}
+	/* Leaves the search box room on a phone. */
+	@media (max-width: 30rem) {
+		.icon {
+			width: 2.25rem;
+		}
 	}
 	.icon:hover {
 		background: var(--raised);

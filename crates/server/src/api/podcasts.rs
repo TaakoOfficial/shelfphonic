@@ -262,7 +262,9 @@ pub async fn report(
     Path(id): Path<String>,
     Body(body): Body<EpisodeReport>,
 ) -> Result<Private<Progress>> {
-    podcasts::report(&app.db, &viewer, &id, body).await.map(Private)
+    let saved = podcasts::report(&app.db, &viewer, &id, body).await?;
+    app.episode_changed(&viewer, &id, None);
+    Ok(Private(saved))
 }
 
 /// Forget your position, so the episode counts as not played

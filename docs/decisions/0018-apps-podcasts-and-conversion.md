@@ -1,0 +1,51 @@
+# 18. Podcasts, conversion, smart collections and reading places in the app API
+
+Date: 2026-12-23. Status: accepted. Extends [ADR 0007](0007-app-api.md).
+
+## Context
+
+The app API served audiobooks and ebooks. Podcasts ([ADR 0013](0013-podcasts.md)), audio
+conversion, smart collections ([ADR 0014](0014-statistics-and-smart-collections.md)) and
+reading places ([ADR 0010](0010-reading.md)) existed only in the browser. As before, the shapes
+come from the public API documentation and from what open-source apps request and parse, not
+from Audiobookshelf's source. No phone app was available to try any of it.
+
+## Decisions
+
+**Podcasts are one library with the id `podcasts`.** Apps expect a podcast to be an item of a
+library of that kind. Podcasts belong to no library here and everyone signed in sees them, so
+the library is made up, appears once there is a podcast, and is listed for restricted accounts
+too. An episode's id is also its "ino", the name apps use to fetch its file. Feed and file
+addresses are never sent. Show notes are turned back into HTML with everything escaped, since
+apps display descriptions as HTML.
+
+**Episodes play through the same sessions, places and history as in the browser.** Migration
+0014 adds to `episode_sessions` what an open session needs: the sign-in behind it, the player's
+name and when it was closed.
+
+**Conversion is HLS.** The official apps play converted audio only as a playlist
+(`playMethod` 2), and ask for it after a file fails (`forceTranscode`). Other apps say what
+they can play (`supportedMimeTypes`). The MP3 stream of the web player has no lengths or byte
+ranges, so a player could not seek in it. Instead a playlist lists ten-second MPEG-TS
+segments, each converted when asked for and held in memory only until sent. The playlist is
+addressed by the session's id, like the files. Segments use the same limit on conversions as
+the web player, wait up to 20 seconds for a turn, and one account can have three in hand.
+Only files on the server's disk are converted: not books in a bucket, and not episodes
+without a downloaded copy. A downloaded copy is measured first, because feeds are often wrong
+about length.
+
+**Smart collections appear among the collections, read-only.** At most ten, with at most 50
+books each, and those matching nothing are left out, so a request stays bounded. A change to
+one is refused with a sentence saying to use the browser. Apps are not told when what matches
+changes.
+
+**Reading places go out, not in.** An app keeps one record per book, so an ebook's place is
+added to the record of the audiobook it belongs to. PDFs and comics send the page and how far.
+EPUB sends only how far: this server's place in an EPUB is not the form apps use. Apps still
+can't save a reading place.
+
+## Consequences
+
+- Positions saved from apps for episodes are not cut to the feed's length, which is often wrong.
+- Converted sound is MP3 at 96 kbit/s, and the joins between segments may be audible.
+- A smart collection with more than 50 books shows the first 50 by title, with no sign of more.

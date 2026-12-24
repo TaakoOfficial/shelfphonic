@@ -6,7 +6,11 @@ use std::time::Duration;
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use shelfphonic_server::config::{Config, LogFormat};
-use shelfphonic_server::{App, auth::Auth, db};
+use shelfphonic_server::{
+    App,
+    auth::{Auth, SignInMethod},
+    db,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing_subscriber::EnvFilter;
 
@@ -35,6 +39,8 @@ enum Command {
     /// Turn off two-step sign-in for an account and sign it out. The last resort when the
     /// authenticator and recovery codes are both lost.
     ResetTwoFactor { username: String },
+    /// Remove an account's passkeys and its link to the sign-in provider, and sign it out.
+    ResetSignInMethods { username: String },
     /// Print the OpenAPI document.
     Openapi,
     /// Exit with an error unless the local server is ready. For container health checks.
@@ -76,6 +82,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::ResetPassword { username } => reset_password(config, &username).await,
         Command::ResetTwoFactor { username } => reset_two_factor(config, &username).await,
+        Command::ResetSignInMethods { username } => reset_sign_in_methods(config, &username).await,
         Command::Openapi => {
             println!("{}", shelfphonic_server::openapi_json());
             Ok(())
@@ -153,6 +160,19 @@ async fn reset_two_factor(config: Config, username: &str) -> anyhow::Result<()> 
         println!("Two-step sign-in is off for {username}, who is signed out everywhere.");
     } else {
         println!("Two-step sign-in was not on for {username}. Nothing changed.");
+    }
+    Ok(())
+}
+
+async fn reset_sign_in_methods(config: Config, username: &str) -> anyhow::Result<()> {
+    let (db, auth, id) = account(&config, username).await?;
+    let passkeys = auth.reset_sign_in_method(&id, SignInMethod::Passkeys, None, None).await?;
+    let provider = auth.reset_sign_in_method(&id, SignInMethod::Provider, None, None).await?;
+    db.close().await;
+    if passkeys || provider {
+        println!("{username} has no passkeys or linked provider account now, and is signed out everywhere.");
+    } else {
+        println!("{username} had no passkeys or linked provider account. Nothing changed.");
     }
     Ok(())
 }

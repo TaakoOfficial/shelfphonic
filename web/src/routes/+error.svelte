@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { session } from '#lib/session.svelte.ts';
 </script>
 
 <svelte:head><title>Problem – Shelfphonic</title></svelte:head>
@@ -9,5 +10,6 @@
 	<div class="mt-6 flex gap-3">
 		<button class="button button-main" onclick={() => location.reload()}>Try again</button>
 		<a class="button" href="/">Go home</a>
+		{#if session.user}<a class="button" href="/downloads">On this device</a>{/if}
 	</div>
 </main>

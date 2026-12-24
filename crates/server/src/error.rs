@@ -62,6 +62,15 @@ impl AppError {
         Self::new(StatusCode::UNAUTHORIZED, "bad_credentials", "That username and password don't match.")
     }
 
+    /// Who the caller says they are was not accepted.
+    pub fn refused(code: &'static str, message: &str) -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, code, message)
+    }
+
+    pub fn account_off() -> Self {
+        Self::refused("account_off", "This account is turned off. Ask an administrator.")
+    }
+
     pub fn code_required(message: &str) -> Self {
         Self::new(StatusCode::UNAUTHORIZED, "code_required", message)
     }

@@ -1,5 +1,6 @@
 // Starts the real server with an empty data folder and a few generated books.
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -250,9 +251,13 @@ writeFileSync(
 			'two.xhtml',
 			chapter(
 				'The Second Part',
-				paragraphs('Second') + '<h2 id="middle">The middle</h2>' + paragraphs('Later')
+				paragraphs('Second') +
+					'<h2 id="middle">The middle</h2>' +
+					paragraphs('Later') +
+					'<p><img src="dot.png" alt="A dot"/></p>'
 			)
-		]
+		],
+		['dot.png', picture('teal', '120x120')]
 	])
 );
 
@@ -306,10 +311,91 @@ function pdf() {
 }
 writeFileSync(join(reading, 'Paper.pdf'), pdf());
 
+// A stand-in for an OpenID Connect provider with one person at it, who only has to agree.
+const signing = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const jwk = {
+	...signing.publicKey.export({ format: 'jwk' }),
+	kid: 'one',
+	alg: 'ES256',
+	use: 'sig'
+};
+/** @type {Map<string, URLSearchParams>} */
+const grants = new Map();
+const encoded = (/** @type {object} */ value) =>
+	Buffer.from(JSON.stringify(value)).toString('base64url');
+
+/** @param {import('node:http').IncomingMessage} request @param {import('node:http').ServerResponse} response */
+async function identity(request, response) {
+	const issuer = `http://${request.headers.host}/idp`;
+	const url = new URL(request.url ?? '/', issuer);
+	const json = (/** @type {number} */ status, /** @type {object} */ body) =>
+		response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+	if (url.pathname === '/idp/.well-known/openid-configuration') {
+		return json(200, {
+			issuer,
+			authorization_endpoint: `${issuer}/authorize`,
+			token_endpoint: `${issuer}/token`,
+			jwks_uri: `${issuer}/keys`,
+			response_types_supported: ['code'],
+			subject_types_supported: ['public'],
+			id_token_signing_alg_values_supported: ['ES256']
+		});
+	}
+	if (url.pathname === '/idp/keys') return json(200, { keys: [jwk] });
+	if (url.pathname === '/idp/authorize') {
+		const code = randomUUID();
+		grants.set(code, url.searchParams);
+		const back = new URL(url.searchParams.get('redirect_uri') ?? '');
+		back.searchParams.set('code', code);
+		back.searchParams.set('state', url.searchParams.get('state') ?? '');
+		return response
+			.writeHead(200, { 'content-type': 'text/html' })
+			.end(`<!doctype html><title>Provider</title><a href="${back.href}">Agree</a>`);
+	}
+	if (url.pathname === '/idp/token') {
+		let body = '';
+		for await (const chunk of request) body += chunk;
+		const sent = new URLSearchParams(body);
+		const code = sent.get('code') ?? '';
+		const asked = grants.get(code);
+		grants.delete(code);
+		const challenge = createHash('sha256')
+			.update(sent.get('code_verifier') ?? '')
+			.digest('base64url');
+		if (!asked || asked.get('code_challenge') !== challenge) {
+			return json(400, { error: 'invalid_grant' });
+		}
+		const now = Math.floor(Date.now() / 1000);
+		const claims = {
+			iss: issuer,
+			aud: asked.get('client_id'),
+			sub: 'grace-1',
+			nonce: asked.get('nonce'),
+			iat: now,
+			exp: now + 300,
+			preferred_username: 'grace',
+			email: 'grace@example.com',
+			email_verified: true
+		};
+		const signed = `${encoded({ alg: 'ES256', kid: 'one' })}.${encoded(claims)}`;
+		const signature = sign('sha256', Buffer.from(signed), {
+			key: signing.privateKey,
+			dsaEncoding: 'ieee-p1363'
+		}).toString('base64url');
+		return json(200, {
+			access_token: 'opaque',
+			token_type: 'Bearer',
+			id_token: `${signed}.${signature}`
+		});
+	}
+	return json(404, {});
+}
+
 // A stand-in for Open Library, so that looking up details never leaves this computer.
 const found = picture('navy', '600x900');
 const standIn = createServer((request, response) => {
 	const path = new URL(request.url ?? '/', 'http://stand.in').pathname;
+	if (path.startsWith('/idp/')) return identity(request, response);
 	if (path.startsWith('/b/id/')) {
 		response.writeHead(200, { 'content-type': 'image/png' });
 		return response.end(found);
@@ -336,6 +422,7 @@ const standIn = createServer((request, response) => {
 await new Promise((ready) => standIn.listen(0, '127.0.0.1', () => ready(undefined)));
 standIn.unref();
 const { port } = /** @type {import('node:net').AddressInfo} */ (standIn.address());
+writeFileSync(join(import.meta.dirname, '.issuer'), `http://127.0.0.1:${port}/idp`);
 
 const binary = resolve(import.meta.dirname, '../../target/debug/shelfphonic');
 const server = spawn(binary, [], {
@@ -344,6 +431,9 @@ const server = spawn(binary, [], {
 		...process.env,
 		SHELFPHONIC_DATA_DIR: join(root, 'data'),
 		SHELFPHONIC_LISTEN: '127.0.0.1:14284',
+		// Passkeys need a name, not a number. Some tests open the app at this one.
+		SHELFPHONIC_PUBLIC_URL: 'http://localhost:14284',
+		SHELFPHONIC_OIDC_ALLOW: '127.0.0.1',
 		SHELFPHONIC_OPENLIBRARY_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OPENLIBRARY_COVERS_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OUTBOUND_ALLOW: '127.0.0.1',

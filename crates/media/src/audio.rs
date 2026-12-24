@@ -15,6 +15,8 @@ use crate::{BookTags, MediaError, SeriesTag, cover};
 /// Only plain audio containers. Playlist-style demuxers could open other files.
 const DEMUXERS: &str = "mov,mp3,flac,ogg,wav,aac";
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// Far more than a segment of seconds comes to.
+const MAX_SEGMENT: u64 = 8 * 1024 * 1024;
 const MAX_PROBE_OUTPUT: u64 = 16 * 1024 * 1024;
 
 /// Where FFprobe and FFmpeg find a file.
@@ -133,6 +135,28 @@ impl AudioTools {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
+    }
+
+    /// Converts one stretch of the first audio stream to MP3 in an MPEG-TS wrapper, stamped
+    /// as beginning `at_ms` into a longer recording.
+    pub async fn segment(
+        &self,
+        path: &Path,
+        start_ms: i64,
+        length_ms: i64,
+        at_ms: i64,
+    ) -> Result<Vec<u8>, MediaError> {
+        let time = |ms: i64| format!("{}.{:03}", ms.max(0) / 1000, ms.max(0) % 1000);
+        let mut command = Command::new(&self.ffmpeg);
+        command
+            .args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"])
+            .args(["-format_whitelist", DEMUXERS])
+            .args(["-ss", &time(start_ms), "-t", &time(length_ms), "-i"])
+            .arg(path)
+            .args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "96k"])
+            .args(["-muxdelay", "0", "-muxpreload", "0", "-output_ts_offset", &time(at_ms)])
+            .args(["-f", "mpegts", "pipe:1"]);
+        run(command, "ffmpeg", MAX_SEGMENT).await
     }
 
     /// Returns the embedded artwork exactly as stored in the file.

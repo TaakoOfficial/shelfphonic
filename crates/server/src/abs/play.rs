@@ -7,23 +7,82 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use shelfphonic_media::cover::CoverSize;
 
-use super::shape::millis;
-use super::{DONE, MediaViewer, Plain, Reply, Shared, shape};
+use super::shape::{millis, seconds};
+use super::{DONE, MediaViewer, Plain, Reply, Shared, hls, podcasts, shape};
 use crate::auth::Viewer;
 use crate::catalog::{self, items};
+use crate::db::now_ms;
 use crate::delivery;
 use crate::error::{AppError, Result};
 use crate::listening::{self, Offline, device};
+use crate::podcasts::apps;
+use crate::podcasts::{EpisodeReport, Heard};
 
-fn player(name: Option<&str>) -> String {
+pub fn player(name: Option<&str>) -> String {
     name.unwrap_or("unknown").chars().take(100).collect()
 }
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StartRequest {
-    device_info: Value,
-    media_player: Option<String>,
+    pub device_info: Value,
+    pub media_player: Option<String>,
+    force_direct_play: bool,
+    pub force_transcode: bool,
+    supported_mime_types: Vec<String>,
+}
+
+impl StartRequest {
+    /// Whether this player should be sent converted audio: it asks for that, or names what
+    /// it can play and these files are not among it.
+    pub fn wants_conversion<'a>(&self, kinds: impl IntoIterator<Item = &'a str>) -> bool {
+        let lacks = |kind| !self.supported_mime_types.iter().any(|known| known == kind);
+        !self.force_direct_play
+            && (self.force_transcode
+                || (!self.supported_mime_types.is_empty() && kinds.into_iter().any(lacks)))
+    }
+}
+
+/// The `playMethod` of a session that plays converted audio.
+pub const CONVERTED: i64 = 2;
+
+/// The one track of a converted session: a playlist over the whole recording.
+pub fn converted_track(session_id: &str, duration_ms: i64) -> Value {
+    json!({
+        "index": 1,
+        "startOffset": 0,
+        "duration": seconds(duration_ms),
+        "title": "output.m3u8",
+        "contentUrl": hls::address(session_id),
+        "mimeType": "application/vnd.apple.mpegurl",
+        "metadata": null,
+    })
+}
+
+/// Whether a book needs converting for this player and can be.
+async fn conversion(app: &Shared, viewer: &Viewer, id: &str, request: &StartRequest) -> Result<bool> {
+    let item = items::get(&app.db.read, viewer, id).await?;
+    let audio = items::contents(&app.db.read, &item).await?.audio;
+    if !request.wants_conversion(audio.iter().map(|f| delivery::content_type(&f.format))) {
+        return Ok(false);
+    }
+    // Only files on this machine with known lengths can be cut into segments.
+    let possible = app.config.max_transcodes > 0
+        && match audio.first() {
+            Some(file) => {
+                catalog::file_location(&app.db.read, viewer, &file.id).await?.provider == "local"
+                    && audio.iter().all(|f| f.duration_ms.is_some_and(|d| d > 0))
+                    && super::hls::fits(audio.iter().filter_map(|f| f.duration_ms))
+            }
+            None => false,
+        };
+    if !possible && request.force_transcode {
+        return Err(AppError::invalid(
+            "cannot_convert",
+            "This book can't be converted: conversion is off, its files are not on this server's disk, or it is too long.",
+        ));
+    }
+    Ok(possible)
 }
 
 pub async fn start(
@@ -32,20 +91,29 @@ pub async fn start(
     Path(id): Path<String>,
     Json(body): Json<StartRequest>,
 ) -> Reply {
+    let convert = conversion(&app, &viewer, &id, &body).await?;
     let device = device(&body.device_info);
     let session =
         listening::start(&app.db, &viewer, &id, &device, &player(body.media_player.as_deref())).await?;
-    describe(&app, &viewer, &session).await
+    describe(&app, &viewer, &session, convert).await
 }
 
 pub async fn session(State(app): State<Shared>, viewer: Viewer, Path(id): Path<String>) -> Reply {
-    describe(&app, &viewer, &listening::get(&app.db, &viewer, &id).await?).await
+    if let Some(episode) = apps::open(&app.db, &viewer, &id).await? {
+        return podcasts::describe(&app, &viewer, &episode, None).await;
+    }
+    describe(&app, &viewer, &listening::get(&app.db, &viewer, &id).await?, false).await
 }
 
-async fn describe(app: &Shared, viewer: &Viewer, session: &listening::Session) -> Reply {
+async fn describe(app: &Shared, viewer: &Viewer, session: &listening::Session, convert: bool) -> Reply {
     let item = items::get(&app.db.read, viewer, &session.edition_id).await?;
     let contents = items::contents(&app.db.read, &item).await?;
-    Ok(Json(shape::session(&viewer.user_id, session, &item, Some(&contents))))
+    let mut value = shape::session(&viewer.user_id, session, &item, Some(&contents));
+    if convert {
+        value["playMethod"] = json!(CONVERTED);
+        value["audioTracks"] = json!([converted_track(&session.id, item.duration_ms)]);
+    }
+    Ok(Json(value))
 }
 
 #[derive(Deserialize)]
@@ -59,6 +127,9 @@ pub struct SyncRequest {
 
 async fn save(app: &Shared, viewer: &Viewer, id: &str, body: &SyncRequest) -> Result<()> {
     let (position, listened) = (millis(body.current_time), millis(body.time_listened));
+    if let Some(session) = apps::open(&app.db, viewer, id).await? {
+        return podcasts::sync(app, viewer, &session, position, listened).await;
+    }
     let edition = listening::sync(&app.db, viewer, id, position, listened).await?;
     app.progress_changed(viewer, &edition, Some(id));
     Ok(())
@@ -85,6 +156,7 @@ pub async fn close(
         save(&app, &viewer, &id, &last).await?;
     }
     listening::close(&app.db, &viewer, &id).await?;
+    apps::close(&app.db, &viewer, &id).await?;
     Ok(DONE)
 }
 
@@ -93,6 +165,7 @@ pub async fn close(
 pub struct LocalSession {
     id: String,
     library_item_id: Option<String>,
+    episode_id: Option<String>,
     #[serde(default)]
     device_info: Value,
     media_player: Option<String>,
@@ -108,7 +181,40 @@ pub struct LocalSession {
     updated_at: i64,
 }
 
+/// The same for an episode: the stretch for the history, and the place it got to.
+async fn take_episode(
+    app: &Shared,
+    viewer: &Viewer,
+    session: &LocalSession,
+    episode_id: &str,
+    device: &Value,
+) -> Result<bool> {
+    let heard = Heard {
+        id: &session.id,
+        episode_id,
+        device,
+        day: session.date.as_deref().unwrap_or_default(),
+        start_ms: millis(session.start_time),
+        position_ms: millis(session.current_time),
+        listened_ms: millis(session.time_listening),
+        started_at: session.started_at,
+        updated_at: session.updated_at,
+    };
+    let position = heard.position_ms.max(0);
+    crate::podcasts::keep(&app.db, viewer, &heard).await?;
+    let age = now_ms().saturating_sub(session.updated_at).max(0);
+    let report = EpisodeReport::at(position, None, age);
+    let saved = crate::podcasts::report(&app.db, viewer, episode_id, report).await?.position_ms == position;
+    if saved {
+        app.episode_changed(viewer, episode_id, Some(&session.id));
+    }
+    Ok(saved)
+}
+
 async fn take(app: &Shared, viewer: &Viewer, session: &LocalSession, device: &Value) -> Result<bool> {
+    if let Some(episode) = session.episode_id.as_deref() {
+        return take_episode(app, viewer, session, episode, device).await;
+    }
     let edition = session.library_item_id.as_deref().unwrap_or_default();
     let offline = Offline {
         id: &session.id,
@@ -165,6 +271,12 @@ pub async fn track(
     Path((id, index)): Path<(String, i64)>,
     headers: HeaderMap,
 ) -> Reply<Response> {
+    if let Some((viewer, session)) = apps::streaming(&app.db, &app.auth, &id).await? {
+        if index != 1 {
+            return Err(AppError::not_found("file_not_found", "That file does not exist.").into());
+        }
+        return Ok(crate::podcasts::stream(&app, &viewer, &session.episode_id, &headers).await?);
+    }
     let file = listening::track(&app.db, &app.auth, &id, index).await?;
     Ok(delivery::serve(&app, file, "inline", &headers).await?)
 }
@@ -174,9 +286,12 @@ pub async fn track(
 pub async fn file(
     State(app): State<Shared>,
     MediaViewer(viewer): MediaViewer,
-    Path((_, file)): Path<(String, String)>,
+    Path((item, file)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Reply<Response> {
+    if let Some(episode) = podcasts::file(&app, &viewer, &item, &file, &headers, false).await? {
+        return Ok(episode);
+    }
     let file = catalog::file_location(&app.db.read, &viewer, &file).await?;
     if !delivery::content_type(&file.format).starts_with("audio/") && !viewer.can_download() {
         return Err(AppError::forbidden().into());
@@ -187,9 +302,12 @@ pub async fn file(
 pub async fn download(
     State(app): State<Shared>,
     MediaViewer(viewer): MediaViewer,
-    Path((_, file)): Path<(String, String)>,
+    Path((item, file)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Reply<Response> {
+    if let Some(episode) = podcasts::file(&app, &viewer, &item, &file, &headers, true).await? {
+        return Ok(episode);
+    }
     let file = catalog::file_location(&app.db.read, &viewer, &file).await?;
     if !viewer.can_download() {
         return Err(AppError::forbidden().into());
@@ -230,7 +348,10 @@ pub async fn cover(
     Query(query): Query<CoverRequest>,
     headers: HeaderMap,
 ) -> Reply<Response> {
-    let hash = items::cover_hash(&app.db.read, &id).await?;
+    let hash = match crate::podcasts::cover_hash(&app.db, &id).await {
+        Ok(hash) => hash,
+        Err(_) => items::cover_hash(&app.db.read, &id).await?,
+    };
     let size = if query.width.is_some_and(|w| w <= 400) { CoverSize::Small } else { CoverSize::Large };
     Ok(delivery::cover_image(&app, &hash, size, "private, max-age=3600", &headers).await?)
 }

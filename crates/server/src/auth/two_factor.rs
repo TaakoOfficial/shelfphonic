@@ -4,7 +4,7 @@
 use qrcode::{Color, QrCode};
 use sqlx::FromRow;
 
-use super::{Auth, Viewer, totp};
+use super::{Auth, NO_PASSWORD, Viewer, totp};
 use crate::audit;
 use crate::auth::extract::ClientInfo;
 use crate::db::now_ms;
@@ -108,7 +108,7 @@ fn not_on() -> AppError {
 
 impl Refusal {
     /// For someone already signed in, who must not be taken for signed out.
-    fn when_signed_in(self) -> AppError {
+    pub(super) fn when_signed_in(self) -> AppError {
         match self {
             Self::Wrong => AppError::invalid(
                 "wrong_code",
@@ -222,6 +222,16 @@ impl Auth {
             .bind(&viewer.user_id)
             .execute(&mut *tx)
             .await?;
+        // Nor may a passkey made with the password alone. An account with no password has
+        // nothing else it could have been made with, and may have no other way in.
+        sqlx::query(
+            "DELETE FROM passkeys WHERE user_id = ?1
+             AND (SELECT password_hash FROM users WHERE id = ?1) <> ?2",
+        )
+        .bind(&viewer.user_id)
+        .bind(NO_PASSWORD)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "two_factor.enabled", None, Some(client)).await;

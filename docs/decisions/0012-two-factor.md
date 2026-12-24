@@ -48,8 +48,8 @@ which also signs them out, but not their own. `shelfphonic reset-two-factor USER
 same for anyone with access to the server, as the last resort. A new password, set by anyone,
 leaves the second step in place. All of these are in the audit log.
 
-**Not done.** Security keys and passkeys (WebAuthn), and requiring two-step sign-in of
-administrators.
+**Not done.** Requiring two-step sign-in of administrators. Passkeys and signing in with a
+provider came later, in [ADR 0016](0016-passkeys-and-openid-connect.md).
 
 ## Added on review
 

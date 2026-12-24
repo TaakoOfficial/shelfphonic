@@ -8,6 +8,8 @@ mod libraries;
 mod listening;
 mod lists;
 mod metadata;
+mod oidc;
+mod passkeys;
 mod podcasts;
 mod progress;
 mod reading;
@@ -86,6 +88,21 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(two_factor::recovery_codes))
         .routes(routes!(two_factor::disable))
         .routes(routes!(two_factor::reset))
+        .routes(routes!(passkeys::start))
+        .routes(routes!(passkeys::add))
+        .routes(routes!(passkeys::rename, passkeys::remove))
+        .routes(routes!(passkeys::sign_in_start))
+        .routes(routes!(passkeys::sign_in_finish))
+        .routes(routes!(passkeys::reset_passkeys))
+        .routes(routes!(oidc::methods))
+        .routes(routes!(oidc::own))
+        .routes(routes!(oidc::settings, oidc::save, oidc::remove))
+        .routes(routes!(oidc::start))
+        .routes(routes!(oidc::callback))
+        .routes(routes!(oidc::code))
+        .routes(routes!(oidc::link))
+        .routes(routes!(oidc::unlink))
+        .routes(routes!(oidc::reset_provider_link))
         .routes(routes!(users::list, users::create))
         .routes(routes!(users::update, users::delete))
         .routes(routes!(libraries::list, libraries::create))

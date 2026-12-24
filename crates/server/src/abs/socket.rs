@@ -15,10 +15,10 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, interval_at};
 
-use super::{Shared, account, browse, lists, shape};
+use super::{Shared, account, browse, lists, places};
 use crate::auth::Viewer;
 use crate::lists::ListKind;
-use crate::{Change, ListEvent, db, progress};
+use crate::{Change, ListEvent, db, reading};
 
 const PING_EVERY: Duration = Duration::from_secs(25);
 /// An app may need to renew its token first, so it gets a while to introduce itself.
@@ -121,8 +121,8 @@ async fn converse(app: Shared, mut socket: WebSocket, upgrading: bool) -> Result
                     Err(RecvError::Closed) => return Ok(()),
                 };
                 let Some(viewer) = viewer.as_ref() else { continue };
-                if let Some(news) = news(&app, viewer, change).await {
-                    socket.send(news).await?;
+                for message in news(&app, viewer, change).await {
+                    socket.send(message).await?;
                 }
             }
             _ = ping.tick() => {
@@ -143,35 +143,60 @@ async fn converse(app: Shared, mut socket: WebSocket, upgrading: bool) -> Result
     }
 }
 
-/// The message about a change, if it is one for this person.
-async fn news(app: &Shared, viewer: &Viewer, change: Change) -> Option<Message> {
+/// A new place in a book or an episode.
+fn moved(data: Value, listening_session: Option<&str>) -> Message {
+    let update = json!({
+        "id": data["id"],
+        "sessionId": listening_session,
+        "deviceDescription": "",
+        "data": data,
+    });
+    event("user_item_progress_updated", &update)
+}
+
+/// The messages about a change, if it is one for this person.
+async fn news(app: &Shared, viewer: &Viewer, change: Change) -> Vec<Message> {
     match change {
         Change::Progress { user_id, edition_id, listening_session } => {
             if user_id != viewer.user_id {
-                return None;
+                return vec![];
             }
-            let entries = progress::entries(&app.db, viewer, Some(&edition_id)).await.ok()?;
-            let entry = entries.first()?;
-            let update = json!({
-                "id": entry.edition_id,
-                "sessionId": listening_session,
-                "deviceDescription": "",
-                "data": shape::progress(&viewer.user_id, entry),
-            });
-            Some(event("user_item_progress_updated", &update))
+            let found = places::books(app, viewer, Some(&edition_id)).await.unwrap_or_default();
+            found.into_iter().map(|data| moved(data, listening_session.as_deref())).collect()
+        }
+        Change::Episode { user_id, episode_id, listening_session } => {
+            if user_id != viewer.user_id {
+                return vec![];
+            }
+            let found = places::episodes(app, viewer, Some(&episode_id)).await.unwrap_or_default();
+            found.into_iter().map(|data| moved(data, listening_session.as_deref())).collect()
+        }
+        Change::Reading { user_id, edition_id } => {
+            if user_id != viewer.user_id {
+                return vec![];
+            }
+            let mut out = Vec::new();
+            for item in reading::items_of(&app.db, viewer, &edition_id).await.unwrap_or_default() {
+                let found = places::books(app, viewer, Some(&item)).await.unwrap_or_default();
+                out.extend(found.into_iter().map(|data| moved(data, None)));
+            }
+            out
         }
         Change::Bookmarks { user_id } => {
             if user_id != viewer.user_id {
-                return None;
+                return vec![];
             }
-            Some(event("user_updated", &account::user(app, viewer).await.ok()?))
+            let user = account::user(app, viewer).await.ok();
+            user.map(|user| event("user_updated", &user)).into_iter().collect()
         }
         Change::List { event: what, list } => {
             if list.owner_id.as_ref().is_some_and(|owner| *owner != viewer.user_id) {
-                return None;
+                return vec![];
             }
             // The list may be gone, so what decides is whether its library is theirs to see.
-            browse::visible(app, viewer, &list.library_id).await.ok()?;
+            if browse::visible(app, viewer, &list.library_id).await.is_err() {
+                return vec![];
+            }
             let name = match (list.kind, what) {
                 (ListKind::Collection, ListEvent::Added) => "collection_added",
                 (ListKind::Collection, ListEvent::Updated) => "collection_updated",
@@ -180,8 +205,8 @@ async fn news(app: &Shared, viewer: &Viewer, change: Change) -> Option<Message> 
                 (ListKind::Playlist, ListEvent::Updated) => "playlist_updated",
                 (ListKind::Playlist, ListEvent::Removed) => "playlist_removed",
             };
-            let shaped = lists::shaped(app, viewer, std::slice::from_ref(&*list)).await.ok()?;
-            Some(event(name, shaped.first()?))
+            let shaped = lists::shaped(app, viewer, std::slice::from_ref(&*list)).await.unwrap_or_default();
+            shaped.first().map(|list| event(name, list)).into_iter().collect()
         }
     }
 }

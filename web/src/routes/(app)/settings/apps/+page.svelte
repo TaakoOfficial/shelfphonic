@@ -111,13 +111,19 @@
 				maxlength={100}
 				required
 			/>
-			<Field
-				label="Your account password"
-				type="password"
-				bind:value={accountPassword}
-				autocomplete="current-password"
-				required
-			/>
+			{#if data.account.has_password}
+				<Field
+					label="Your account password"
+					type="password"
+					bind:value={accountPassword}
+					autocomplete="current-password"
+					required
+				/>
+			{:else}
+				<p class="text-sm text-soft">
+					Your account has no password, so this works only within ten minutes of signing in.
+				</p>
+			{/if}
 			{#if creating.error}<Notice>{creating.error}</Notice>{/if}
 			<button class="button button-main self-start" disabled={creating.busy}>Create</button>
 		</form>

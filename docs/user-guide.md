@@ -122,8 +122,9 @@ page. Reaching the end marks a book finished, and you can also mark it read or u
 
 Books are shown in Shelfphonic's own typography: publishers' fonts, colours and most of their
 layout are left out, and books can't run code or fetch anything from the internet. Books protected
-by their seller can't be opened. CBR comics aren't supported. Reading needs a connection, and like
-listening it doesn't need the *Download files* permission.
+by their seller can't be opened. CBR comics aren't supported. Like listening, reading doesn't need
+the *Download files* permission. [Keeping a copy](#without-a-connection) to read without a
+connection does.
 
 ## Podcasts
 
@@ -139,7 +140,8 @@ holds the feed addresses, and some are private.
 Open a podcast to see its episodes and their notes, and play one. It is passed through your server,
 so the podcast's host sees the server, not you. Your place and what you have played are your own,
 follow the same rule as for books, and show under **Continue listening** and in the listening
-history. Mark an episode played or not played with its button. Playing needs a connection.
+history. Mark an episode played or not played with its button. Playing needs a connection, unless
+you have [kept the episode](#without-a-connection) on your device.
 
 **Download to server** keeps a copy in the data folder, so it plays even if the publisher removes
 it. Each podcast can also download new episodes by itself, and keep only the newest few of those;
@@ -152,16 +154,36 @@ says why on its page. A feed on your own network needs its address in
 [`SHELFPHONIC_PODCAST_ALLOW`](configuration/README.md).
 
 **Remove podcast** deletes its episodes, downloads, and everyone's places and history in them.
-Downloaded episodes are not in database backups. Video podcasts aren't supported, and phone apps
-don't show podcasts.
+Downloaded episodes are not in database backups. Video podcasts aren't supported. Phone apps are
+offered podcasts as a library of their own, but this has not been tried with any app.
 
 ## Without a connection
 
-Once you have opened it, the web app still opens when the server can't be reached, says so, and
-tries again when your connection returns. A book that is already playing carries on as far as
-your browser has loaded it, and your place is sent once the server is back. Books can't be
-downloaded into the browser to play later. All of this needs HTTPS, unless you
-use the computer running Shelfphonic.
+Choose **Keep on this device** on a book or a podcast episode to hold a copy in this browser. It
+needs the *Download files* permission, since it is taking a copy. A download can be paused,
+resumed and cancelled. It stops if you close the tab, and carries on when you choose **Resume**; if
+the connection drops it carries on by itself.
+
+**On this device**, the icon at the top, lists what is kept, how big it is and how much space this
+browser allows. Play or read from there, or remove one or all.
+
+When the server can't be reached the app opens on that page. What is kept plays and reads as usual.
+Your places and listening are saved and sent when the connection returns, and the latest thing you
+did still counts, on whichever device. Anything not kept needs the server: a book already playing
+carries on as far as your browser has loaded it.
+
+The copies are yours alone in this browser:
+
+- **Signing out removes them**, and so does your sign-in ending or someone else signing in.
+- If you lose access to a book's library, or the *Download files* permission, the copy is removed
+  the next time the app reaches the server, and the page says so.
+
+Your browser may still delete what is kept when the device is short of space, or when you clear its
+site data. The page says so if part of a copy is missing. A private window usually can't keep
+anything. A copy isn't updated if the file on the server changes: remove it and keep it again.
+
+All of this needs HTTPS, unless you use the computer running Shelfphonic. It has been tried in
+Chromium, not yet in Safari or Firefox or on a real phone.
 
 ## Playlists and collections
 
@@ -188,7 +210,8 @@ book's details say, such as `en`.
 
 It is yours alone unless you tick **Show to everyone with the library**, which needs the *Edit
 book details* permission. Rules about progress use the progress of whoever is looking, so people
-can see different books in the same collection. Phone apps don't show smart collections.
+can see different books in the same collection. Phone apps are offered up to ten smart
+collections, each with its first 50 books, and can't change them.
 
 ## Searching
 
@@ -265,6 +288,8 @@ trust. After ten wrong passwords from one place, the catalogue refuses it for te
 
 Support for Audiobookshelf apps is experimental, and none has been tested on a phone yet. To try
 one, enter Shelfphonic's address as the server and sign in with your Shelfphonic account.
+Podcasts, audio converted for a device that can't play a file, smart collections and how far you
+have read are offered to apps too, though no app has been seen using them.
 [What works and what doesn't](abs-compatibility/README.md).
 
 ## Libraries
@@ -337,3 +362,61 @@ docker compose exec shelfphonic shelfphonic reset-two-factor USERNAME
 ```
 
 Changing or resetting a password leaves two-step sign-in on.
+
+## Passkeys
+
+A passkey signs you in with your phone's or computer's screen lock, or a security key, without a
+username or password. Under **Settings, Your account**, choose **Add a passkey**, name it, and type
+your password (and a code, if you use two-step sign-in). Your device then asks you to confirm. The
+sign-in page gets a **Sign in with a passkey** button. A passkey checks that it is you by itself,
+so no code is asked.
+
+You can rename and remove passkeys there. Removing one does not sign out devices that are already
+signed in; use **Signed-in devices** for that. Lost a device? Remove its passkey, or ask an
+administrator to choose **Remove passkeys** on your account under **People**.
+
+Passkeys need the server to have a fixed https address, set as
+[`SHELFPHONIC_PUBLIC_URL`](configuration/README.md), and work only when you open Shelfphonic at
+that address. Whoever runs the server: if the host name changes, every passkey has to be added
+again.
+
+## Signing in with a provider
+
+If you run an OpenID Connect provider, or trust one, people can sign in through it. Passwords
+keep working.
+
+**Setting it up** (administrators):
+
+1. Set `SHELFPHONIC_PUBLIC_URL` to the address people use, such as `https://books.example.com`,
+   and restart. A provider on your own network also needs its address in
+   `SHELFPHONIC_OIDC_ALLOW`.
+2. At the provider, create a client (application) for Shelfphonic. Enter the redirect URI shown
+   under **Settings, Sign-in provider**: your address followed by `/api/v1/auth/oidc/callback`.
+3. Under **Settings, Sign-in provider**, enter the issuer address, client ID and client secret,
+   and a name for the button. Saving checks that the provider answers.
+
+**Linking your account.** Under **Settings, Your account**, choose **Link account**, type your
+password and sign in at the provider. From then on **Sign in with …** on the sign-in page opens
+your account. Nothing is linked because a username or email address matches.
+
+**New people.** By default only linked accounts can use the provider. With **Create accounts for
+new people** on, anyone it signs in gets an ordinary account without a password, which sees no
+libraries until you choose under **People** (or every library, if you tick that). To keep someone
+out, turn their account off rather than deleting it, or remove them at the provider too.
+
+**Two-step sign-in** is still asked for after the provider, on accounts that have it. **Roles and
+permissions** are set under People only. Turning an account off blocks every way of signing in.
+Turning it off only at the provider leaves sessions here open for up to 30 days.
+
+**Accounts without a password** can't be used by Audiobookshelf apps. To set one, sign in and
+within ten minutes use **Set password** under **Settings, Your account**, or ask an
+administrator. Other changes that ask for a password need the same recent sign-in.
+
+If the provider is unreachable or set up wrongly, people with a password sign in as usual. An
+administrator can set a password for anyone without one. The server log says why an answer from
+the provider was refused. Someone with access to the server can remove an account's passkeys and
+provider link with:
+
+```sh
+docker compose exec shelfphonic shelfphonic reset-sign-in-methods USERNAME
+```

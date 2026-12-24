@@ -3,6 +3,10 @@
 **Status: experimental.** The server side is written and tested. One client library has passed.
 **No phone app has been tested yet**, so Shelfphonic does not claim to work with any.
 
+Podcasts, converted audio, smart collections and reading places were added later and have been
+tried with **no real app or client library at all**. They are checked only by the server's own
+tests, written from the documented shapes and from what open-source apps parse.
+
 | Application | Version | Sign in | Browse | Stream | Offline | Progress sync | Limitations |
 |---|---|---|---|---|---|---|---|
 | [aioaudiobookshelf](https://pypi.org/project/aioaudiobookshelf/), the library behind Music Assistant | 0.2.2 | Yes | Yes | Yes, with byte ranges | Late sessions: yes. It has no downloads. | Yes, also live | Music Assistant itself was not tested. Podcast calls were not tried. |
@@ -54,11 +58,40 @@ device whose clock runs behind can lose to an older position.
 Sending the same offline session twice changes nothing. One that can't be saved doesn't stop the
 others.
 
+## Podcasts
+
+All podcasts form one library, **Podcasts**, which appears once there is one. Everyone signed
+in sees it. Each podcast is an item and carries its episodes. Apps can browse, search by name
+or author, see the newest episodes, play, keep a place for each episode, mark it played, and
+send listening from a time offline. Downloading an episode into an app needs the *Download
+files* permission; listening does not. Subscribing, refreshing and server downloads are done in
+the browser.
+
+## Converted audio
+
+A file is sent as it is unless the app asks otherwise: after it failed to play
+(`forceTranscode`), or because its type is not among those the app names
+(`supportedMimeTypes`). Then it is sent as HLS with MP3 sound, converted as it is played. This
+needs `SHELFPHONIC_MAX_TRANSCODES` above 0 and the file on the server's disk. Books in an S3
+bucket and episodes the server has not downloaded are not converted. An app that fetches files
+itself instead of playing the session's tracks (Lissen appears to) gets the original.
+
+## Reading places
+
+How far someone is in a book's ebook is part of the same record as their listening position.
+PDFs and comics also send the page. EPUB sends only how far, so an app's reader would open at
+the beginning. Apps can't save a reading place; the change is refused. Resetting progress in an
+app clears listening only.
+
 ## Collections and playlists
 
 Apps can list, make, change and delete them, following what version 3.0.1 was observed to do
 ([ADR 0009](../decisions/0009-lists.md)). aioaudiobookshelf 0.2.2 ran its list calls against this
 without a failure. No phone app has been tried.
+
+Smart collections are listed after the collections and can't be changed from an app. At most
+ten are shown, each with its first 50 books by title, and those that match nothing are left
+out.
 
 ## Live updates
 
@@ -66,7 +99,7 @@ An open app is told, over its WebSocket, what changed in the browser or in anoth
 
 | Change | Event | Who hears it |
 |---|---|---|
-| A listening position | `user_item_progress_updated` | That person |
+| A listening or reading position, of a book or an episode | `user_item_progress_updated` | That person |
 | A bookmark | `user_updated` | That person |
 | A playlist | `playlist_added`, `_updated`, `_removed` | Its owner |
 | A collection | `collection_added`, `_updated`, `_removed` | Everyone who sees the library |
@@ -78,14 +111,14 @@ can see it hears. An import, and deleting a library or an account, send nothing.
 
 | | What happens |
 |---|---|
-| Podcasts, uploads, editing, server administration | 404 |
+| Uploads, editing, subscribing to podcasts, server administration | 404 |
 | Cover pictures chosen for a collection or playlist | Ignored |
 | Podcast episodes in playlists | Refused |
-| Positions in ebooks | Refused with 400, so the app doesn't believe they were saved |
-| Transcoding | Apps get files as they are. The device must be able to play them. |
+| Saving a place in an ebook | Refused with 400, so the app doesn't believe it was saved |
+| Converting books in a bucket, or episodes not downloaded to the server | The file is sent as it is |
 | Tags, publishers, decades as filters | Not offered; asking for one gives an empty list |
 | Author pictures | 404 |
-| Home page | Continue listening and recently added only |
+| Home page | Books: continue listening, recently added and listen again. Podcasts: continue listening, newest episodes and recently added |
 | Live updates of books and libraries | A scan or an edit shows the next time the app asks. A proxy must allow WebSockets for the rest. |
 | Reading ebooks in the official app | Untested. It may need cross-origin permission, which isn't given. |
 
@@ -98,6 +131,9 @@ can see it hears. An import, and deleting a library or an account, send nothing.
 4. Download a book. Switch the network off, listen, go back a chapter, switch it on again.
 5. Leave the app for more than 15 minutes and use it again. It must not ask for the password.
 6. End the sign-in under Settings in the browser. Playback must stop at the next request.
-7. Search the log for "an app asked for something not supported yet".
+7. Open a podcast, play an episode, stop, and look for the position in the browser.
+8. Play a file the device can't (Apple Lossless on Android, say). It must play and seek.
+9. Read part of a PDF in the browser and open the same book in the app.
+10. Search the log for "an app asked for something not supported yet".
 
 Add the app and its exact version to the table only after all of this.

@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use serde_json::to_string;
 use sqlx::{FromRow, SqlitePool};
 
-use super::{Builder, Chapter, EditionKind, NamedRef, SeriesRef, push_exact_first, push_scope, search};
+use super::{
+    Builder, Chapter, EditionKind, NamedRef, SeriesRef, push_exact_first, push_scope, rules, search,
+};
 use crate::auth::Viewer;
 use crate::error::{AppError, Result};
 
@@ -59,6 +61,9 @@ pub struct ItemQuery<'a> {
     pub descending: bool,
     /// Stands one book in for each series.
     pub collapse_series: bool,
+    /// The rules of a smart collection, which must have passed `Rules::check`. They look at
+    /// the library named above, so `library` must be set.
+    pub rules: Option<&'a rules::Rules>,
     /// None returns everything.
     pub limit: Option<i64>,
     pub offset: i64,
@@ -163,7 +168,12 @@ const IS_ITEM: &str = "(e.kind = 'audiobook' OR NOT EXISTS (SELECT 1 FROM editio
 const EBOOK: &str = "FROM media_files f JOIN editions b ON b.id = f.edition_id
     WHERE b.work_id = w.id AND b.kind = 'ebook' AND b.status = 'present' ORDER BY b.id, f.position LIMIT 1";
 
-fn push_filters(query: &mut Builder, viewer: &Viewer, filter: &ItemQuery<'_>, fts: Option<&str>) {
+fn push_filters(
+    query: &mut Builder,
+    viewer: &Viewer,
+    filter: &ItemQuery<'_>,
+    fts: Option<&str>,
+) -> Result<()> {
     query.push(" WHERE ").push(IS_ITEM);
     if let Some(expression) = fts {
         query.push(" AND works_fts MATCH ").push_bind(expression.to_owned());
@@ -222,6 +232,10 @@ fn push_filters(query: &mut Builder, viewer: &Viewer, filter: &ItemQuery<'_>, ft
             .push_bind(viewer.user_id.clone())
             .push(")");
     }
+    if let (Some(wanted), Some(library)) = (filter.rules, filter.library) {
+        rules::push(query, viewer, library, wanted)?;
+    }
+    Ok(())
 }
 
 fn push_from(query: &mut Builder, fts: bool) {
@@ -296,7 +310,7 @@ pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) ->
     let count = async |fts: Option<&str>| -> Result<i64> {
         let mut query = Builder::new("SELECT COUNT(*)");
         push_from(&mut query, fts.is_some());
-        push_filters(&mut query, viewer, filter, fts);
+        push_filters(&mut query, viewer, filter, fts)?;
         Ok(query.build_query_scalar().fetch_one(pool).await?)
     };
     // As for books: when little matches as typed, close spellings are added.
@@ -330,7 +344,7 @@ pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) ->
     }
     let mut query = Builder::new("SELECT e.id");
     push_from(&mut query, fts.is_some());
-    push_filters(&mut query, viewer, filter, fts);
+    push_filters(&mut query, viewer, filter, fts)?;
     query.push(" ORDER BY ");
     push_order(&mut query, viewer, filter, fts.is_some(), exact)?;
     query.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(filter.offset);
@@ -364,7 +378,7 @@ async fn collapsed(
     );
     push_from(&mut query, fts.is_some());
     query.push(FROM_SERIES);
-    push_filters(&mut query, viewer, filter, fts);
+    push_filters(&mut query, viewer, filter, fts)?;
     query.push(" GROUP BY COALESCE(s.id, e.id) ORDER BY ");
     push_order(&mut query, viewer, filter, fts.is_some(), exact)?;
     query.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(filter.offset);
@@ -374,7 +388,7 @@ async fn collapsed(
         let mut query = Builder::new("SELECT COUNT(DISTINCT COALESCE(s.id, e.id))");
         push_from(&mut query, fts.is_some());
         query.push(FROM_SERIES);
-        push_filters(&mut query, viewer, filter, fts);
+        push_filters(&mut query, viewer, filter, fts)?;
         let total = query.build_query_scalar().fetch_one(pool).await?;
         return Ok(ItemPage { items: vec![], total });
     };
@@ -388,7 +402,7 @@ async fn collapsed(
     if fts.is_some() {
         query.push(" CROSS JOIN works_fts ON works_fts.rowid = w.seq");
     }
-    push_filters(&mut query, viewer, filter, fts);
+    push_filters(&mut query, viewer, filter, fts)?;
     query
         .push(" AND x.series_id IN (SELECT value FROM json_each(")
         .push_bind(to_string(&shown).unwrap_or_default())
@@ -425,7 +439,7 @@ pub async fn series_members(
     let mut query = Builder::new("SELECT s.series_id, e.id");
     push_from(&mut query, false);
     query.push(" JOIN work_series s ON s.work_id = w.id");
-    push_filters(&mut query, viewer, &ItemQuery::default(), None);
+    push_filters(&mut query, viewer, &ItemQuery::default(), None)?;
     query
         .push(" AND s.series_id IN (SELECT value FROM json_each(")
         .push_bind(to_string(series).map_err(AppError::internal)?)
@@ -450,7 +464,7 @@ pub async fn load(pool: &SqlitePool, viewer: &Viewer, ids: &[String]) -> Result<
     );
     query.push(EBOOK).push(") AS ebook_file, (SELECT f.format ").push(EBOOK).push(") AS ebook_format");
     push_from(&mut query, false);
-    push_filters(&mut query, viewer, &ItemQuery { ids: Some(ids), ..Default::default() }, None);
+    push_filters(&mut query, viewer, &ItemQuery { ids: Some(ids), ..Default::default() }, None)?;
     let rows: Vec<Row> = query.build_query_as().fetch_all(pool).await?;
 
     let works =
@@ -700,7 +714,7 @@ pub async fn totals(pool: &SqlitePool, viewer: &Viewer, library: &str) -> Result
                     (SELECT COUNT(*) FROM media_files f WHERE f.edition_id = e.id) END), 0) AS audio_files",
     );
     push_from(&mut query, false);
-    push_filters(&mut query, viewer, &ItemQuery { library: Some(library), ..Default::default() }, None);
+    push_filters(&mut query, viewer, &ItemQuery { library: Some(library), ..Default::default() }, None)?;
     Ok(query.build_query_as().fetch_one(pool).await?)
 }
 

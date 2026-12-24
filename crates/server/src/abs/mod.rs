@@ -6,10 +6,15 @@
 
 mod account;
 mod browse;
+mod hls;
 mod lists;
 mod me;
+mod places;
 mod play;
+mod podcast_shape;
+mod podcasts;
 mod shape;
+mod smart;
 mod socket;
 
 use std::sync::Arc;
@@ -144,6 +149,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/session/{id}/sync", post(play::sync))
         .route("/api/session/{id}/close", post(play::close))
         .route("/public/session/{id}/track/{index}", get(play::track))
+        .route("/public/session/{id}/hls/{name}", get(hls::file))
         .route("/api/me", get(me::me))
         .route("/api/me/items-in-progress", get(me::items_in_progress))
         .route("/api/me/listening-stats", get(me::listening_stats))
@@ -153,11 +159,16 @@ pub fn routes() -> Router<Shared> {
             "/api/me/progress/{id}",
             get(me::progress).patch(me::update_progress).delete(me::forget_progress),
         )
+        .route(
+            "/api/me/progress/{id}/{episode}",
+            get(podcasts::progress).patch(me::update_episode_progress).delete(podcasts::forget),
+        )
         .route("/api/me/bookmarks/{id}", get(me::bookmarks))
         .route("/api/me/item/{id}/bookmark", post(me::save_bookmark).patch(me::save_bookmark))
         .route("/api/me/item/{id}/bookmark/{time}", delete(me::remove_bookmark))
         .route("/socket.io/", get(socket::connect))
         .route("/api/{*rest}", any(unsupported))
+        .merge(podcasts::routes())
 }
 
 async fn unsupported(method: Method, uri: axum::http::Uri) -> StatusCode {

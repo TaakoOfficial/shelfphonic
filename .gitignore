@@ -9,5 +9,6 @@ node_modules
 *.log
 web/tests/.media-path
 web/tests/.backup.audiobookshelf
+web/tests/.issuer
 __pycache__
 .impeccable

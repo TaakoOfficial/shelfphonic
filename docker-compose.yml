@@ -17,6 +17,10 @@ services:
       SHELFPHONIC_SETUP_TOKEN: ${SHELFPHONIC_SETUP_TOKEN:-}
       # Addresses on your own network that an S3 server may be at, such as 192.168.1.10.
       SHELFPHONIC_OUTBOUND_ALLOW: ${SHELFPHONIC_OUTBOUND_ALLOW:-}
+      # The https address people use. Needed for passkeys and for signing in with a provider.
+      SHELFPHONIC_PUBLIC_URL: ${SHELFPHONIC_PUBLIC_URL:-}
+      # Addresses on your own network that the sign-in provider may be at.
+      SHELFPHONIC_OIDC_ALLOW: ${SHELFPHONIC_OIDC_ALLOW:-}
       # Addresses on your own network that a podcast feed may be at.
       SHELFPHONIC_PODCAST_ALLOW: ${SHELFPHONIC_PODCAST_ALLOW:-}
       # Turns on /metrics for Prometheus.

@@ -16,6 +16,7 @@ export type Job = Schemas['Job'];
 export type User = Schemas['User'];
 export type TwoFactorStatus = Schemas['TwoFactorStatus'];
 export type TwoFactorSetup = Schemas['TwoFactorSetup'];
+export type OwnSignIn = Schemas['OwnSignIn'];
 export type Cover = Schemas['Cover'];
 export type Match = Schemas['Match'];
 export type ListeningReport = Schemas['ListeningReport'];
@@ -40,16 +41,23 @@ export class ApiError extends Error {
 	}
 }
 
+/** No connection, or a proxy answering for a server that is down. */
+export function unreachable(error: unknown): boolean {
+	return error instanceof ApiError && [0, 502, 503, 504].includes(error.status);
+}
+
 /** Adds the access token, and renews it once if the server says it expired. */
 async function authorizedFetch(request: Request): Promise<Response> {
 	await session.start();
+	const asked = session.user?.id;
 	const send = (copy: Request) => {
 		if (session.token) copy.headers.set('authorization', `Bearer ${session.token}`);
 		return fetch(copy);
 	};
 	const response = await send(request.clone());
-	if (response.status !== 401 || !session.user) return response;
-	return (await session.refresh()) ? send(request) : response;
+	if (response.status !== 401 || !asked) return response;
+	// Tabs share a cookie. If someone else has signed in since, this is not theirs to send.
+	return (await session.refresh()) && session.user?.id === asked ? send(request) : response;
 }
 
 export const api = createClient<paths>({ baseUrl: '/', fetch: authorizedFetch });
@@ -86,8 +94,11 @@ export async function upload<T>(path: string, file: File): Promise<T> {
 		});
 	const answer = async () => {
 		await session.start();
+		const asked = session.user?.id;
 		let response = await send();
-		if (response.status === 401 && (await session.refresh())) response = await send();
+		if (response.status === 401 && (await session.refresh()) && session.user?.id === asked) {
+			response = await send();
+		}
 		// A proxy in front may answer with a page of its own.
 		const body: unknown = await response.json().catch(() => undefined);
 		if (response.status === 413) {

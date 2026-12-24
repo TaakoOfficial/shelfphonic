@@ -90,7 +90,7 @@ fn set_cookie(
     Ok(())
 }
 
-async fn respond(
+pub(super) async fn respond(
     app: &Shared,
     tokens: IssuedTokens,
     delivery: TokenDelivery,

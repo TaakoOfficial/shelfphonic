@@ -10,7 +10,8 @@ comes from somewhere other than crates.io. `pnpm audit` checks the web packages.
 
 Every Rust package is under one of MIT, Apache-2.0, BSD-3-Clause, Zlib, Unicode-3.0, ISC,
 BSL-1.0, CC0-1.0 or CDLA-Permissive-2.0 (the last covers a list of certificates), or offers one of
-those as a choice. All can be part of an AGPL-3.0 program. The direct ones:
+those as a choice, except the WebAuthn packages, which are under MPL-2.0 and named one by one in
+`deny.toml`. All can be part of an AGPL-3.0 program. The direct ones:
 
 | Purpose | Packages | Licence |
 | --- | --- | --- |
@@ -18,11 +19,16 @@ those as a choice. All can be part of an AGPL-3.0 program. The direct ones:
 | Database | sqlx, which includes SQLite (public domain) | MIT/Apache-2.0 |
 | Security | argon2, bcrypt (only for imported passwords), jsonwebtoken, getrandom, subtle, blake3, ipnet, aws-lc-rs (stored keys) | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0, ISC |
 | Media | quick-xml, zip, image, unicode-normalization | MIT or MIT/Apache-2.0, Unicode-3.0 |
+| Passkeys | webauthn-rs, webauthn-rs-proto (with webauthn-rs-core, webauthn-attestation-ca and crypto-glue) | MPL-2.0 |
+| OpenID Connect | openidconnect (with oauth2), url, http | MIT, MIT/Apache-2.0 |
 | QR code for two-step sign-in | qrcode, without its image features | MIT/Apache-2.0 |
 | API description | utoipa, utoipa-axum | MIT/Apache-2.0 |
 | Watching folders | notify, same-file | CC0-1.0, MIT/Unlicense |
 | Remote storage | object_store, reqwest, with aws-lc for TLS and signing | MIT/Apache-2.0, ISC |
 | Everything else | clap, serde, serde_json, tracing, tracing-subscriber, thiserror, anyhow, uuid, async-trait, rust-embed, dunce, tempfile | MIT or MIT/Apache-2.0 |
+
+`deny.toml` ignores one advisory, RUSTSEC-2023-0071: a timing weakness in private-key
+operations of the `rsa` crate, which openidconnect uses only to verify with public keys.
 
 ## In the web client
 

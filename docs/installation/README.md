@@ -42,6 +42,10 @@ As supplied, only the computer running Shelfphonic can open it. Before you chang
 Then remove `127.0.0.1:` from the port in `docker-compose.yml`, unless the proxy runs on the
 same computer.
 
+To use [passkeys](../user-guide.md#passkeys) or
+[sign in with a provider](../user-guide.md#signing-in-with-a-provider), also set
+`SHELFPHONIC_PUBLIC_URL` to the address people type, such as `https://books.example.com`.
+
 ### Tell Shelfphonic about the proxy
 
 Set `SHELFPHONIC_TRUSTED_PROXIES` to the address the proxy connects from. Without it, everyone

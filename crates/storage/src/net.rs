@@ -18,6 +18,8 @@ use reqwest::redirect::Policy;
 pub struct Outbound {
     /// Private networks that may be reached as well as public addresses.
     allowed: Arc<[IpNet]>,
+    /// Nothing but those networks may be reached.
+    only_allowed: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -51,7 +53,7 @@ const MAX_REDIRECTS: usize = 3;
 
 impl Outbound {
     pub fn new(allowed: impl Into<Arc<[IpNet]>>) -> Self {
-        Self { allowed: allowed.into() }
+        Self { allowed: allowed.into(), only_allowed: false }
     }
 
     pub fn permits(&self, address: IpAddr) -> bool {
@@ -74,7 +76,8 @@ impl Outbound {
                 }
                 IpAddr::V6(a) => a.is_unicast_link_local() || a.is_unspecified() || a.is_multicast(),
             };
-        !never && (public(address) || self.allowed.iter().any(|net| net.contains(&address)))
+        let public = !self.only_allowed && public(address);
+        !never && (public || self.allowed.iter().any(|net| net.contains(&address)))
     }
 
     /// Checks an address before it is stored or used. Names are checked again, at every
@@ -139,6 +142,39 @@ impl Outbound {
             Err(OutboundError::NotAllowed("another redirect".into()))
         };
         tokio::time::timeout(limits.time, exchange).await.map_err(|_| OutboundError::Slow)?
+    }
+
+    /// Sends one request and returns whatever comes back, error statuses included. No
+    /// redirect is followed. What is sent may hold secrets, so plain `http` only reaches
+    /// the networks that were listed, never an address on the open internet.
+    pub async fn exchange(
+        &self,
+        request: http::Request<Vec<u8>>,
+        max_bytes: u64,
+        time: Duration,
+    ) -> Result<http::Response<Vec<u8>>, OutboundError> {
+        let url = Url::parse(&request.uri().to_string()).map_err(|_| OutboundError::BadAddress)?;
+        let mut rules = self.clone();
+        rules.only_allowed = url.scheme() == "http";
+        rules.reachable(&url)?;
+        let exchange = async {
+            let request = reqwest::Request::try_from(request).map_err(reqwest::Error::without_url)?;
+            let mut response =
+                rules.client(&url)?.execute(request).await.map_err(reqwest::Error::without_url)?;
+            let mut answer = http::Response::builder().status(response.status());
+            if let Some(headers) = answer.headers_mut() {
+                headers.clone_from(response.headers());
+            }
+            let mut body = Vec::new();
+            while let Some(piece) = response.chunk().await.map_err(reqwest::Error::without_url)? {
+                if body.len() as u64 + piece.len() as u64 > max_bytes {
+                    return Err(OutboundError::TooLarge);
+                }
+                body.extend_from_slice(&piece);
+            }
+            answer.body(body).map_err(|_| OutboundError::BadAddress)
+        };
+        tokio::time::timeout(time, exchange).await.map_err(|_| OutboundError::Slow)?
     }
 
     /// What can be judged of an address before connecting. Names are judged on connecting.
@@ -310,6 +346,13 @@ mod tests {
             assert!(matches!(strict.check(local), Err(OutboundError::NotAllowed(_))), "{local}");
         }
         assert!(lan().check("http://127.0.0.1:9000").is_ok());
+    }
+
+    #[tokio::test]
+    async fn plain_http_only_reaches_listed_networks() {
+        let request = || http::Request::get("http://93.184.216.34/").body(Vec::new()).unwrap();
+        let sent = lan().exchange(request(), 100, Duration::from_secs(5)).await;
+        assert!(matches!(sent, Err(OutboundError::NotAllowed(_))), "{sent:?}");
     }
 
     #[tokio::test]

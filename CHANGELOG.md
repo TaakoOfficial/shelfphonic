@@ -4,6 +4,14 @@
 
 First working version.
 
+- Apps made for Audiobookshelf are offered podcasts, converted audio for files they can't play,
+  smart collections (read-only) and how far you have read. None of this has been tried with a
+  real app.
+- Passkeys: add, name and remove them, and sign in without a password
+- Signing in with an OpenID Connect provider, linked by each person to their own account, with
+  optional creation of new accounts
+- Books and podcast episodes can be kept in the web app and played or read without a connection,
+  with downloads that pause and resume. Places are sent when the connection returns
 - Calibre libraries are read with their titles, series, tags, descriptions, identifiers and covers
 - Details and covers can be looked up on Open Library from a book's edit screen, once an
   administrator turns it on

@@ -54,7 +54,7 @@ fn not_found() -> AppError {
     AppError::not_found("listening_session_not_found", "That playback session has ended.")
 }
 
-fn random_id() -> Result<String> {
+pub fn random_id() -> Result<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(AppError::internal)?;
     Ok(uuid::Builder::from_random_bytes(bytes).into_uuid().to_string())
@@ -280,10 +280,8 @@ pub async fn bring(conn: &mut SqliteConnection, user_id: &str, sessions: &[Offli
     Ok(query.build().execute(conn).await?.rows_affected())
 }
 
-/// The nth audio file (from 1) of what an open session plays. The id is the only
-/// credential, because players cannot send headers; so this checks that the sign-in behind
-/// it is still good and may still see the book.
-pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<FileLocation> {
+/// Who is behind an open session that may stream, and what it plays.
+async fn streaming(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String)> {
     let row: Option<(String, String)> = sqlx::query_as(
         "SELECT auth_session_id, edition_id FROM listening_sessions
          WHERE id = ? AND auth_session_id IS NOT NULL AND closed_at IS NULL AND updated_at > ?",
@@ -293,7 +291,39 @@ pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<FileLoc
     .fetch_optional(&db.read)
     .await?;
     let (sign_in, edition_id) = row.ok_or_else(not_found)?;
-    let viewer = auth.viewer_of(&sign_in).await?.ok_or_else(not_found)?;
+    Ok((auth.viewer_of(&sign_in).await?.ok_or_else(not_found)?, edition_id))
+}
+
+/// The audio files of what an open session plays, in order, with their lengths.
+pub async fn recording(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, Vec<(String, i64)>)> {
+    let (viewer, edition_id) = streaming(db, auth, id).await?;
+    catalog::edition_length(&db.read, &viewer, &edition_id).await?;
+    let files = sqlx::query_as(
+        "SELECT id, COALESCE(duration_ms, 0) FROM media_files WHERE edition_id = ? ORDER BY position",
+    )
+    .bind(edition_id)
+    .fetch_all(&db.read)
+    .await?;
+    Ok((viewer, files))
+}
+
+/// Sessions of the viewer's, open or not.
+pub async fn by_ids(db: &Db, viewer: &Viewer, ids: &[&str]) -> Result<Vec<Session>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM listening_sessions
+         WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))"
+    )))
+    .bind(&viewer.user_id)
+    .bind(serde_json::to_string(ids).map_err(AppError::internal)?)
+    .fetch_all(&db.read)
+    .await?)
+}
+
+/// The nth audio file (from 1) of what an open session plays. The id is the only
+/// credential, because players cannot send headers; so this checks that the sign-in behind
+/// it is still good and may still see the book.
+pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<FileLocation> {
+    let (viewer, edition_id) = streaming(db, auth, id).await?;
     let file: Option<String> = sqlx::query_scalar(
         "SELECT id FROM media_files WHERE edition_id = ? ORDER BY position LIMIT 1 OFFSET ?",
     )
@@ -305,28 +335,8 @@ pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<FileLoc
 }
 
 pub struct Totals {
-    /// Milliseconds listened on each calendar day, oldest first.
-    pub days: Vec<(String, i64)>,
     /// Milliseconds listened to each edition, most first.
     pub editions: Vec<(String, i64)>,
-    pub recent: Vec<Session>,
-}
-
-/// The viewer's playback sessions, newest first, and how many there are.
-pub async fn history(db: &Db, viewer: &Viewer, limit: i64, offset: i64) -> Result<(Vec<Session>, i64)> {
-    Ok(tokio::try_join!(
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM listening_sessions WHERE user_id = ? AND listened_ms > 0
-             ORDER BY updated_at DESC, id LIMIT ? OFFSET ?"
-        )))
-        .bind(&viewer.user_id)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&db.read),
-        sqlx::query_scalar("SELECT COUNT(*) FROM listening_sessions WHERE user_id = ? AND listened_ms > 0")
-            .bind(&viewer.user_id)
-            .fetch_one(&db.read),
-    )?)
 }
 
 /// Milliseconds listened on each calendar day, oldest first.
@@ -342,22 +352,14 @@ pub async fn days(db: &Db, viewer: &Viewer) -> Result<Vec<(String, i64)>> {
 
 /// What the viewer has listened to.
 pub async fn totals(db: &Db, viewer: &Viewer) -> Result<Totals> {
-    let days = days(db, viewer).await?;
-    let (editions, recent) = tokio::try_join!(
-        sqlx::query_as(
-            "SELECT edition_id, SUM(listened_ms) AS total FROM listening_sessions
-             WHERE user_id = ? AND listened_ms > 0 GROUP BY edition_id ORDER BY total DESC",
-        )
-        .bind(&viewer.user_id)
-        .fetch_all(&db.read),
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM listening_sessions WHERE user_id = ? AND listened_ms > 0
-             ORDER BY updated_at DESC LIMIT 10"
-        )))
-        .bind(&viewer.user_id)
-        .fetch_all(&db.read),
-    )?;
-    Ok(Totals { days, editions, recent })
+    let editions = sqlx::query_as(
+        "SELECT edition_id, SUM(listened_ms) AS total FROM listening_sessions
+         WHERE user_id = ? AND listened_ms > 0 GROUP BY edition_id ORDER BY total DESC",
+    )
+    .bind(&viewer.user_id)
+    .fetch_all(&db.read)
+    .await?;
+    Ok(Totals { editions })
 }
 
 #[cfg(test)]

@@ -293,7 +293,9 @@ pub async fn report(
     Path(id): Path<String>,
     Body(body): Body<ReadingReport>,
 ) -> Result<Private<ReadingProgress>> {
-    reading::report(&app.db, &viewer, &id, body).await.map(Private)
+    let saved = reading::report(&app.db, &viewer, &id, body).await?;
+    app.reading_changed(&viewer, &id);
+    Ok(Private(saved))
 }
 
 /// Forget your place in a book

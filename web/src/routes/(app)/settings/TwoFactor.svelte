@@ -5,7 +5,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { Task } from '#lib/task.svelte.ts';
 
-	let { status }: { status: TwoFactorStatus } = $props();
+	let { status, hasPassword }: { status: TwoFactorStatus; hasPassword: boolean } = $props();
 
 	/** Which form is open. */
 	let step = $state<'none' | 'password' | 'scan' | 'codes' | 'renew' | 'off'>('none');
@@ -88,13 +88,19 @@
 </script>
 
 {#snippet passwordField()}
-	<Field
-		label="Current password"
-		type="password"
-		bind:value={password}
-		autocomplete="current-password"
-		required
-	/>
+	{#if hasPassword}
+		<Field
+			label="Current password"
+			type="password"
+			bind:value={password}
+			autocomplete="current-password"
+			required
+		/>
+	{:else}
+		<p class="text-sm text-soft">
+			Your account has no password, so this works only within ten minutes of signing in.
+		</p>
+	{/if}
 {/snippet}
 
 {#snippet actions(label: string, danger = false)}
@@ -201,7 +207,7 @@
 			<form class="mt-5 flex flex-col gap-4" onsubmit={confirm}>
 				<Field
 					label="Code from the app"
-					hint="The 6 digits it shows now. Turning this on signs out your other devices and removes app passwords."
+					hint="The 6 digits it shows now. Turning this on signs out your other devices and removes app passwords and passkeys, which you can add again."
 					bind:value={code}
 					inputmode="numeric"
 					autocomplete="one-time-code"

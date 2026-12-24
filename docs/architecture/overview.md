@@ -18,7 +18,7 @@ Server modules:
 |---|---|
 | `config` | Environment and file configuration, validated at start |
 | `db` | Connection pools, migrations, backup, restore, integrity check |
-| `auth` | Passwords, two-step codes, sessions, tokens, rate limiting, request extractors |
+| `auth` | Passwords, two-step codes, passkeys, provider sign-in, sessions, tokens, rate limiting, request extractors |
 | `catalog` | Works, editions, people, series: every read and write, permission-scoped |
 | `scanner` | Listing, grouping, change and move detection, applying results |
 | `progress` | Listening positions and the rule for conflicting reports |

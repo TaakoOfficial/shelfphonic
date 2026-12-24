@@ -1,7 +1,8 @@
 //! Converts audio to MP3 while it is listened to, for a player that can't play the original.
 //! Nothing is stored. Each conversion is an FFmpeg process, so only a few run at once.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -22,6 +23,8 @@ const STALLED: Duration = Duration::from_secs(60);
 /// A listener who pauses stops reading. After this long FFmpeg is stopped, so that others
 /// can have the place; the player asks again from where it got to.
 const UNREAD: Duration = Duration::from_secs(10 * 60);
+/// How long a segment waits for its turn.
+const WAIT: Duration = Duration::from_secs(20);
 
 fn cannot() -> AppError {
     AppError::invalid("cannot_convert", "This file can't be converted.")
@@ -35,6 +38,98 @@ async fn next_piece(output: &mut (impl AsyncReadExt + Unpin)) -> Option<Bytes> {
     (read > 0).then(|| piece.into())
 }
 
+/// Where a file is on this machine, if it is. Files in buckets are not converted.
+async fn on_this_machine(app: &App, file: &FileLocation) -> Result<std::path::PathBuf> {
+    let storage = app
+        .storage
+        .open(&app.db.read, &file.location_id, &file.provider, &file.root)
+        .await
+        .map_err(storage_error)?;
+    let key = shelfphonic_storage::ObjectKey::new(file.path.clone()).map_err(AppError::internal)?;
+    storage.local_path(&key).await.map_err(storage_error)?.ok_or_else(cannot)
+}
+
+/// Segments and playlists one person may have in hand at once: a few devices. Without this,
+/// one account could fill the line for a conversion.
+const EACH: usize = 3;
+
+/// Who is being served a segment or a playlist, and how many times over.
+pub type Waiting = Arc<Mutex<HashMap<String, usize>>>;
+
+/// One of a person's places in line, given back when dropped.
+struct Turn {
+    waiting: Waiting,
+    user: String,
+}
+
+impl Turn {
+    fn take(app: &App, user: &str) -> Result<Self> {
+        let mut counts = app.converting.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = counts.entry(user.to_owned()).or_default();
+        if *count >= EACH {
+            return Err(AppError::busy());
+        }
+        *count += 1;
+        Ok(Self { waiting: app.converting.clone(), user: user.to_owned() })
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mut counts = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = counts.get_mut(&self.user) {
+            *count -= 1;
+            if *count == 0 {
+                counts.remove(&self.user);
+            }
+        }
+    }
+}
+
+/// How long a file plays, for a playlist of its segments.
+pub async fn duration(app: &App, user: &str, file: &FileLocation) -> Result<i64> {
+    let _turn = Turn::take(app, user)?;
+    let _permit = place(app).await?;
+    let path = on_this_machine(app, file).await?;
+    let info = app.audio_tools().probe(path.as_path()).await.map_err(|_| cannot())?;
+    Ok(info.duration_ms)
+}
+
+/// A place among the conversions. A player asks for segments one after another, so a short
+/// wait is better than a refusal.
+async fn place(app: &App) -> Result<OwnedSemaphorePermit> {
+    if app.config.max_transcodes == 0 {
+        return Err(AppError::not_found("conversion_off", "Converting audio is turned off."));
+    }
+    tokio::time::timeout(WAIT, Arc::clone(&app.transcodes).acquire_owned())
+        .await
+        .map_err(|_| AppError::busy())?
+        .map_err(AppError::internal)
+}
+
+/// One stretch of a file as MPEG-TS, for players that take audio in segments. `at_ms` is
+/// where the stretch belongs in the whole recording.
+pub async fn segment(
+    app: &App,
+    user: &str,
+    file: FileLocation,
+    start_ms: i64,
+    length_ms: i64,
+    at_ms: i64,
+) -> Result<Response> {
+    let _turn = Turn::take(app, user)?;
+    let permit = place(app).await?;
+    let path = on_this_machine(app, &file).await?;
+    let made = app.audio_tools().segment(&path, start_ms, length_ms, at_ms).await;
+    drop(permit);
+    // From a point past the end, nothing comes out.
+    let bytes = made.ok().filter(|bytes| !bytes.is_empty()).ok_or_else(|| {
+        AppError::not_found("segment_not_found", "That part of the recording does not exist.")
+    })?;
+    let headers = [(header::CONTENT_TYPE, "video/mp2t"), (header::CACHE_CONTROL, "private, no-store")];
+    Ok((headers, bytes).into_response())
+}
+
 pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Response> {
     if app.config.max_transcodes == 0 {
         return Err(AppError::not_found("conversion_off", "Converting audio is turned off."));
@@ -42,13 +137,7 @@ pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Respo
     // Taken before anything is fetched, so that this also limits downloads from a bucket.
     let permit: OwnedSemaphorePermit =
         Arc::clone(&app.transcodes).try_acquire_owned().map_err(|_| AppError::busy())?;
-    let storage = app
-        .storage
-        .open(&app.db.read, &file.location_id, &file.provider, &file.root)
-        .await
-        .map_err(storage_error)?;
-    let key = shelfphonic_storage::ObjectKey::new(file.path).map_err(AppError::internal)?;
-    let path = storage.local_path(&key).await.map_err(storage_error)?.ok_or_else(cannot)?;
+    let path = on_this_machine(app, &file).await?;
     let mut child = app.audio_tools().convert(&path, start_ms.max(0)).map_err(AppError::internal)?;
     let mut output = child.stdout.take().ok_or_else(cannot)?;
     // Waiting for the first piece lets a failure answer with an error instead of silence.

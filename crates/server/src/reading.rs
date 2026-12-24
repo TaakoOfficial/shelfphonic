@@ -3,7 +3,7 @@
 //! docs/decisions/0010-reading.md.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, SqliteConnection};
+use sqlx::{FromRow, QueryBuilder, SqliteConnection};
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -112,4 +112,53 @@ pub async fn forget(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<()> {
         .execute(&db.write)
         .await?;
     Ok(())
+}
+
+/// A place as apps know it: by the book, not the ebook file. A book with audio is its
+/// audiobook editions, each carrying the first ebook; one without is its oldest ebook.
+#[derive(Debug, Clone, FromRow)]
+pub struct Place {
+    pub item_id: String,
+    pub location: String,
+    /// The ebook's format, which says what `location` means.
+    pub format: String,
+    pub fraction: f64,
+    pub finished: bool,
+    pub updated_at: i64,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
+}
+
+/// The viewer's places in books they may still see, or in just one.
+pub async fn places(db: &Db, viewer: &Viewer, item_id: Option<&str>) -> Result<Vec<Place>> {
+    let mut query = QueryBuilder::new(
+        "SELECT i.id AS item_id, r.location, f.format, r.fraction, r.finished, r.updated_at, r.started_at,
+                r.finished_at
+         FROM reading r
+         JOIN editions b ON b.id = r.edition_id
+         JOIN media_files f ON f.id = (SELECT x.id FROM media_files x JOIN editions y ON y.id = x.edition_id
+             WHERE y.work_id = b.work_id AND y.kind = 'ebook' AND y.status = 'present'
+             ORDER BY y.id, x.position LIMIT 1) AND f.edition_id = b.id
+         JOIN works w ON w.id = b.work_id
+         JOIN editions i ON i.work_id = w.id AND (i.kind = 'audiobook' OR NOT EXISTS (SELECT 1 FROM editions z
+             WHERE z.work_id = w.id AND (z.kind = 'audiobook' OR z.id < i.id)))
+         WHERE (r.fraction > 0 OR r.finished) AND r.user_id = ",
+    );
+    query.push_bind(viewer.user_id.clone());
+    if let Some(id) = item_id {
+        query.push(" AND i.id = ").push_bind(id.to_owned());
+    }
+    catalog::push_scope(&mut query, viewer, "w.library_id");
+    Ok(query.build_query_as().fetch_all(&db.read).await?)
+}
+
+/// The books, as apps know them, that show the place in this ebook.
+pub async fn items_of(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<Vec<String>> {
+    let mut query = QueryBuilder::new(
+        "SELECT i.id FROM editions b JOIN works w ON w.id = b.work_id JOIN editions i ON i.work_id = w.id
+         WHERE (i.kind = 'audiobook' OR i.id = b.id) AND b.id = ",
+    );
+    query.push_bind(edition_id.to_owned());
+    catalog::push_scope(&mut query, viewer, "w.library_id");
+    Ok(query.build_query_scalar().fetch_all(&db.read).await?)
 }

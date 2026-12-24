@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context, ensure};
 use clap::{Args, ValueEnum};
 use ipnet::IpNet;
+use url::Url;
 
 /// Every option is also an environment variable. See docs/configuration.
 #[derive(Debug, Clone, Args)]
@@ -42,6 +43,16 @@ pub struct Config {
     /// 10.0.0.0/8. Public addresses are always allowed.
     #[arg(long, env = "SHELFPHONIC_OUTBOUND_ALLOW", value_delimiter = ',', global = true)]
     pub outbound_allow: Vec<String>,
+
+    /// The address people open in their browser, such as https://books.example.com. Needed
+    /// for passkeys and for signing in with an OpenID Connect provider.
+    #[arg(long, env = "SHELFPHONIC_PUBLIC_URL", global = true)]
+    pub public_url: Option<String>,
+
+    /// Private addresses that the OpenID Connect provider may be at. Public addresses are
+    /// reached without being listed, over https. Plain http only reaches listed ones.
+    #[arg(long, env = "SHELFPHONIC_OIDC_ALLOW", value_delimiter = ',', global = true)]
+    pub oidc_allow: Vec<String>,
 
     /// Where details of books are looked up, once an administrator has turned that on.
     /// Changed only to use a stand-in for testing.
@@ -124,6 +135,15 @@ impl Config {
         ensure!(self.watch_delay <= 3600, "SHELFPHONIC_WATCH_DELAY must be 3600 or less");
         self.outbound_networks()?;
         self.podcast_networks()?;
+        self.oidc_networks()?;
+        self.public_url = self.public_url.take().map(|u| u.trim().to_owned()).filter(|u| !u.is_empty());
+        if self.public_url.is_some() {
+            ensure!(
+                self.public_address().is_some(),
+                "SHELFPHONIC_PUBLIC_URL must be an address such as https://books.example.com, \
+                 with no path, user name or query"
+            );
+        }
         ensure!(
             self.podcast_refresh_minutes == 0 || (5..=10080).contains(&self.podcast_refresh_minutes),
             "SHELFPHONIC_PODCAST_REFRESH_MINUTES must be 0, or between 5 and 10080"
@@ -153,6 +173,23 @@ impl Config {
 
     pub fn podcast_networks(&self) -> anyhow::Result<Vec<IpNet>> {
         networks("SHELFPHONIC_PODCAST_ALLOW", &self.podcast_allow)
+    }
+
+    pub fn oidc_networks(&self) -> anyhow::Result<Vec<IpNet>> {
+        networks("SHELFPHONIC_OIDC_ALLOW", &self.oidc_allow)
+    }
+
+    /// The configured public address, if it is one the app can be served from.
+    pub fn public_address(&self) -> Option<Url> {
+        let url = Url::parse(self.public_url.as_deref()?).ok()?;
+        let plain = matches!(url.scheme(), "http" | "https")
+            && url.host_str().is_some()
+            && url.path() == "/"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none();
+        plain.then_some(url)
     }
 
     /// Downloaded podcast episodes.

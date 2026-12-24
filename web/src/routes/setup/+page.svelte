@@ -17,7 +17,7 @@
 		event.preventDefault();
 		const created = await task.run(async () => {
 			const body = { username, password, setup_token: setupToken || null };
-			session.accept(await ok(api.POST('/api/v1/setup', { body })));
+			await session.accept(await ok(api.POST('/api/v1/setup', { body })));
 		});
 		if (created) await goto('/settings/libraries');
 	}

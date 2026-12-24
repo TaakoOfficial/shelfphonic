@@ -2,6 +2,7 @@
 
 mod access;
 mod apps;
+mod apps_media;
 mod bookmarks;
 mod calibre;
 mod import;
@@ -10,7 +11,9 @@ mod listening;
 mod lists;
 mod metadata;
 mod metrics;
+mod oidc;
 mod opds;
+mod passkeys;
 mod podcasts;
 mod progress;
 mod reading;

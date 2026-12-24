@@ -4,12 +4,14 @@ use axum::http::HeaderMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{API_VERSION, Reply, Shared, shape};
+use super::podcast_shape::LIBRARY;
+use super::{API_VERSION, Reply, Shared, places, shape};
 use crate::auth::extract::ClientInfo;
 use crate::auth::{IssuedTokens, Viewer};
+use crate::bookmarks;
 use crate::catalog::items;
 use crate::error::{AppError, Result};
-use crate::{bookmarks, progress};
+use crate::podcasts::apps;
 
 fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty())
@@ -75,9 +77,10 @@ pub async fn logout(State(app): State<Shared>, headers: HeaderMap) -> Reply {
 /// Everything an app wants to know after signing in.
 async fn describe(app: &Shared, viewer: &Viewer) -> Result<Value> {
     let libraries = items::libraries(&app.db.read, viewer).await?;
+    let podcasts = apps::any(&app.db).await?.then_some(LIBRARY);
     Ok(json!({
         "user": user(app, viewer).await?,
-        "userDefaultLibraryId": libraries.first().map(|l| &l.id),
+        "userDefaultLibraryId": libraries.first().map(|l| l.id.as_str()).or(podcasts),
         "serverSettings": {
             "id": "server-settings",
             "version": API_VERSION,
@@ -116,19 +119,25 @@ async fn describe(app: &Shared, viewer: &Viewer) -> Result<Value> {
 
 pub async fn user(app: &Shared, viewer: &Viewer) -> Result<Value> {
     let (progress, bookmarks, libraries) = tokio::try_join!(
-        progress::entries(&app.db, viewer, None),
+        places::all(app, viewer),
         bookmarks::list(&app.db, viewer, None),
         items::libraries(&app.db.read, viewer),
     )?;
     // An empty list means "all of them".
-    let accessible: Vec<_> =
-        if viewer.sees_all_libraries() { vec![] } else { libraries.iter().map(|l| &l.id).collect() };
+    let mut accessible: Vec<&str> = vec![];
+    if !viewer.sees_all_libraries() {
+        accessible.extend(libraries.iter().map(|l| l.id.as_str()));
+        // Podcasts are everyone's.
+        if apps::any(&app.db).await? {
+            accessible.push(LIBRARY);
+        }
+    }
     Ok(json!({
         "id": viewer.user_id,
         "username": viewer.username,
         "email": null,
         "type": if viewer.is_admin() { "admin" } else { "user" },
-        "mediaProgress": progress.iter().map(|p| shape::progress(&viewer.user_id, p)).collect::<Vec<_>>(),
+        "mediaProgress": progress,
         "seriesHideFromContinueListening": [],
         "bookmarks": bookmarks.iter().map(shape::bookmark).collect::<Vec<_>>(),
         "isActive": true,

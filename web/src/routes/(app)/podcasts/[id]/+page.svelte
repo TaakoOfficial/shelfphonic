@@ -163,7 +163,7 @@
 	{:else}
 		<ul aria-labelledby="episodes-heading">
 			{#each data.episodes as episode (episode.id)}
-				<EpisodeRow {episode} />
+				<EpisodeRow {episode} podcast={podcast.title} />
 			{/each}
 		</ul>
 	{/if}

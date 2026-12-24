@@ -10,6 +10,7 @@
 			? [
 					{ href: '/settings/libraries', label: 'Libraries' },
 					{ href: '/settings/people', label: 'People' },
+					{ href: '/settings/sign-in', label: 'Sign-in provider' },
 					{ href: '/settings/import', label: 'Import' }
 				]
 			: [])

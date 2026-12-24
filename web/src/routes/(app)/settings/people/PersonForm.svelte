@@ -31,6 +31,8 @@
 	const task = new Task();
 	let confirm = $state<Confirm>();
 	let confirmReset = $state<Confirm>();
+	let confirmPasskeys = $state<Confirm>();
+	let confirmUnlink = $state<Confirm>();
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
@@ -53,6 +55,20 @@
 		if (!user) return;
 		const path = { id: user.id };
 		const reset = () => ok(api.DELETE('/api/v1/users/{id}/two-factor', { params: { path } }));
+		if (await task.run(reset)) await finished();
+	}
+
+	async function resetPasskeys() {
+		if (!user) return;
+		const path = { id: user.id };
+		const reset = () => ok(api.DELETE('/api/v1/users/{id}/passkeys', { params: { path } }));
+		if (await task.run(reset)) await finished();
+	}
+
+	async function unlink() {
+		if (!user) return;
+		const path = { id: user.id };
+		const reset = () => ok(api.DELETE('/api/v1/users/{id}/oidc', { params: { path } }));
 		if (await task.run(reset)) await finished();
 	}
 
@@ -133,6 +149,26 @@
 			</button>
 		</div>
 	{/if}
+	{#if user && user.id !== session.user?.id && (user.passkeys > 0 || user.provider_linked)}
+		<div>
+			<p class="mb-2 text-soft">
+				Lost a device, or a provider account in the wrong hands? Removing these signs them out. Set
+				a new password too if they have no other way in.
+			</p>
+			<div class="flex flex-wrap gap-3">
+				{#if user.passkeys > 0}
+					<button type="button" class="button" onclick={() => confirmPasskeys?.open()}>
+						Remove passkeys
+					</button>
+				{/if}
+				{#if user.provider_linked}
+					<button type="button" class="button" onclick={() => confirmUnlink?.open()}>
+						Unlink provider account
+					</button>
+				{/if}
+			</div>
+		</div>
+	{/if}
 	{#if task.error}<Notice>{task.error}</Notice>{/if}
 	<div class="flex flex-wrap gap-3">
 		<button class="button button-main" disabled={task.busy}>
@@ -161,5 +197,19 @@
 		body="Their password alone will sign them in until they set it up again. They are signed out everywhere."
 		action="Reset"
 		onconfirm={resetTwoFactor}
+	/>
+	<Confirm
+		bind:this={confirmPasskeys}
+		title="Remove all passkeys of {user.username}?"
+		body="None of them will sign in any more. They are signed out everywhere."
+		action="Remove"
+		onconfirm={resetPasskeys}
+	/>
+	<Confirm
+		bind:this={confirmUnlink}
+		title="Unlink {user.username} from the provider?"
+		body="Signing in at the provider will no longer open this account. They are signed out everywhere."
+		action="Unlink"
+		onconfirm={unlink}
 	/>
 {/if}

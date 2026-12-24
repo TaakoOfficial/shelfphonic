@@ -7,10 +7,11 @@ use base64::engine::general_purpose::STANDARD_NO_PAD;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Reply, Shared, shape};
+use super::{Reply, Shared, places, podcast_shape, podcasts, shape};
 use crate::auth::Viewer;
 use crate::catalog::items::{self, Group, GroupKind, Item, ItemProgress, ItemQuery, ItemSort, LibraryInfo};
 use crate::error::{AppError, Result};
+use crate::podcasts::apps;
 use crate::progress;
 
 const SHELF: i64 = 10;
@@ -18,14 +19,16 @@ const SHELF: i64 = 10;
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct Listing {
-    limit: Option<i64>,
-    page: Option<i64>,
-    sort: Option<String>,
+    pub(super) limit: Option<i64>,
+    pub(super) page: Option<i64>,
+    pub(super) sort: Option<String>,
     desc: Option<String>,
-    filter: Option<String>,
+    pub(super) filter: Option<String>,
     collapseseries: Option<String>,
     include: Option<String>,
-    q: Option<String>,
+    pub(super) q: Option<String>,
+    /// Of a podcast, when asking how far someone is in it.
+    pub(super) episode: Option<String>,
 }
 
 fn is_on(flag: Option<&str>) -> bool {
@@ -33,7 +36,7 @@ fn is_on(flag: Option<&str>) -> bool {
 }
 
 impl Listing {
-    fn descending(&self) -> bool {
+    pub(super) fn descending(&self) -> bool {
         is_on(self.desc.as_deref())
     }
     /// None, like zero, asks for everything.
@@ -43,7 +46,7 @@ impl Listing {
     fn offset(&self) -> i64 {
         self.limit().unwrap_or(0).saturating_mul(self.page.unwrap_or(0).max(0))
     }
-    fn includes(&self, name: &str) -> bool {
+    pub(super) fn includes(&self, name: &str) -> bool {
         self.include.as_deref().is_some_and(|i| i.split(',').any(|part| part.trim() == name))
     }
     pub(super) fn page_of<T: Clone>(&self, all: &[T]) -> Vec<T> {
@@ -148,6 +151,7 @@ pub async fn libraries(State(app): State<Shared>, viewer: Viewer, Query(query): 
         }
         out.push(value);
     }
+    out.extend(podcasts::entry(&app, out.len(), query.includes("stats")).await?);
     Ok(Json(json!({ "libraries": out })))
 }
 
@@ -546,11 +550,13 @@ pub async fn item(
     Path(id): Path<String>,
     Query(query): Query<Listing>,
 ) -> Reply {
+    if let Some(podcast) = podcasts::item(&app, &viewer, &id, &query).await? {
+        return Ok(Json(podcast));
+    }
     let item = items::get(&app.db.read, &viewer, &id).await?;
     let mut value = shape::full(&item, &items::contents(&app.db.read, &item).await?);
     if query.includes("progress") {
-        let entry = progress::entries(&app.db, &viewer, Some(&id)).await?.pop();
-        value["userMediaProgress"] = json!(entry.map(|e| shape::progress(&viewer.user_id, &e)));
+        value["userMediaProgress"] = json!(places::books(&app, &viewer, Some(&id)).await?.pop());
     }
     value["rssFeed"] = Value::Null;
     Ok(Json(value))
@@ -563,13 +569,15 @@ pub struct Batch {
 }
 
 pub async fn batch(State(app): State<Shared>, viewer: Viewer, Json(body): Json<Batch>) -> Reply {
+    let wanted = &body.library_item_ids[..body.library_item_ids.len().min(500)];
     let mut out = Vec::new();
-    for item in
-        items::load(&app.db.read, &viewer, &body.library_item_ids[..body.library_item_ids.len().min(500)])
-            .await?
-    {
+    for item in items::load(&app.db.read, &viewer, wanted).await? {
         out.push(shape::full(&item, &items::contents(&app.db.read, &item).await?));
     }
+    // What is left may be podcasts. Their episodes are asked for one podcast at a time.
+    let others: Vec<&str> = wanted.iter().map(String::as_str).collect();
+    let shows = apps::shows(&app.db, Some(&others)).await?;
+    out.extend(shows.iter().map(podcast_shape::listed));
     Ok(Json(json!({ "libraryItems": out })))
 }
 

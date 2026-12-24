@@ -25,6 +25,13 @@ shell access to the host is out of scope.
 | Borrowed session leaving a lasting way in | Making an app password asks for the account password | Done |
 | Hostile metadata breaking out of an OPDS feed | All text escaped; characters XML forbids are dropped | Done |
 | Stolen or reused password | Optional two-step sign-in with an authenticator app (RFC 6238); see [ADR 0012](../decisions/0012-two-factor.md) | Done, opt-in |
+| Taking over an account through the sign-in provider | Accounts are found by issuer and subject only, never by username or email; only the signed-in owner can link, after the password and a code; new accounts are off by default and never reuse an existing one; see [ADR 0016](../decisions/0016-passkeys-and-openid-connect.md) | Done |
+| Forged, replayed or misdirected ID token | Validated by the openidconnect library: signature (public-key only), issuer, audience, expiry, nonce; PKCE and `state`; each trip is tied to one browser and used once | Done |
+| Provider used to skip the second step | The two-step code is still asked for after the provider | Done |
+| The provider address used to reach the private network | Guarded client with its own allow list; no redirects; plain http only to listed addresses; size and time caps; eight exchanges at once | Done |
+| Phishing of passwords and codes | Optional passkeys, which work only on the configured address and verify their holder | Done, opt-in |
+| Passkey challenges used to exhaust the server | Held in memory, ten per client and 2000 in all, for ten minutes, used once; failures limited per client | Done |
+| Borrowed session adding a passkey or provider link | Asks for the password, and a code where there is one; an account without a password must have signed in within ten minutes | Done |
 | Guessing the six digits | Five wrong codes lock them for ten minutes, doubling to a day; counted per account and kept across restarts | Done |
 | Replaying a code that was seen | Each time step is accepted once; recovery codes are deleted when used | Done |
 | Secrets of authenticators read from a copy of the database | Encrypted with `secrets.key`, bound to the account; recovery codes of 80 bits stored hashed. Without the key, codes are refused, not skipped | Done |
@@ -48,6 +55,9 @@ shell access to the host is out of scope.
 | A book calling out to the internet | Only pictures from inside the book are given an address; stylesheets keep typography and nothing that loads; links out of the book don't open. The app's content security policy is unchanged and allows its own origin only | Done |
 | Oversized EPUB or CBZ read in the browser | At most 50,000 entries, a cap on every entry read and on the pages of a comic; a picture is sent only if its first bytes say it is one | Done |
 | Hostile PDF | Drawn by pdf.js with no document scripts, forms or WebAssembly, and a cap on picture size; links and annotations aren't shown | Done |
+| Copies kept in a browser seen by the next person to use it | Removed on sign-out, when the sign-in ends and when another account signs in; the service worker answers only for the account that owns them; see [ADR 0017](../decisions/0017-offline-copies.md) | Done |
+| Keeping copies after access is taken away | Checked against the server when the app opens, reconnects or renews its sign-in; removed if the library or *Download files* is gone. A device that stays offline keeps them | Done |
+| Hostile content in a kept copy | The reader rebuilds kept chapters as it does the server's. The service worker answers only page requests, with `sandbox; default-src 'none'`, `nosniff` and audio, raster picture, PDF or plain text types only. The app's content security policy is unchanged | Done |
 | XML entity expansion | The parser does not expand custom entities | Done |
 | Seeing what someone else listened to or finished | Statistics are only ever those of the signed-in account; there is no parameter to name another | Done |
 | Smart collections used to see into other libraries | Their books come from the same scoped query as every list; rules name one library the viewer can see | Done |
@@ -57,8 +67,10 @@ shell access to the host is out of scope.
 | Other programs reading a remote file through the address a scan opens | Loopback only, at a random 256-bit path, closed once the file is read. Someone with a shell on the host could see the path, which is out of scope | Done |
 | Hostile audio while converting it | FFmpeg in its own process with the same demuxer and protocol allow-lists; output goes to one listener, nothing is written to disk | Done |
 | Converting used to exhaust the server | Signed-in people with access to the book only; a limit on conversions at once; one is ended when nothing is read for 10 minutes | Done |
+| Converted segments for apps used to exhaust the server | Only through an open playback session; the same limit on conversions; three in hand per account; each at most 20 seconds of audio, with a time limit and an output cap | Done |
+| Show notes running as markup in an app | Apps show descriptions as HTML, so the server escapes all text and links only `http(s)` | Done |
 | Spoofed `X-Forwarded-For` | Ignored unless the peer is in `SHELFPHONIC_TRUSTED_PROXIES` | Done |
-| Leaked playback address | Random, opens one book's audio, dies with the sign-in, on close or after 24 idle hours; see [ADR 0007](../decisions/0007-app-api.md) | Done |
+| Leaked playback address | Random, opens one book's or episode's audio, dies with the sign-in, on close or after 24 idle hours; see [ADR 0007](../decisions/0007-app-api.md) | Done |
 | Access token in an address | Accepted only for files; 15 minutes | Done |
 | Secrets in logs | Tokens, passwords, app passwords, playback addresses and query strings are never logged | Done |
 | Vulnerable dependency | `cargo deny` and `pnpm audit` in CI | Done |
@@ -83,10 +95,15 @@ shell access to the host is out of scope.
   date rather than contained further.
 - A comic's picture is decoded by the reader's browser. A huge one can use up its memory.
 - Someone who may read a book can save what the browser shows, with or without *Download files*.
+  For EPUB and comic parts and podcast episodes, the permission to keep a copy is enforced by the
+  web app only.
+- Copies kept for offline use are not encrypted, and can be read by anyone with the browser's
+  files. Without a connection, whoever opens the browser gets them: access taken away on the server
+  takes effect when the device next reaches it.
 - Without HTTPS, everything including passwords is readable on the network. The server
   does not terminate TLS; the installation guide requires a proxy for remote access.
 - With the API for apps switched on, a cover can be fetched without signing in by anyone who
-  knows the book's id.
+  knows the book's or podcast's id.
 - A proxy may log playback addresses and `?token=`. Both expire, but keep such logs private.
 - The limit on conversions is shared by everyone. One person can use all of it, and others then
   have to wait for a file their browser can't play.
@@ -100,5 +117,11 @@ shell access to the host is out of scope.
 - Rate-limit counters live in memory and reset on restart. The lock on wrong codes does not.
 - Someone who has an account's password can keep its authenticator codes locked. The owner
   signs in with a recovery code and changes the password.
-- Time-based codes can be phished: a fake page that passes a code on at once gets in.
+- Time-based codes can be phished: a fake page that passes a code on at once gets in. Passkeys
+  can't.
+- Whoever controls the sign-in provider, or an account there, controls the linked account here
+  (unless it has two-step sign-in). With account creation on, they can also make new accounts.
+- Removing someone at the provider does not end their sessions here.
+- The administrator can point the server at any public address as the provider, and learns from
+  the error whether it answered.
 - An administrator can reset anyone else's second step, and can already set their password.

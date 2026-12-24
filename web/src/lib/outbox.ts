@@ -7,6 +7,7 @@ import {
 	type Progress,
 	type ReadingProgress
 } from '#lib/api/client.ts';
+import * as store from '#lib/offline/store.ts';
 import { session } from '#lib/session.svelte.ts';
 
 interface Entry {
@@ -73,6 +74,20 @@ class Outbox {
 		}
 	}
 
+	/** A copy kept in the browser opens here next time, connection or not. */
+	#note(id: string, { at, position_ms, finished = false }: Entry) {
+		const user = session.user?.id;
+		if (!user) return;
+		void store
+			.remember(user, id, { progress: { position_ms, finished, updated_at: at } })
+			.catch(() => undefined);
+	}
+
+	/** A place in this book or episode is still waiting to be sent. */
+	pending(id: string): boolean {
+		return this.has(id) || this.hasEpisode(id) || this.unsentPlace(id) !== undefined;
+	}
+
 	has(editionId: string): boolean {
 		return editionId in this.#read('progress');
 	}
@@ -80,6 +95,7 @@ class Outbox {
 	report(editionId: string, position: number, finished?: boolean): Promise<void> {
 		const entry: Entry = { position_ms: Math.round(position), finished, at: Date.now() };
 		this.#write('progress', { ...this.#read('progress'), [editionId]: entry });
+		this.#note(editionId, entry);
 		return this.flush();
 	}
 
@@ -96,6 +112,7 @@ class Outbox {
 			at: Date.now()
 		};
 		this.#write('episode', { ...this.#read('episode'), [episodeId]: entry });
+		this.#note(episodeId, entry);
 		return this.flush();
 	}
 
@@ -112,6 +129,13 @@ class Outbox {
 	reached(editionId: string, place: Omit<Read, 'at'>): Promise<void> {
 		const entry: Read = { ...place, at: Date.now() };
 		this.#write('reading', { ...this.#read('reading'), [editionId]: entry });
+		const { at, location, fraction, finished = fraction >= 1 } = entry;
+		const user = session.user?.id;
+		if (user) {
+			void store
+				.remember(user, editionId, { reading: { location, fraction, finished, updated_at: at } })
+				.catch(() => undefined);
+		}
 		return this.flush();
 	}
 

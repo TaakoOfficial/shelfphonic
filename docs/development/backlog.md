@@ -24,9 +24,10 @@ Ordered by priority within each phase.
 6. ~~Live progress for apps~~ (done)
 7. ~~Bookmarks in the web player~~ (done); ~~collections, playlists~~ (done, [ADR 0009](../decisions/0009-lists.md)), ~~live updates for apps~~ (done)
 8. ~~Audiobookshelf import: dry run, path mapping, report~~ (done, [ADR 0008](../decisions/0008-import.md)); ~~try backups of older versions~~ (done, back to 2.3.0); ~~bring collections and playlists~~ (done)
-9. ~~Transcoding fallback for the web player~~ (done); the same for apps
+9. ~~Transcoding fallback for the web player~~ (done); ~~the same for apps~~ (done, [ADR 0018](../decisions/0018-apps-podcasts-and-conversion.md); try it with real apps)
 10. ~~Filesystem watcher~~ (done)
-11. ~~Service worker and offline shell~~ (done); books kept in the browser for playing offline
+11. ~~Service worker and offline shell~~ (done); ~~books kept in the browser for playing offline~~
+    (done, [ADR 0017](../decisions/0017-offline-copies.md); try it in Safari, Firefox and on phones)
 
 ## Phase 3: external storage
 
@@ -43,16 +44,18 @@ Ordered by priority within each phase.
 
 ~~OPDS 1.2 catalogue~~ (done, [ADR 0011](../decisions/0011-opds.md)); try it with reading apps.
 ~~EPUB, PDF and CBZ readers~~ (done, [ADR 0010](../decisions/0010-reading.md)); try them in Safari
-and on real phones; report reading places to apps; CBR, ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
-feeds, then video, conversion and the app API), KOReader and Kobo sync, requests,
+and on real phones; ~~report reading places to apps~~ (done; saving them from apps is left); CBR, ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
+feeds, then video; ~~the app API~~ (done, try it with real apps), converting episodes not downloaded), KOReader and Kobo sync, requests,
 ~~smart collections, statistics, typo-tolerant search~~ (done,
-[ADR 0014](../decisions/0014-statistics-and-smart-collections.md); show smart collections to apps), ~~Calibre libraries~~ (done,
+[ADR 0014](../decisions/0014-statistics-and-smart-collections.md); ~~show smart collections to apps~~ (done, read-only)), ~~Calibre libraries~~ (done,
 [ADR 0015](../decisions/0015-metadata.md)); try one that Calibre itself made.
 
 ## Phase 5: hosting
 
-Hosting API, quotas, OIDC, ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),
-~~Prometheus metrics~~ (done), passkeys, branding, WHMCS module, streaming nodes. One isolated
+Hosting API, quotas, ~~OIDC~~ (done, [ADR 0016](../decisions/0016-passkeys-and-openid-connect.md);
+try it with real providers), ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),
+~~Prometheus metrics~~ (done), ~~passkeys~~ (done, ADR 0016; try them in Safari, on phones and with
+security keys), branding, WHMCS module, streaming nodes. One isolated
 instance per customer; no shared-database tenancy.
 
 ## Phase 6: native applications

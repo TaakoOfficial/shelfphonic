@@ -224,6 +224,570 @@
         }
       }
     },
+    "/api/v1/auth/methods": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "What signing in can use besides a password",
+        "operationId": "session_methods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethods"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/auth/oidc/callback": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Where the provider sends people back",
+        "operationId": "session_callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To a page of the app"
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/auth/oidc/code": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "The two-step code of an account that has one, after the provider",
+        "operationId": "session_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/auth/oidc/link": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Go to the provider to link your account",
+        "operationId": "session_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirect"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/start": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Go to the provider to sign in",
+        "operationId": "session_start",
+        "parameters": [
+          {
+            "name": "next",
+            "in": "query",
+            "description": "The page on this server to open afterwards.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the provider, or back to the sign-in page"
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/auth/oidc/unlink": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Unlink your account from the provider",
+        "operationId": "session_unlink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkey-sign-in/finish": {
+      "post": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Sign in with a passkey",
+        "operationId": "passkeys_sign_in_finish",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/auth/passkey-sign-in/start": {
+      "post": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Start signing in with a passkey",
+        "operationId": "passkeys_sign_in_start",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallenge"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys": {
+      "post": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Add the passkey the browser made",
+        "operationId": "passkeys_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPasskey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/start": {
+      "post": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Start adding a passkey",
+        "operationId": "passkeys_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyChallenge"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Remove a passkey",
+        "operationId": "passkeys_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Rename a passkey",
+        "operationId": "passkeys_rename",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/password": {
       "post": {
         "tags": [
@@ -344,6 +908,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/sign-in": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "How your account can be signed in to",
+        "operationId": "session_own",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnSignIn"
                 }
               }
             }
@@ -3395,6 +3979,74 @@
         }
       }
     },
+    "/api/v1/oidc/provider": {
+      "get": {
+        "tags": [
+          "provider"
+        ],
+        "summary": "The sign-in provider's settings",
+        "operationId": "provider_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "provider"
+        ],
+        "summary": "Set up or change the sign-in provider",
+        "operationId": "provider_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "provider"
+        ],
+        "summary": "Remove the sign-in provider",
+        "operationId": "provider_remove",
+        "responses": {
+          "204": {}
+        }
+      }
+    },
     "/api/v1/podcast-listening/{id}": {
       "put": {
         "tags": [
@@ -4533,6 +5185,86 @@
         }
       }
     },
+    "/api/v1/users/{id}/oidc": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Unlink someone else's account from the provider. Signs them out.",
+        "operationId": "users_reset_provider_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/passkeys": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Remove someone else's passkeys, such as after a device was lost. Signs them out.",
+        "operationId": "users_reset_passkeys",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users/{id}/two-factor": {
       "delete": {
         "tags": [
@@ -5276,6 +6008,8 @@
           "all_libraries",
           "can_manage_podcasts",
           "two_factor",
+          "passkeys",
+          "provider_linked",
           "created_at"
         ],
         "properties": {
@@ -5308,6 +6042,15 @@
               "null"
             ],
             "format": "int64"
+          },
+          "passkeys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many passkeys they have."
+          },
+          "provider_linked": {
+            "type": "boolean",
+            "description": "Whether their account is linked to the sign-in provider."
           },
           "role": {
             "$ref": "#/components/schemas/Role"
@@ -7123,6 +7866,27 @@
         },
         "additionalProperties": false
       },
+      "NewPasskey": {
+        "type": "object",
+        "required": [
+          "ceremony",
+          "name",
+          "credential"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string"
+          },
+          "credential": {
+            "type": "object",
+            "description": "The browser's `PublicKeyCredential`, with binary values as base64url."
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "NewPodcast": {
         "type": "object",
         "required": [
@@ -7283,6 +8047,128 @@
           "opml": {
             "type": "string",
             "description": "The file's text, at most 1 MB."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OwnSignIn": {
+        "type": "object",
+        "description": "How the signed-in account can be signed in to.",
+        "required": [
+          "has_password",
+          "two_factor",
+          "passkeys"
+        ],
+        "properties": {
+          "has_password": {
+            "type": "boolean"
+          },
+          "linked_as": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name or address at the provider this account is linked to."
+          },
+          "passkey_origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyInfo"
+            }
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider's button label, if one is set up."
+          },
+          "two_factor": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PasskeyAnswer": {
+        "type": "object",
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string"
+          },
+          "credential": {
+            "type": "object",
+            "description": "The browser's `PublicKeyCredential`, with binary values as base64url."
+          },
+          "token_delivery": {
+            "$ref": "#/components/schemas/TokenDelivery"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeyChallenge": {
+        "type": "object",
+        "required": [
+          "ceremony",
+          "options"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string",
+            "description": "Send back with the answer. Works once, for ten minutes."
+          },
+          "options": {
+            "type": "object",
+            "description": "The WebAuthn options for `navigator.credentials`, with binary values as base64url."
+          }
+        }
+      },
+      "PasskeyInfo": {
+        "type": "object",
+        "description": "A passkey as its owner sees it.",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null until it has signed someone in."
+          },
+          "name": {
+            "type": "string",
+            "description": "What its owner calls it."
+          }
+        }
+      },
+      "PasskeyName": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -7641,6 +8527,148 @@
           }
         },
         "additionalProperties": false
+      },
+      "ProviderButton": {
+        "type": "object",
+        "required": [
+          "label",
+          "start_url"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "start_url": {
+            "type": "string",
+            "description": "Where to send the browser, on the address the provider sends people back to."
+          }
+        }
+      },
+      "ProviderCodeRequest": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "token_delivery": {
+            "$ref": "#/components/schemas/TokenDelivery"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProviderInput": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "issuer",
+          "client_id",
+          "label",
+          "create_accounts",
+          "new_accounts_all_libraries"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave out to keep the saved one. Empty for a client without a secret."
+          },
+          "create_accounts": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "new_accounts_all_libraries": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProviderPage": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "redirect_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "To enter at the provider. Null until SHELFPHONIC_PUBLIC_URL is set."
+          }
+        }
+      },
+      "ProviderRedirect": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Send the browser here."
+          }
+        }
+      },
+      "ProviderSettings": {
+        "type": "object",
+        "description": "The provider as an administrator sees it. The secret is never given out.",
+        "required": [
+          "enabled",
+          "issuer",
+          "client_id",
+          "has_client_secret",
+          "label",
+          "create_accounts",
+          "new_accounts_all_libraries"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "create_accounts": {
+            "type": "boolean",
+            "description": "Whether someone nobody has linked gets a new account."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "has_client_secret": {
+            "type": "boolean"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "description": "What the button on the sign-in page calls it."
+          },
+          "new_accounts_all_libraries": {
+            "type": "boolean"
+          }
+        }
       },
       "Purged": {
         "type": "object",
@@ -8066,6 +9094,48 @@
             "type": "boolean"
           }
         }
+      },
+      "SignInMethods": {
+        "type": "object",
+        "description": "What the sign-in page can offer besides a password.",
+        "properties": {
+          "passkey_origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where passkeys work, such as `https://books.example.com`. Null if they are off."
+          },
+          "provider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderButton"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SignInProof": {
+        "type": "object",
+        "description": "The password, and a code where the account has two-step sign-in. An account without a\npassword sends an empty one, and must have signed in within the last ten minutes.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "SmartCollection": {
         "type": "object",

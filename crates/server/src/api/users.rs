@@ -32,6 +32,10 @@ struct Account {
     can_manage_podcasts: bool,
     /// Whether signing in also asks for a code.
     two_factor: bool,
+    /// How many passkeys they have.
+    passkeys: i64,
+    /// Whether their account is linked to the sign-in provider.
+    provider_linked: bool,
     created_at: i64,
     last_seen_at: Option<i64>,
 }
@@ -85,6 +89,8 @@ async fn load(app: &Shared, id: Option<&str>) -> Result<Vec<User>> {
     let accounts: Vec<Account> = sqlx::query_as(
         "SELECT u.id, u.username, u.role, u.is_active, u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts,
                 EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL) AS two_factor,
+                (SELECT COUNT(*) FROM passkeys WHERE user_id = u.id) AS passkeys,
+                EXISTS (SELECT 1 FROM oidc_links WHERE user_id = u.id) AS provider_linked,
                 u.created_at, (SELECT MAX(last_used_at) FROM sessions WHERE user_id = u.id) AS last_seen_at
          FROM users u WHERE ?1 IS NULL OR u.id = ?1 ORDER BY u.username",
     )

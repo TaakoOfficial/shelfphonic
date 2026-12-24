@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -161,7 +161,7 @@ test('plays a book and remembers the place', async ({ page }) => {
 	// Playback carries on across files and across pages.
 	await position.fill('38000');
 	await expect(bar).toContainText('The Pool of Tears', { timeout: 10_000 });
-	await expect.poll(seconds).toBeGreaterThanOrEqual(41);
+	await expect.poll(seconds, { timeout: 20_000 }).toBeGreaterThanOrEqual(41);
 	await page.getByRole('link', { name: 'Series' }).click();
 	const before = await seconds();
 	await expect.poll(seconds).toBeGreaterThan(before);
@@ -662,7 +662,8 @@ test.describe('reading', () => {
 
 		// Keys and buttons turn pages, and the place is saved.
 		const pageOf = async () => (await holder.getAttribute('data-page'))!.split('/').map(Number);
-		expect((await pageOf())[1]).toBeGreaterThan(3);
+		await expect(holder).toHaveAttribute('data-page', /\d+\/\d+/);
+		await expect.poll(async () => (await pageOf())[1]!).toBeGreaterThan(3);
 		const saved = page.waitForResponse(
 			(r) => r.request().method() === 'PUT' && r.url().endsWith('/reading')
 		);
@@ -929,7 +930,7 @@ test('asks for a second step once it is set up, and lets an administrator reset 
 	await expect(page.getByText('10 recovery codes left.')).toBeVisible();
 	await accessible(page);
 
-	await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+	await signOut(page);
 	await page.getByLabel('Username').fill('careful');
 	await page.getByLabel('Password').fill(PASSWORD);
 	await page.getByRole('button', { name: 'Sign in' }).click();
@@ -1118,4 +1119,609 @@ test('subscribes to a podcast, plays it and keeps the place', async ({ page }) =
 	} finally {
 		host.close();
 	}
+});
+
+/** The app at the address passkeys and the sign-in provider are set up for. */
+const atHome = (baseURL: string | undefined, path: string) =>
+	(baseURL ?? '').replace('127.0.0.1', 'localhost') + path;
+
+/** The account's own button, above the list of devices with theirs. */
+const signOut = (page: Page) =>
+	page.getByRole('button', { name: 'Sign out', exact: true }).first().click();
+
+async function fits(page: Page) {
+	await page.setViewportSize({ width: 375, height: 740 });
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+	await accessible(page);
+	await page.setViewportSize({ width: 1280, height: 720 });
+}
+
+async function signInAtHome(page: Page, baseURL: string | undefined) {
+	await page.goto(atHome(baseURL, '/login'));
+	await page.getByLabel('Username').fill('admin');
+	await page.getByLabel('Password').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await expect(page.getByRole('navigation', { name: 'Main' }).first()).toBeVisible();
+}
+
+test('adds a passkey, signs in with it and removes it', async ({ page, baseURL }) => {
+	const browser = await page.context().newCDPSession(page);
+	await browser.send('WebAuthn.enable');
+	await browser.send('WebAuthn.addVirtualAuthenticator', {
+		options: {
+			protocol: 'ctap2',
+			transport: 'internal',
+			hasResidentKey: true,
+			hasUserVerification: true,
+			isUserVerified: true,
+			automaticPresenceSimulation: true
+		}
+	});
+	await signInAtHome(page, baseURL);
+	await page.goto(atHome(baseURL, '/settings'));
+	await page.getByRole('button', { name: 'Add a passkey' }).click();
+	const name = page.getByLabel('Passkey name');
+	await expect(name).toBeFocused();
+	await name.fill('Test laptop');
+	await page.getByLabel('Current password').last().fill('not the password');
+	await page.getByRole('button', { name: 'Create passkey' }).click();
+	await expect(page.getByRole('alert')).toContainText("isn't right");
+	await page.getByLabel('Current password').last().fill(PASSWORD);
+	await accessible(page);
+	await page.getByRole('button', { name: 'Create passkey' }).press('Enter');
+	await expect(page.getByRole('status')).toContainText('Passkey added.');
+	const list = page.getByRole('list', { name: 'Your passkeys' });
+	await expect(list).toContainText('Test laptop');
+
+	await page.getByRole('button', { name: 'Rename Test laptop' }).click();
+	await page.getByLabel('Name', { exact: true }).fill('Desk key');
+	await page.getByRole('button', { name: 'Save name' }).click();
+	await expect(list).toContainText('Desk key');
+	await accessible(page);
+	await fits(page);
+
+	await signOut(page);
+	const passkey = page.getByRole('button', { name: 'Sign in with a passkey' });
+	await expect(passkey).toBeVisible();
+	await accessible(page);
+	await passkey.press('Enter');
+	await expect(page.getByRole('navigation', { name: 'Main' }).first()).toBeVisible();
+
+	await page.goto(atHome(baseURL, '/settings'));
+	await expect(list).toContainText('last used');
+	await page.getByRole('button', { name: 'Remove Desk key' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Remove passkey' }).click();
+	await expect(page.getByRole('status')).toContainText('Desk key is removed.');
+	await expect(list).toBeHidden();
+
+	// Somewhere else than the public address, it says where to go.
+	await page.context().clearCookies();
+	await signIn(page, 'admin');
+	await page.goto('/settings');
+	await expect(page.getByText('Open Shelfphonic there to add one.')).toBeVisible();
+});
+
+test('signs in through a provider once the account is linked', async ({ page, baseURL }) => {
+	const issuer = readFileSync(join(import.meta.dirname, '.issuer'), 'utf8');
+	await signInAtHome(page, baseURL);
+	await page.goto(atHome(baseURL, '/settings/sign-in'));
+	await expect(page.getByText(atHome(baseURL, '/api/v1/auth/oidc/callback'))).toBeVisible();
+	await page.getByLabel('Issuer address').fill(`${issuer}/nowhere`);
+	await page.getByLabel('Client ID').fill('shelfphonic');
+	await page.getByLabel('Client secret', { exact: true }).fill('from the provider');
+	await page.getByLabel('Button label').fill('Home login');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('alert')).toContainText("couldn't be read");
+	await page.getByLabel('Issuer address').fill(issuer);
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('status')).toContainText('Saved.');
+	await accessible(page);
+	await fits(page);
+
+	await page.goto(atHome(baseURL, '/settings'));
+	await page.getByRole('button', { name: 'Link account' }).click();
+	await page.getByLabel('Current password').last().fill(PASSWORD);
+	await page.getByRole('button', { name: 'Continue to Home login' }).click();
+	await page.getByRole('link', { name: 'Agree' }).click();
+	await expect(page.getByRole('status')).toContainText('Your account is linked.');
+	await expect(page.getByText('grace@example.com')).toBeVisible();
+	await accessible(page);
+	await fits(page);
+
+	await signOut(page);
+	const provider = page.getByRole('link', { name: 'Sign in with Home login' });
+	await expect(provider).toBeVisible();
+	await accessible(page);
+	await provider.click();
+	await page.getByRole('link', { name: 'Agree' }).click();
+	await expect(page.getByRole('navigation', { name: 'Main' }).first()).toBeVisible();
+	await expect(page).toHaveURL(atHome(baseURL, '/'));
+
+	await page.goto(atHome(baseURL, '/settings'));
+	await page.getByRole('button', { name: 'Unlink' }).click();
+	await page.getByLabel('Current password').last().fill(PASSWORD);
+	await page.getByRole('button', { name: 'Unlink account' }).click();
+	await expect(page.getByRole('status')).toContainText('Unlinked.');
+	await signOut(page);
+
+	// Nobody is linked to that person now, and it says what to do.
+	await provider.click();
+	await page.getByRole('link', { name: 'Agree' }).click();
+	await expect(page.getByRole('alert')).toContainText('No account here is linked');
+	await accessible(page);
+
+	// The page that asks for a two-step code after the provider.
+	await page.goto(atHome(baseURL, '/login?sso=code'));
+	await page.getByLabel('Code').fill('123456');
+	await accessible(page);
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await expect(page.getByRole('alert')).toContainText('took too long');
+	await expect(page.getByLabel('Username')).toBeVisible();
+
+	await signInAtHome(page, baseURL);
+	await page.goto(atHome(baseURL, '/settings/sign-in'));
+	await page.getByRole('button', { name: 'Remove provider' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+	await expect(page.getByRole('status')).toContainText('The provider is removed.');
+});
+
+test.describe('kept on this device', () => {
+	/** A sign-in of its own, as another device would have. */
+	async function device(request: APIRequestContext) {
+		const answer = await request.post('/api/v1/auth/login', {
+			data: { username: 'admin', password: PASSWORD, token_delivery: 'body' }
+		});
+		const headers = { authorization: `Bearer ${(await answer.json()).access_token}` };
+		const get = async (path: string) =>
+			(await request.get(`/api/v1${path}`, { headers })).json() as Promise<never>;
+		return {
+			headers,
+			get,
+			async work(title: string) {
+				const found: { items: { id: string; title: string }[] } = await get(
+					`/works?q=${encodeURIComponent(title)}`
+				);
+				const id = found.items.find((w) => w.title === title)!.id;
+				const work: { id: string; editions: { id: string }[] } = await get(`/works/${id}`);
+				return { id, edition: work.editions[0]!.id };
+			}
+		};
+	}
+
+	/** How many items, addresses and pieces the browser holds. */
+	const stored = (page: Page) =>
+		page.evaluate(
+			() =>
+				new Promise<number[]>((resolve) => {
+					const opening = indexedDB.open('shelfphonic-kept');
+					opening.onsuccess = () => {
+						const names = ['items', 'parts', 'chunks'];
+						const transaction = opening.result.transaction(names);
+						const counts = names.map((name) => transaction.objectStore(name).count());
+						transaction.oncomplete = () => {
+							opening.result.close();
+							resolve(counts.map((c) => c.result));
+						};
+					};
+				})
+		);
+
+	const kept = /^Kept on this device,/;
+
+	async function keep(page: Page, path: string) {
+		await page.goto(path);
+		await page.getByRole('button', { name: 'Keep on this device' }).click();
+		await expect(page.getByText(kept)).toBeVisible({ timeout: 20_000 });
+	}
+
+	async function ready(page: Page) {
+		await signIn(page, 'admin');
+		await page.evaluate(() => navigator.serviceWorker.ready);
+		await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+	}
+
+	test('plays an audiobook with no connection, and the newest place wins', async ({
+		page,
+		context,
+		request
+	}) => {
+		const other = await device(request);
+		const alice = await other.work('Alice');
+		const progress = `/editions/${alice.edition}/progress`;
+		const elsewhere = (position_ms: number) =>
+			request.put(`/api/v1${progress}`, { headers: other.headers, data: { position_ms } });
+		const onServer = async () =>
+			((await other.get(progress)) as { position_ms: number }).position_ms / 1000;
+		await elsewhere(60_000);
+
+		await ready(page);
+		await keep(page, `/book/${alice.id}`);
+		await accessible(page);
+		await page.getByRole('link', { name: 'On this device', exact: true }).click();
+		await expect(page.getByRole('list', { name: 'Kept on this device' })).toContainText('Alice');
+		await accessible(page);
+
+		await context.setOffline(true);
+		await page.reload();
+		await expect(page).toHaveURL('/downloads');
+		await expect(page.getByText("You're offline.")).toBeVisible();
+		await accessible(page);
+		// Any other address leads here, too.
+		await page.goto('/library');
+		await expect(page).toHaveURL('/downloads');
+
+		const streamed = page.waitForResponse((r) => r.url().endsWith('/stream'));
+		await page.getByRole('button', { name: 'Play Alice' }).click();
+		const answer = await streamed;
+		expect(answer.fromServiceWorker()).toBe(true);
+		expect(answer.status()).toBe(206);
+		expect(answer.headers()['content-security-policy']).toContain('sandbox');
+		const bar = page.getByRole('region', { name: 'Player' });
+		const position = bar.getByLabel('Position');
+		const seconds = async () => Number(await position.inputValue()) / 1000;
+		// It opens where the copy was made, and going back stays gone back.
+		await expect.poll(seconds).toBeGreaterThanOrEqual(60);
+		await position.fill('38000');
+		await expect(bar).toContainText('The Pool of Tears', { timeout: 10_000 });
+		await expect.poll(seconds).toBeGreaterThanOrEqual(41);
+		await position.fill('10000');
+		await expect(bar).toContainText('The Rabbit-Hole');
+		await expect.poll(seconds).toBeGreaterThanOrEqual(11);
+		await bar.getByRole('button', { name: 'Pause' }).click();
+		expect(await onServer()).toBe(60);
+
+		await context.setOffline(false);
+		await expect.poll(onServer, { timeout: 20_000 }).toBeLessThan(20);
+		await expect(page.getByText("You're offline.")).toBeHidden();
+
+		// Somewhere else was more recent than what was heard here without a connection.
+		await context.setOffline(true);
+		await position.fill('20000');
+		await page.waitForTimeout(1000);
+		await elsewhere(70_000);
+		await context.setOffline(false);
+		await expect
+			.poll(() => page.evaluate(() => Object.values(localStorage).join()))
+			.not.toContain('position_ms');
+		expect(await onServer()).toBe(70);
+		await bar.getByRole('button', { name: 'Close player' }).click();
+	});
+
+	test('reads an EPUB, a comic and a PDF with no connection', async ({
+		page,
+		context,
+		request
+	}) => {
+		const other = await device(request);
+		const [book, comic, paper] = [
+			await other.work('Hostile'),
+			await other.work('Comic'),
+			await other.work('Paper')
+		];
+		for (const { edition } of [book, comic, paper]) {
+			await request.delete(`/api/v1/editions/${edition}/reading`, { headers: other.headers });
+		}
+		const away: string[] = [];
+		page.on('request', (r) => void (r.url().includes('tracker.invalid') && away.push(r.url())));
+
+		await ready(page);
+		for (const { id } of [book, comic, paper]) await keep(page, `/book/${id}`);
+		await context.setOffline(true);
+		await page.goto('/downloads');
+		await expect(page.getByRole('list', { name: 'Kept on this device' })).toContainText('Comic');
+
+		await page.getByRole('link', { name: 'Read Hostile' }).click();
+		const frame = page.frameLocator('iframe[title="Text of the book"]');
+		await expect(frame.getByRole('heading', { name: 'The First Part' })).toBeVisible();
+		await expect(frame.locator('script, iframe, object, video, form, input, svg')).toHaveCount(0);
+		await expect(frame.getByText('Styled from within.')).toHaveCSS('font-style', 'italic');
+		await page.getByRole('button', { name: 'Contents' }).click();
+		await page.getByRole('button', { name: 'The Second Part' }).click();
+		await expect
+			.poll(() => frame.getByAltText('A dot').evaluate((i: HTMLImageElement) => i.naturalWidth))
+			.toBe(120);
+		await expect(page).toHaveTitle('Hostile – Shelfphonic');
+		await accessible(page);
+		await page.getByRole('link', { name: 'Back to the book' }).click();
+		await expect(page.getByRole('heading', { level: 1, name: 'Hostile' })).toBeVisible();
+
+		await page.getByRole('link', { name: 'On this device', exact: true }).click();
+		await page.getByRole('link', { name: 'Read Comic' }).click();
+		const image = page.getByRole('img', { name: /^Page 1 of 5/ });
+		await expect.poll(() => image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(600);
+		await page.getByRole('button', { name: 'Next page' }).click();
+		await page.getByRole('link', { name: 'Back to the book' }).click();
+
+		await page.getByRole('link', { name: 'On this device', exact: true }).click();
+		await page.getByRole('link', { name: 'Read Paper' }).click();
+		const canvas = page.locator('#content canvas');
+		await expect(canvas).toHaveAttribute('data-page', '1');
+		await page.getByRole('button', { name: 'Next page' }).click();
+		await expect(canvas).toHaveAttribute('data-page', '2');
+		await expect(page.getByText('Words on the second page')).toBeAttached();
+		const shade = () =>
+			canvas.evaluate((element: HTMLCanvasElement) => {
+				const [x, y] = [(element.width * 300) / 612, element.height - (element.height * 300) / 792];
+				return element.getContext('2d')!.getImageData(x, y, 1, 1).data[0];
+			});
+		await expect.poll(shade).toBe(0);
+		expect(away).toEqual([]);
+
+		await context.setOffline(false);
+		const place = async (edition: string) =>
+			((await other.get(`/editions/${edition}/reading`)) as { location: string } | null)?.location;
+		await expect.poll(() => place(paper.edition), { timeout: 20_000 }).toBe('2');
+		await expect.poll(() => place(book.edition)).toMatch(/^1:/);
+		await expect.poll(() => place(comic.edition)).toBe('2');
+	});
+
+	test('pauses, resumes and cancels a download, and says when there is no room', async ({
+		page,
+		context,
+		request
+	}) => {
+		const alice = await (await device(request)).work('Alice');
+		const ranges: string[] = [];
+		context.on('request', (r) => {
+			const range = r.headers()['range'];
+			if (r.url().endsWith('/content') && range) ranges.push(range);
+		});
+		await ready(page);
+		await page.goto(`/book/${alice.id}`);
+		const slow = await context.newCDPSession(page);
+		const throughput = (bytes: number) =>
+			slow.send('Network.emulateNetworkConditions', {
+				offline: false,
+				latency: 0,
+				downloadThroughput: bytes,
+				uploadThroughput: -1
+			});
+		await throughput(30_000);
+		await page.getByRole('button', { name: 'Keep on this device' }).click();
+		const bar = page.getByRole('progressbar', { name: 'Keeping Alice on this device' });
+		const percent = async () => Number(await bar.getAttribute('aria-valuenow'));
+		await expect.poll(percent).toBeGreaterThan(5);
+		await accessible(page);
+		await page.getByRole('button', { name: 'Pause downloading Alice' }).click();
+		await expect(page.getByText(/^Stopped at/)).toBeVisible();
+		await page.reload();
+		await expect(page.getByText(/^Stopped at/)).toBeVisible();
+		expect(await percent()).toBeGreaterThan(5);
+		await throughput(-1);
+		await page.getByRole('button', { name: 'Resume downloading Alice' }).click();
+		await expect(page.getByText(kept)).toBeVisible({ timeout: 20_000 });
+		expect(ranges.join()).toMatch(/^bytes=[1-9]\d*-/);
+		await page.getByRole('button', { name: /^Remove from this device/ }).click();
+		await expect(page.getByRole('button', { name: 'Keep on this device' })).toBeVisible();
+
+		await throughput(30_000);
+		await page.getByRole('button', { name: 'Keep on this device' }).click();
+		await expect.poll(percent).toBeGreaterThan(0);
+		await page.getByRole('button', { name: 'Cancel downloading Alice' }).click();
+		await expect(page.getByRole('button', { name: 'Keep on this device' })).toBeVisible();
+		await throughput(-1);
+		await expect.poll(() => stored(page)).toEqual([0, 0, 0]);
+
+		// The browser says there is little room: refused before anything is fetched.
+		await page.evaluate(() => {
+			navigator.storage.estimate = () => Promise.resolve({ quota: 1000, usage: 0 });
+		});
+		await page.getByRole('button', { name: 'Keep on this device' }).click();
+		await expect(page.getByRole('alert')).toContainText('not enough space');
+		await accessible(page);
+		await page.getByRole('button', { name: 'Cancel downloading Alice' }).click();
+
+		// The disk fills up on the way, so that not even that can be written down. Chrome only
+		// lets a quota be set before anything is stored, so the refusal is made here.
+		const comic = await (await device(request)).work('Comic');
+		await page.goto(`/book/${comic.id}`);
+		await page.evaluate(() => {
+			const put = IDBObjectStore.prototype.put;
+			let full = false;
+			IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+				full ||= this.name === 'chunks';
+				if (full && !(window as { room?: boolean }).room) {
+					throw new DOMException('full', 'QuotaExceededError');
+				}
+				return put.apply(this, args);
+			};
+		});
+		await page.getByRole('button', { name: 'Keep on this device' }).click();
+		await expect(page.getByRole('alert')).toContainText('not enough space');
+		await page.evaluate(() => ((window as { room?: boolean }).room = true));
+		await page.getByRole('button', { name: 'Resume downloading Comic' }).click();
+		await expect(page.getByText(kept)).toBeVisible({ timeout: 20_000 });
+		await slow.detach();
+	});
+
+	test('keeps copies to the account that made them, and only while it may', async ({
+		page,
+		context,
+		request
+	}) => {
+		const admin = await device(request);
+		const alice = await admin.work('Alice');
+		const libraries: { id: string; name: string }[] = await admin.get('/libraries');
+		const made = await request.post('/api/v1/users', {
+			headers: admin.headers,
+			data: {
+				username: 'keeper',
+				password: PASSWORD,
+				role: 'user',
+				can_download: true,
+				can_edit: false,
+				all_libraries: false,
+				can_manage_podcasts: false,
+				library_ids: [libraries.find((l) => l.name === 'Classics')!.id]
+			}
+		});
+		const keeper = ((await made.json()) as { id: string }).id;
+		const patch = async (data: object) =>
+			expect(
+				(await request.patch(`/api/v1/users/${keeper}`, { headers: admin.headers, data })).ok()
+			).toBe(true);
+		const downloads = async () => {
+			await page.goto('/downloads');
+			await expect(page.getByRole('heading', { level: 1, name: 'On this device' })).toBeVisible();
+		};
+		const nothing = () => expect(page.getByText('Nothing is kept here yet.')).toBeVisible();
+
+		await ready(page);
+		await keep(page, `/book/${alice.id}`);
+		const stream = (await page.evaluate(
+			() =>
+				new Promise((resolve) => {
+					const opening = indexedDB.open('shelfphonic-kept');
+					opening.onsuccess = () => {
+						const all = opening.result.transaction('parts').objectStore('parts').getAll();
+						all.onsuccess = () => {
+							opening.result.close();
+							resolve(all.result.find((p) => p.key.endsWith('/stream')).key);
+						};
+					};
+				})
+		)) as string;
+
+		// Signing out leaves nothing behind, and the next account sees nothing.
+		await page.goto('/settings');
+		await page.getByRole('button', { name: 'Sign out' }).first().click();
+		await expect(page).toHaveURL('/login');
+		await expect.poll(() => stored(page)).toEqual([0, 0, 0]);
+		await signIn(page, 'keeper');
+		await downloads();
+		await nothing();
+		await accessible(page);
+
+		// A sign-in ended from elsewhere removes them as well.
+		await keep(page, `/book/${alice.id}`);
+		await patch({ password: `${PASSWORD}!` });
+		await page.reload();
+		await expect(page).toHaveURL(/\/login/);
+		await expect.poll(() => stored(page)).toEqual([0, 0, 0]);
+		await patch({ password: PASSWORD });
+
+		// Another account signing in over a copy that was never signed out removes it.
+		await signIn(page, 'keeper');
+		await keep(page, `/book/${alice.id}`);
+		await context.clearCookies();
+		await context.setOffline(true);
+		await context.setOffline(false);
+		await signIn(page, 'admin');
+		await downloads();
+		await nothing();
+		expect((await stored(page))[0]).toBe(0);
+		await page.goto('/settings');
+		await page.getByRole('button', { name: 'Sign out' }).first().click();
+		await expect(page).toHaveURL('/login');
+
+		// The browser dropping part of a copy is noticed.
+		await signIn(page, 'keeper');
+		await keep(page, `/book/${alice.id}`);
+		await page.evaluate(
+			() =>
+				new Promise<void>((resolve) => {
+					const opening = indexedDB.open('shelfphonic-kept');
+					opening.onsuccess = () => {
+						const transaction = opening.result.transaction('chunks', 'readwrite');
+						transaction.objectStore('chunks').clear();
+						transaction.oncomplete = () => resolve(opening.result.close());
+					};
+				})
+		);
+		await downloads();
+		await expect(page.getByRole('alert')).toContainText('removed part of this copy');
+		await accessible(page);
+		await page.getByRole('button', { name: 'Download again Alice' }).click();
+		await expect(page.getByText(kept)).toBeVisible({ timeout: 20_000 });
+
+		// Or all of it.
+		await page.evaluate(
+			() =>
+				new Promise<void>((resolve) => {
+					const opening = indexedDB.open('shelfphonic-kept');
+					opening.onsuccess = () => {
+						const names = ['items', 'parts', 'chunks'];
+						const transaction = opening.result.transaction(names, 'readwrite');
+						for (const name of names) transaction.objectStore(name).clear();
+						transaction.oncomplete = () => resolve(opening.result.close());
+					};
+				})
+		);
+		await page.reload();
+		await expect(page.getByText('Your browser cleared it')).toBeVisible();
+		await page.getByRole('button', { name: 'Dismiss' }).click();
+
+		// Losing the library takes the copy.
+		await keep(page, `/book/${alice.id}`);
+		await patch({ library_ids: [] });
+		await downloads();
+		await expect(page.getByText('your account can no longer see it')).toBeVisible();
+		await nothing();
+		await accessible(page);
+		await page.getByRole('button', { name: 'Dismiss' }).click();
+		expect(await page.evaluate(async (url) => (await fetch(url)).status, stream)).toBe(404);
+
+		// So does losing the permission to download.
+		await patch({ library_ids: [libraries.find((l) => l.name === 'Classics')!.id] });
+		await keep(page, `/book/${alice.id}`);
+		await patch({ can_download: false });
+		await page.reload();
+		await downloads();
+		await expect(page.getByText('may no longer download files')).toBeVisible();
+		await expect.poll(() => stored(page)).toEqual([0, 0, 0]);
+		await page.goto(`/book/${alice.id}`);
+		await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Keep on this device' })).toHaveCount(0);
+	});
+
+	test('keeps a podcast episode, on a phone too', async ({ page, context }) => {
+		const host = await podcastHost();
+		await page.setViewportSize({ width: 360, height: 780 });
+		try {
+			await ready(page);
+			await page.goto('/podcasts');
+			await page.getByRole('button', { name: 'Add a podcast' }).click();
+			await page.getByLabel('Feed address').fill(host.feed);
+			await page.getByRole('button', { name: 'Subscribe' }).click();
+			await expect(page.getByRole('heading', { level: 1, name: 'The Night Show' })).toBeVisible();
+			const episode = page.getByRole('listitem').filter({ hasText: 'The first night' });
+			await episode.getByRole('button', { name: 'Keep on this device' }).click();
+			await expect(episode.getByText(kept)).toBeVisible({ timeout: 20_000 });
+			await accessible(page);
+		} finally {
+			// From here on only the copy can be playing.
+			host.close();
+		}
+		await context.setOffline(true);
+		await page.goto('/downloads');
+		await page.getByRole('button', { name: 'Play The first night' }).click();
+		const bar = page.getByRole('region', { name: 'Player' });
+		const position = bar.getByLabel('Position');
+		const seconds = async () => Number(await position.inputValue()) / 1000;
+		await expect.poll(seconds).toBeGreaterThanOrEqual(1);
+		await position.fill('30000');
+		await expect.poll(seconds).toBeGreaterThanOrEqual(31);
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+			)
+		).toBeLessThanOrEqual(0);
+		await accessible(page);
+		await bar.getByRole('button', { name: 'More controls' }).click();
+		await bar.getByRole('button', { name: 'Close player' }).click();
+		await page.getByRole('button', { name: 'Remove all' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Remove all' }).click();
+		await expect(page.getByText('Nothing is kept here yet.')).toBeVisible();
+		await context.setOffline(false);
+		await expect.poll(() => stored(page)).toEqual([0, 0, 0]);
+
+		await page.goto('/podcasts');
+		await page.getByRole('link', { name: /The Night Show/ }).click();
+		await page.getByRole('button', { name: 'Remove podcast' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Remove podcast' }).click();
+		await expect(page).toHaveURL('/podcasts');
+	});
 });

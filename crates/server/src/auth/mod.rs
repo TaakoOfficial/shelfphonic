@@ -1,8 +1,11 @@
 //! Accounts, sessions and tokens. The only module that reads password hashes.
 
 pub mod app_passwords;
+mod ceremonies;
 pub mod extract;
 mod limiter;
+pub mod oidc;
+pub mod passkeys;
 mod password;
 mod totp;
 pub mod two_factor;
@@ -13,14 +16,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::Context;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
+use shelfphonic_storage::Outbound;
 use sqlx::FromRow;
 use subtle::ConstantTimeEq;
+use url::Url;
 use utoipa::ToSchema;
+use webauthn_rs::Webauthn;
 
 use crate::audit;
 use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
 use crate::secrets::Secrets;
+use ceremonies::Pending;
 use extract::ClientInfo;
 use limiter::Limiter;
 use password::Passwords;
@@ -29,6 +36,8 @@ use two_factor::{Factor, Refusal};
 
 pub const ACCESS_TOKEN_SECS: i64 = 15 * 60;
 pub const SESSION_SECS: i64 = 30 * 24 * 60 * 60;
+/// How new a sign-in must be to stand in for the password of an account without one.
+const RECENT_MS: i64 = 10 * 60 * 1000;
 /// How long a replaced refresh token keeps working, for clients that lost the reply.
 const ROTATION_GRACE_MS: i64 = 30_000;
 
@@ -87,6 +96,13 @@ struct Claims {
     exp: i64,
 }
 
+/// The ways in besides a password that can be taken away from an account.
+#[derive(Debug, Clone, Copy)]
+pub enum SignInMethod {
+    Passkeys,
+    Provider,
+}
+
 pub struct IssuedTokens {
     pub user_id: String,
     pub session_id: String,
@@ -103,8 +119,17 @@ pub struct Auth {
     limiter: Limiter,
     /// Failed sign-ins with app passwords.
     app_limiter: Limiter,
-    /// Encrypts what two-step sign-in shares with authenticator apps.
+    /// Encrypts what two-step sign-in shares with authenticator apps, and the provider's
+    /// client secret.
     secrets: Secrets,
+    /// The address people use, where passkeys and the provider need one.
+    public_url: Option<Url>,
+    webauthn: Option<Webauthn>,
+    provider: oidc::Provider,
+    registrations: Pending<passkeys::Registration>,
+    sign_ins: Pending<passkeys::SignIn>,
+    flows: Pending<oidc::Flow>,
+    second_steps: Pending<oidc::SecondStep>,
     /// Since the server started, for metrics.
     signed_in: AtomicU64,
     refused: AtomicU64,
@@ -117,6 +142,25 @@ struct Candidate {
     password_hash: String,
     is_active: bool,
     two_factor: bool,
+}
+
+/// What was checked before a session is started. Checking takes a while, and no session
+/// may come of it if it stopped being enough meanwhile.
+#[derive(Clone, Copy)]
+enum Proof<'a> {
+    /// Making the first account.
+    Setup,
+    /// The password hash that was checked, and whether a two-step code was too.
+    Password {
+        hash: &'a str,
+        code: bool,
+    },
+    Passkey(&'a str),
+    Provider {
+        issuer: &'a str,
+        subject: &'a str,
+        code: bool,
+    },
 }
 
 fn random_token() -> Result<String> {
@@ -148,9 +192,25 @@ impl Auth {
             limiter: Limiter::default(),
             app_limiter: Limiter::default(),
             secrets: Secrets::new(secrets_key_path)?,
+            public_url: None,
+            webauthn: None,
+            provider: oidc::provider(Outbound::default()),
+            registrations: Pending::default(),
+            sign_ins: Pending::default(),
+            flows: Pending::default(),
+            second_steps: Pending::default(),
             signed_in: AtomicU64::new(0),
             refused: AtomicU64::new(0),
         })
+    }
+
+    /// Turns on passkeys and provider sign-in where the public address allows them.
+    /// `allowed` is where the provider may be reached.
+    pub fn serving(mut self, public_url: Option<Url>, allowed: Outbound) -> Self {
+        self.webauthn = public_url.as_ref().and_then(passkeys::relying_party);
+        self.public_url = public_url;
+        self.provider = oidc::provider(allowed);
+        self
     }
 
     pub async fn hash_password(&self, password: &str) -> Result<String> {
@@ -187,7 +247,7 @@ impl Auth {
             return Err(closed());
         }
         audit::record(&self.db, Some((&id, username)), "server.setup", None, Some(client)).await;
-        self.start_session(&id, client, None).await
+        self.start_session(&id, client, Proof::Setup).await
     }
 
     /// Signs in with a password, and a code where the account asks for one.
@@ -320,9 +380,22 @@ impl Auth {
             }
         }
         self.limiter.forget(client.ip, username);
+        self.signed_in(&account.id, username, "session.login", client).await;
+        let proof = Proof::Password { hash: &hash, code: account.two_factor };
+        self.start_session(&account.id, client, proof).await
+    }
+
+    async fn signed_in(&self, user_id: &str, username: &str, action: &str, client: &ClientInfo) {
         self.signed_in.fetch_add(1, Ordering::Relaxed);
-        audit::record(&self.db, actor, "session.login", None, Some(client)).await;
-        self.start_session(&account.id, client, Some((&hash, account.two_factor))).await
+        audit::record(&self.db, Some((user_id, username)), action, None, Some(client)).await;
+    }
+
+    /// A refused sign-in that named no account.
+    async fn refuse_client(&self, client: &ClientInfo, error: AppError) -> AppError {
+        self.refused.fetch_add(1, Ordering::Relaxed);
+        self.limiter.record_client_failure(client.ip);
+        audit::record(&self.db, None, "session.login_failed", None, Some(client)).await;
+        error
     }
 
     /// Sign-ins that succeeded and that were refused since the server started.
@@ -330,28 +403,49 @@ impl Auth {
         (self.signed_in.load(Ordering::Relaxed), self.refused.load(Ordering::Relaxed))
     }
 
-    /// `proven` is the password hash that was checked, and whether a code was too. Checking
-    /// takes a while, and no session may come of it if either stopped being enough meanwhile.
     async fn start_session(
         &self,
         user_id: &str,
         client: &ClientInfo,
-        proven: Option<(&str, bool)>,
+        proof: Proof<'_>,
     ) -> Result<IssuedTokens> {
         let (session_id, refresh, now) = (new_id(), random_token()?, now_ms());
+        let (mut kind, mut hash, mut code, mut passkey, mut issuer, mut subject) =
+            ("setup", None, false, None, None, None);
+        match proof {
+            Proof::Setup => {}
+            Proof::Password { hash: checked, code: with_code } => {
+                (kind, hash, code) = ("password", Some(checked), with_code);
+            }
+            Proof::Passkey(id) => (kind, passkey) = ("passkey", Some(id)),
+            Proof::Provider { issuer: by, subject: who, code: with_code } => {
+                (kind, issuer, subject, code) = ("provider", Some(by), Some(who), with_code);
+            }
+        }
         let mut tx = self.db.write.begin().await?;
         sqlx::query("DELETE FROM sessions WHERE expires_at < ?1 OR revoked_at < ?1 - 86400000")
             .bind(now)
             .execute(&mut *tx)
             .await?;
+        // A passkey verifies its holder itself; the other two need the code where there is one.
         let made = sqlx::query(
             "INSERT INTO sessions (id, user_id, refresh_hash, client_name, ip, created_at,
-                                   rotated_at, last_used_at, expires_at)
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6, ?7
-             WHERE ?8 IS NULL OR EXISTS (
-                 SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?8 AND is_active = 1
-                   AND (?9 OR NOT EXISTS
-                        (SELECT 1 FROM totp WHERE user_id = ?2 AND confirmed_at IS NOT NULL)))",
+                                   rotated_at, last_used_at, expires_at, signed_in_with)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6, ?7,
+                    CASE ?8 WHEN 'passkey' THEN 'passkey:' || ?11 WHEN 'provider' THEN 'provider' END
+             WHERE ?8 = 'setup' OR EXISTS (
+                 SELECT 1 FROM users u WHERE u.id = ?2 AND u.is_active = 1
+                   AND (?8 = 'passkey' OR ?10 OR NOT EXISTS
+                        (SELECT 1 FROM totp WHERE user_id = ?2 AND confirmed_at IS NOT NULL))
+                   AND CASE ?8
+                       WHEN 'password' THEN u.password_hash = ?9
+                       WHEN 'passkey' THEN EXISTS
+                           (SELECT 1 FROM passkeys WHERE id = ?11 AND user_id = ?2)
+                       ELSE EXISTS
+                           (SELECT 1 FROM oidc_links l JOIN oidc_provider p
+                            ON p.issuer = l.issuer AND p.enabled
+                            WHERE l.user_id = ?2 AND l.issuer = ?12 AND l.subject = ?13)
+                       END)",
         )
         .bind(&session_id)
         .bind(user_id)
@@ -360,8 +454,12 @@ impl Auth {
         .bind(client.ip.to_string())
         .bind(now)
         .bind(now + SESSION_SECS * 1000)
-        .bind(proven.map(|(hash, _)| hash))
-        .bind(proven.is_some_and(|(_, code)| code))
+        .bind(kind)
+        .bind(hash)
+        .bind(code)
+        .bind(passkey)
+        .bind(issuer)
+        .bind(subject)
         .execute(&mut *tx)
         .await?;
         if made.rows_affected() == 0 {
@@ -507,6 +605,26 @@ impl Auth {
         Ok(done.rows_affected() == 1)
     }
 
+    /// Ends the other sessions that something being removed had signed in.
+    pub(super) async fn end_sessions_from(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        viewer: &Viewer,
+        signed_in_with: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE sessions SET revoked_at = ?
+             WHERE user_id = ? AND signed_in_with = ? AND id <> ? AND revoked_at IS NULL",
+        )
+        .bind(now_ms())
+        .bind(&viewer.user_id)
+        .bind(signed_in_with)
+        .bind(&viewer.session_id)
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
     /// Changes the caller's own password and ends their other sessions.
     pub async fn change_password(
         &self,
@@ -522,7 +640,45 @@ impl Auth {
         Ok(())
     }
 
+    /// The password, and a code where the account asks for one, for changes to how it is
+    /// signed in to.
+    async fn prove(
+        &self,
+        viewer: &Viewer,
+        password: &str,
+        code: Option<&str>,
+        client: &ClientInfo,
+    ) -> Result<()> {
+        self.confirm_password(viewer, password, client).await?;
+        if !self.two_factor_enabled(&viewer.user_id).await? {
+            return Ok(());
+        }
+        let Some(code) = code.map(str::trim).filter(|code| !code.is_empty()) else {
+            return Err(AppError::invalid(
+                "code_needed",
+                "Type the code from your authenticator app, or a recovery code.",
+            ));
+        };
+        match self.use_code(&viewer.user_id, code).await? {
+            Ok(_) => Ok(()),
+            Err(refusal) => {
+                self.limiter.record_failure(client.ip, &viewer.username);
+                Err(refusal.when_signed_in())
+            }
+        }
+    }
+
+    /// Whether the account can be signed in to with a password at all.
+    pub async fn has_password(&self, user_id: &str) -> Result<bool> {
+        let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+            .bind(user_id)
+            .fetch_one(&self.db.read)
+            .await?;
+        Ok(stored != NO_PASSWORD)
+    }
+
     /// Checks the caller's own password, for changes that a session alone should not allow.
+    /// An account without one must instead have signed in a moment ago.
     async fn confirm_password(&self, viewer: &Viewer, password: &str, client: &ClientInfo) -> Result<()> {
         if !self.limiter.allows(client.ip, &viewer.username) {
             return Err(AppError::too_many_attempts());
@@ -531,11 +687,57 @@ impl Auth {
             .bind(&viewer.user_id)
             .fetch_one(&self.db.read)
             .await?;
+        if stored == NO_PASSWORD {
+            let recent: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ? AND created_at > ?)")
+                    .bind(&viewer.session_id)
+                    .bind(now_ms() - RECENT_MS)
+                    .fetch_one(&self.db.read)
+                    .await?;
+            return if recent {
+                Ok(())
+            } else {
+                Err(AppError::invalid(
+                    "sign_in_again",
+                    "For your safety, sign out, sign in again and make this change within ten minutes.",
+                ))
+            };
+        }
         if !self.passwords.verify(password, Some(stored)).await? {
             self.limiter.record_failure(client.ip, &viewer.username);
             return Err(AppError::invalid("wrong_password", "Your current password isn't right."));
         }
         Ok(())
+    }
+
+    /// Removes every passkey, or the link to the provider, for an administrator or the
+    /// person at the command line, and signs the account out. False if there was nothing.
+    pub async fn reset_sign_in_method(
+        &self,
+        user_id: &str,
+        method: SignInMethod,
+        actor: Option<(&str, &str)>,
+        client: Option<&ClientInfo>,
+    ) -> Result<bool> {
+        let (delete, action) = match method {
+            SignInMethod::Passkeys => ("DELETE FROM passkeys WHERE user_id = ?", "passkey.reset"),
+            SignInMethod::Provider => ("DELETE FROM oidc_links WHERE user_id = ?", "oidc.reset"),
+        };
+        let mut tx = self.db.write.begin().await?;
+        let removed = sqlx::query(delete).bind(user_id).execute(&mut *tx).await?;
+        if removed.rows_affected() == 0 {
+            return Ok(false);
+        }
+        sqlx::query("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
+            .bind(now_ms())
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        // One may have been made by whoever is being shut out.
+        sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        audit::record(&self.db, actor, action, Some(user_id), client).await;
+        Ok(true)
     }
 
     pub async fn set_password(

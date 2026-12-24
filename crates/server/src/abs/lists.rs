@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::browse::{Listing, visible};
-use super::{DONE, Reply, Shared, shape};
+use super::{DONE, Reply, Shared, shape, smart};
 use crate::ListEvent;
 use crate::auth::Viewer;
 use crate::catalog::items;
@@ -52,6 +52,9 @@ async fn one(app: &Shared, viewer: &Viewer, list: List) -> Reply {
 
 /// A list of the expected kind, so one kind's address can't change the other.
 async fn of_kind(app: &Shared, viewer: &Viewer, kind: ListKind, id: &str) -> Result<List> {
+    if kind == ListKind::Collection {
+        smart::refuse_change(app, viewer, id).await?;
+    }
     let list = lists::get(&app.db, viewer, id).await?;
     if list.kind == kind { Ok(list) } else { Err(AppError::not_found("list_not_found", "Not found")) }
 }
@@ -59,8 +62,17 @@ async fn of_kind(app: &Shared, viewer: &Viewer, kind: ListKind, id: &str) -> Res
 async fn in_library(app: &Shared, viewer: &Viewer, kind: ListKind, library: &str, query: Listing) -> Reply {
     visible(app, viewer, library).await?;
     let all = lists::all(&app.db, viewer, Some(kind), Some(library), None).await?;
-    let page = query.page_of(&all);
-    Ok(Json(query.answer(shaped(app, viewer, &page).await?, all.len() as i64)))
+    let smart = match kind {
+        ListKind::Collection => smart::collections(app, viewer, Some(library)).await?,
+        ListKind::Playlist => vec![],
+    };
+    // One page over both: the lists first, then the smart collections.
+    let total = all.len() + smart.len();
+    let places = query.page_of(&(0..total).collect::<Vec<_>>());
+    let wanted: Vec<List> = places.iter().filter_map(|&at| all.get(at).cloned()).collect();
+    let mut results = shaped(app, viewer, &wanted).await?;
+    results.extend(places.iter().filter_map(|&at| smart.get(at.checked_sub(all.len())?).cloned()));
+    Ok(Json(query.answer(results, total as i64)))
 }
 
 pub async fn library_collections(
@@ -83,7 +95,9 @@ pub async fn library_playlists(
 
 pub async fn collections(State(app): State<Shared>, viewer: Viewer) -> Reply {
     let all = lists::all(&app.db, &viewer, Some(ListKind::Collection), None, None).await?;
-    Ok(Json(json!({ "collections": shaped(&app, &viewer, &all).await? })))
+    let mut out = shaped(&app, &viewer, &all).await?;
+    out.extend(smart::collections(&app, &viewer, None).await?);
+    Ok(Json(json!({ "collections": out })))
 }
 
 pub async fn playlists(State(app): State<Shared>, viewer: Viewer) -> Reply {
@@ -92,6 +106,9 @@ pub async fn playlists(State(app): State<Shared>, viewer: Viewer) -> Reply {
 }
 
 pub async fn collection(State(app): State<Shared>, viewer: Viewer, Path(id): Path<String>) -> Reply {
+    if let Some(found) = smart::collection(&app, &viewer, &id).await? {
+        return Ok(Json(found));
+    }
     let list = of_kind(&app, &viewer, ListKind::Collection, &id).await?;
     one(&app, &viewer, list).await
 }

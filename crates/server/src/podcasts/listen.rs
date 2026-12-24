@@ -29,6 +29,13 @@ pub struct EpisodeReport {
     duration_ms: Option<i64>,
 }
 
+impl EpisodeReport {
+    /// A report from somewhere that does not measure the episode's length.
+    pub fn at(position_ms: i64, finished: Option<bool>, age_ms: i64) -> Self {
+        Self { position_ms, finished, age_ms, duration_ms: None }
+    }
+}
+
 async fn length(db: &Db, id: &str) -> Result<Option<i64>> {
     sqlx::query_scalar("SELECT duration_ms FROM episodes WHERE id = ?")
         .bind(id)
@@ -142,6 +149,8 @@ pub async fn keep(db: &Db, viewer: &Viewer, heard: &Heard<'_>) -> Result<()> {
                 updated_at = MAX(episode_sessions.updated_at, excluded.updated_at)
          WHERE episode_sessions.user_id = excluded.user_id
            AND episode_sessions.episode_id = excluded.episode_id
+           -- What the server itself is streaming is not replaced by a report.
+           AND episode_sessions.auth_session_id IS NULL
            AND (episode_sessions.updated_at <= excluded.updated_at
                 OR episode_sessions.listened_ms < excluded.listened_ms)",
     )

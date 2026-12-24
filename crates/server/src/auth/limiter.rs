@@ -40,7 +40,7 @@ fn keys(ip: IpAddr, username: &str) -> [Key; 3] {
 }
 
 /// A home IPv6 connection owns a whole /64, so its addresses count together.
-fn network(ip: IpAddr) -> IpAddr {
+pub(super) fn network(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {
         IpAddr::V6(v6) => IpAddr::V6((u128::from(v6) & !u128::from(u64::MAX)).into()),
         v4 => v4,
@@ -55,12 +55,28 @@ impl Limiter {
         })
     }
 
+    /// For sign-ins that name no account: only the client is counted, so that guessing
+    /// can't stop other people signing in that way.
+    pub fn allows_client(&self, ip: IpAddr) -> bool {
+        let failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = Key::Client(network(ip));
+        failures.get(&key).is_none_or(|(n, since)| *n < key.limit() || since.elapsed() >= WINDOW)
+    }
+
+    pub fn record_client_failure(&self, ip: IpAddr) {
+        self.count([Key::Client(network(ip))]);
+    }
+
     pub fn record_failure(&self, ip: IpAddr, username: &str) {
+        self.count(keys(ip, username));
+    }
+
+    fn count(&self, counted: impl IntoIterator<Item = Key>) {
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         if failures.len() >= MAX_TRACKED {
             failures.retain(|_, (_, since)| since.elapsed() < WINDOW);
         }
-        for key in keys(ip, username) {
+        for key in counted {
             if failures.len() >= MAX_TRACKED && !failures.contains_key(&key) {
                 continue;
             }

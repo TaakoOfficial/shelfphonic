@@ -23,7 +23,7 @@ pub fn millis(seconds: f64) -> i64 {
 }
 
 /// The English name of the weekday of a "2026-12-23".
-fn weekday(day: &str) -> &'static str {
+pub fn weekday(day: &str) -> &'static str {
     const NAMES: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     let mut parts = day.split('-').map(|part| part.parse::<i64>().unwrap_or(1));
     let mut next = || parts.next().unwrap_or(1);

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import Passkeys from './Passkeys.svelte';
+	import ProviderAccount from './ProviderAccount.svelte';
 	import TwoFactor from './TwoFactor.svelte';
 	import { api, ok } from '#lib/api/client.ts';
 	import Field from '#lib/components/Field.svelte';
@@ -32,7 +34,7 @@
 				})
 			);
 			await invalidateAll();
-		}, 'Password changed. Your other devices are signed out and app passwords revoked.');
+		}, 'Password saved. Your other devices are signed out and app passwords revoked.');
 		if (changed) current = next = '';
 	}
 
@@ -45,6 +47,7 @@
 	const signOut = () =>
 		devices.run(async () => {
 			await ok(api.POST('/api/v1/auth/logout', { body: {} }));
+			await session.clearDevice();
 			// A fresh page, so nothing of this account stays in memory for the next person.
 			location.assign('/login');
 		});
@@ -55,6 +58,8 @@
 	<h1 class="title-page">{session.user?.username}</h1>
 	<button class="button" onclick={signOut} disabled={devices.busy}>Sign out</button>
 </div>
+
+<p class="mt-2 text-sm text-soft">Signing out removes what you have kept on this device.</p>
 
 <section class="mt-8">
 	<label for="theme" class="title-section font-serif">Appearance</label>
@@ -73,13 +78,19 @@
 <section class="mt-10 border-t border-line pt-6">
 	<h2 class="title-section">Password</h2>
 	<form class="mt-4 flex max-w-sm flex-col gap-4" onsubmit={changePassword}>
-		<Field
-			label="Current password"
-			type="password"
-			bind:value={current}
-			autocomplete="current-password"
-			required
-		/>
+		{#if data.account.has_password}
+			<Field
+				label="Current password"
+				type="password"
+				bind:value={current}
+				autocomplete="current-password"
+				required
+			/>
+		{:else}
+			<p class="text-soft">
+				Your account has no password. You can set one within ten minutes of signing in.
+			</p>
+		{/if}
 		<Field
 			label="New password"
 			type="password"
@@ -91,11 +102,17 @@
 		/>
 		{#if changing.error}<Notice>{changing.error}</Notice>{/if}
 		{#if changing.done}<Notice tone="done">{changing.done}</Notice>{/if}
-		<button class="button self-start" disabled={changing.busy}>Change password</button>
+		<button class="button self-start" disabled={changing.busy}>
+			{data.account.has_password ? 'Change password' : 'Set password'}
+		</button>
 	</form>
 </section>
 
-<TwoFactor status={data.twoFactor} />
+<Passkeys account={data.account} />
+
+<ProviderAccount account={data.account} />
+
+<TwoFactor status={data.twoFactor} hasPassword={data.account.has_password} />
 
 <section class="mt-10 border-t border-line pt-6">
 	<h2 class="title-section">Signed-in devices</h2>

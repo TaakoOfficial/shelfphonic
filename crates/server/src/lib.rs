@@ -35,6 +35,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::Router;
 use shelfphonic_media::audio::AudioTools;
+use shelfphonic_storage::Outbound;
 use tokio::sync::broadcast;
 
 use auth::{Auth, Viewer};
@@ -56,6 +57,8 @@ pub struct App {
     changes: broadcast::Sender<Change>,
     /// One place for each conversion that may run.
     transcodes: Arc<tokio::sync::Semaphore>,
+    /// Who is waiting for a converted segment.
+    converting: transcode::Waiting,
     /// Held while part of a book is unpacked and sent, which takes memory.
     reading: Arc<tokio::sync::Semaphore>,
     podcasts: podcasts::Podcasts,
@@ -66,6 +69,10 @@ pub struct App {
 enum Change {
     /// Someone's position moved.
     Progress { user_id: String, edition_id: String, listening_session: Option<String> },
+    /// Someone's position in a podcast episode moved.
+    Episode { user_id: String, episode_id: String, listening_session: Option<String> },
+    /// Someone read further in an ebook or comic.
+    Reading { user_id: String, edition_id: String },
     /// Someone's bookmarks changed.
     Bookmarks { user_id: String },
     /// A collection or a playlist, as it is now, or as it was when it was deleted.
@@ -88,7 +95,8 @@ impl App {
         import::clear(&config.imports_dir()).context("cannot remove old uploads")?;
         let db = Db::open(&config.database_path()).await?;
         let app = Arc::new(Self {
-            auth: Auth::new(db.clone(), &config.key_path(), &config.secrets_key_path())?,
+            auth: Auth::new(db.clone(), &config.key_path(), &config.secrets_key_path())?
+                .serving(config.public_address(), Outbound::new(config.oidc_networks()?)),
             jobs: Jobs::new(db.clone()),
             storage: remote::Remotes::new(&config)?,
             lookup: metadata::OpenLibrary::new(&config)?,
@@ -97,6 +105,7 @@ impl App {
             metrics: metrics::Metrics::default(),
             changes: broadcast::channel(256).0,
             transcodes: Arc::new(tokio::sync::Semaphore::new(config.max_transcodes)),
+            converting: transcode::Waiting::default(),
             reading: Arc::new(tokio::sync::Semaphore::new(8)),
             podcasts: podcasts::Podcasts::new(&config)?,
             config,
@@ -125,6 +134,18 @@ impl App {
             edition_id: edition_id.to_owned(),
             listening_session: listening_session.map(str::to_owned),
         });
+    }
+
+    fn episode_changed(&self, viewer: &Viewer, episode_id: &str, listening_session: Option<&str>) {
+        self.announce(Change::Episode {
+            user_id: viewer.user_id.clone(),
+            episode_id: episode_id.to_owned(),
+            listening_session: listening_session.map(str::to_owned),
+        });
+    }
+
+    fn reading_changed(&self, viewer: &Viewer, edition_id: &str) {
+        self.announce(Change::Reading { user_id: viewer.user_id.clone(), edition_id: edition_id.to_owned() });
     }
 
     fn bookmarks_changed(&self, viewer: &Viewer) {

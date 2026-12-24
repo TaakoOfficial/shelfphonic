@@ -21,14 +21,14 @@ struct Page {
 
 /// A podcast host of our own, on this machine.
 #[derive(Clone, Default)]
-struct Host {
+pub(super) struct Host {
     pages: Arc<Mutex<HashMap<String, Page>>>,
     asked: Arc<Mutex<Vec<String>>>,
     address: String,
 }
 
 impl Host {
-    async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let host = Host { address: format!("http://{}", listener.local_addr().unwrap()), ..Host::default() };
         let router = Router::new().fallback(answer).with_state(host.clone());
@@ -36,11 +36,11 @@ impl Host {
         host
     }
 
-    fn url(&self, path: &str) -> String {
+    pub(super) fn url(&self, path: &str) -> String {
         format!("{}{path}", self.address)
     }
 
-    fn put(&self, path: &str, kind: &'static str, body: impl Into<Vec<u8>>) {
+    pub(super) fn put(&self, path: &str, kind: &'static str, body: impl Into<Vec<u8>>) {
         let page = Page { status: 200, kind, body: body.into(), location: None };
         self.pages.lock().unwrap().insert(path.into(), page);
     }
@@ -55,7 +55,7 @@ impl Host {
     }
 
     /// A feed with these episodes, each given as (name, day of June 2025).
-    fn feed(&self, path: &str, episodes: &[(&str, u32)]) {
+    pub(super) fn feed(&self, path: &str, episodes: &[(&str, u32)]) {
         let items: String = episodes
             .iter()
             .map(|(name, day)| {
@@ -116,7 +116,7 @@ async fn answer(State(host): State<Host>, uri: Uri, headers: HeaderMap) -> Respo
     (status, [(header::CONTENT_TYPE, page.kind)], page.body).into_response()
 }
 
-async fn server_with(change: impl FnOnce(&mut shelfphonic_server::config::Config)) -> Server {
+pub(super) async fn server_with(change: impl FnOnce(&mut shelfphonic_server::config::Config)) -> Server {
     let mut server = Server::fresh(|config| {
         config.podcast_allow = vec!["127.0.0.1".into()];
         change(config);
@@ -128,7 +128,7 @@ async fn server_with(change: impl FnOnce(&mut shelfphonic_server::config::Config
     server
 }
 
-async fn subscribe(server: &Server, url: &str, options: Value) -> String {
+pub(super) async fn subscribe(server: &Server, url: &str, options: Value) -> String {
     let mut body = json!({ "feed_url": url });
     for (key, value) in options.as_object().unwrap() {
         body[key] = value.clone();
@@ -136,11 +136,11 @@ async fn subscribe(server: &Server, url: &str, options: Value) -> String {
     server.post("/podcasts", body).await.ok()["id"].as_str().unwrap().to_owned()
 }
 
-async fn episodes(server: &Server, podcast: &str) -> Vec<Value> {
+pub(super) async fn episodes(server: &Server, podcast: &str) -> Vec<Value> {
     server.get(&format!("/podcasts/{podcast}")).await.ok()["episodes"].as_array().unwrap().clone()
 }
 
-async fn wait_for_download(server: &Server, episode: &str, state: &str) -> Value {
+pub(super) async fn wait_for_download(server: &Server, episode: &str, state: &str) -> Value {
     for _ in 0..600 {
         let found = server.get(&format!("/episodes/{episode}")).await.ok();
         if found["episode"]["download"] == state {
