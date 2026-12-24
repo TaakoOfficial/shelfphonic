@@ -55,7 +55,9 @@ which search compares a misspelled word with.
 **Progress.** The newest report wins; see [ADR 0006](../decisions/0006-progress.md).
 
 **Reading.** `reading` holds the place in an ebook or comic, apart from `progress`, which counts
-in time. The view `activity` puts the two together for Continue listening and reading. See
+in time. Migration 0020 adds a nullable `app_location` to the same row. A newer browser
+or KOReader write clears it in the same update. The view `activity` puts the two together
+for Continue listening and reading. See
 [ADR 0010](../decisions/0010-reading.md).
 
 **History.** `listening_sessions` has a row for each stretch of listening, in an app or in the

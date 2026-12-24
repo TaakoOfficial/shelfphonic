@@ -3,9 +3,9 @@
 **Status: experimental.** The server side is written and tested. One client library has passed.
 **No phone app has been tested yet**, so Shelfphonic does not claim to work with any.
 
-Podcasts, converted audio, smart collections and reading places were added later and have been
-tried with **no real app or client library at all**. They are checked only by the server's own
-tests, written from the documented shapes and from what open-source apps parse.
+Podcasts, converted audio, smart collections and reading places have server tests but still
+need testing with a client library or app. For reading places, we also compared requests
+and responses with a local Audiobookshelf 3.0.1 server.
 
 | Application | Version | Sign in | Browse | Stream | Offline | Progress sync | Limitations |
 |---|---|---|---|---|---|---|---|
@@ -81,10 +81,32 @@ itself instead of playing the session's tracks (Lissen appears to) gets the orig
 
 ## Reading places
 
-How far someone is in a book's ebook is part of the same record as their listening position.
-PDFs and comics also send the page. EPUB sends only how far, so an app's reader would open at
-the beginning. Apps can't save a reading place; the change is refused. Resetting progress in an
-app clears listening only.
+Apps can send a reading place to `PATCH /api/me/progress/{id}` or include it in
+`PATCH /api/me/progress/batch/update`. Use the library item id, even when reading the
+ebook attached to an audiobook. The server keeps listening time separately.
+
+For example, this saves page 4 of a comic.
+
+```json
+{"ebookLocation":"4","ebookProgress":0.75}
+```
+
+- PDF and CBZ use a page number starting at 1. CBZ pages must be within the scanned book.
+- EPUB and KEPUB use an `epubcfi(...)` location of up to 1,024 bytes. Apps get that
+  location back. The browser estimates its place from the fraction of the book read. When
+  the browser or KOReader saves a newer place, apps receive the fraction without a CFI.
+- `ebookProgress` must be between 0 and 1. Send `lastUpdate` in Unix milliseconds for
+  offline changes. Without it the server uses arrival time. An explicit timestamp must
+  be newer than the saved place, even if it reports a later page.
+- Send `isFinished` to change the reading status. Otherwise the book keeps its previous
+  status, even on the last page. A new reading record defaults to unfinished. When the
+  book also has listening progress, the combined response shows listening status.
+- Send listening and reading changes separately. A reading report with a nonzero
+  `currentTime` or `progress` returns 400. Resetting a combined record clears listening
+  only. Clear a reading place in the browser.
+
+The request fields were checked against a local Audiobookshelf 3.0.1 server with generated
+books. No mobile reader has been verified.
 
 ## Collections and playlists
 
@@ -117,7 +139,7 @@ can see it hears. An import, and deleting a library or an account, send nothing.
 | Uploads, editing, subscribing to podcasts, server administration | 404 |
 | Cover pictures chosen for a collection or playlist | Ignored |
 | Podcast episodes in playlists | Refused |
-| Saving a place in an ebook | Refused with 400, so the app doesn't believe it was saved |
+| Saving a reading place in other formats, or combining it with a nonzero listening position | Refused with 400 |
 | Converting books in a bucket, or episodes not downloaded to the server | The file is sent as it is |
 | Tags, publishers, decades as filters | Not offered; asking for one gives an empty list |
 | Author pictures | 404 |

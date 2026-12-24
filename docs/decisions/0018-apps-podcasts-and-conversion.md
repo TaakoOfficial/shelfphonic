@@ -39,10 +39,11 @@ books each, and those matching nothing are left out, so a request stays bounded.
 one is refused with a sentence saying to use the browser. Apps are not told when what matches
 changes.
 
-**Reading places go out, not in.** An app keeps one record per book, so an ebook's place is
-added to the record of the audiobook it belongs to. PDFs and comics send the page and how far.
-EPUB sends only how far: this server's place in an EPUB is not the form apps use. Apps still
-can't save a reading place.
+**Reading places.** Apps see one record per book. Reading updates select the same ebook
+as the catalogue and leave listening alone. PDF and comic pages transfer directly. The web
+reader rebuilds the EPUB document, so resolving a pointer into the original tree would be
+unreliable. Keep the app's CFI for other apps and use the fraction read in the browser.
+See the [compatibility notes](../abs-compatibility/README.md#reading-places).
 
 ## Consequences
 

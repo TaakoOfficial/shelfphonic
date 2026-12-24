@@ -35,12 +35,39 @@ pub struct ProgressChange {
     current_time: Option<f64>,
     /// How much of the book, from 0 to 1.
     progress: Option<f64>,
-    ebook_location: Option<serde::de::IgnoredAny>,
+    ebook_location: Option<Value>,
+    ebook_progress: Option<f64>,
     is_finished: Option<bool>,
     last_update: Option<i64>,
 }
 
 async fn change(app: &Shared, viewer: &Viewer, id: &str, change: &ProgressChange) -> Result<()> {
+    // An audio-only record may echo ebookLocation: null and ebookProgress: 0.
+    if change.ebook_location.is_some() || change.ebook_progress.is_some_and(|v| v != 0.0) {
+        if change.current_time.is_some_and(|v| v != 0.0) || change.progress.is_some_and(|v| v != 0.0) {
+            return Err(AppError::invalid(
+                "mixed_progress",
+                "Send reading and listening updates separately.",
+            ));
+        }
+        let (Some(Value::String(location)), Some(fraction)) = (&change.ebook_location, change.ebook_progress)
+        else {
+            return Err(AppError::invalid(
+                "invalid_progress",
+                "Send both a reading location and a fraction.",
+            ));
+        };
+        return places::save_reading(
+            app,
+            viewer,
+            id,
+            location,
+            fraction,
+            change.is_finished,
+            change.last_update,
+        )
+        .await;
+    }
     let position = match (change.current_time, change.is_finished, change.progress) {
         (Some(time), _, _) => Some(millis(time)),
         // "Not finished" starts a finished book over and leaves any other where it is.
@@ -49,13 +76,12 @@ async fn change(app: &Shared, viewer: &Viewer, id: &str, change: &ProgressChange
             known.first().is_some_and(|e| e.finished).then_some(0)
         }
         (None, Some(true), _) => None,
-        (None, None, Some(share)) if change.ebook_location.is_none() => {
+        (None, None, Some(share)) => {
             let item = items::get(&app.db.read, viewer, id).await?;
             Some((share.clamp(0.0, 1.0) * item.duration_ms as f64) as i64)
         }
-        // The place in an ebook. Accepting it would promise to remember it.
-        (None, None, _) => {
-            return Err(AppError::invalid("not_supported", "Reading positions can't be saved here yet."));
+        (None, None, None) => {
+            return Err(AppError::invalid("invalid_progress", "Send a position or completion status."));
         }
     };
     let moment = Moment {
@@ -132,7 +158,7 @@ pub async fn forget_progress(
     }
     let heard = progress::entries(&app.db, &viewer, Some(&id)).await?;
     if heard.is_empty() && !reading::places(&app.db, &viewer, Some(&id)).await?.is_empty() {
-        return Err(AppError::invalid("not_supported", "Reading places are changed in the browser.").into());
+        return Err(AppError::invalid("not_supported", "Clear a reading place in the browser.").into());
     }
     progress::forget(&app.db, &viewer, &id).await?;
     Ok(DONE)

@@ -15,9 +15,9 @@ const MAX_LOCATION: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Serialize, FromRow, ToSchema)]
 pub struct ReadingProgress {
-    /// Where the reader was, in its own terms. EPUB: `chapter:character`, both from 0.
-    /// PDF and comics: the page, from 1. A place taken from KOReader in an EPUB is an
-    /// estimate, `chapter:~fraction` or `~fraction`, with the fraction of the whole book.
+    /// PDF and comic pages start at 1. EPUB uses `chapter:character`, both from 0.
+    /// EPUB positions from KOReader or a compatible app are estimates, written as
+    /// `chapter:~fraction` or `~fraction`. The fraction covers the whole book.
     pub location: String,
     /// How much of the book, from 0 to 1.
     pub fraction: f64,
@@ -78,10 +78,15 @@ pub async fn report(
     if report.location.len() > MAX_LOCATION || !(0.0..=1.0).contains(&report.fraction) || report.age_ms < 0 {
         return Err(AppError::invalid("invalid_progress", "That is not a place in a book."));
     }
-    check(db, viewer, edition_id).await?;
     let at = now_ms().saturating_sub(report.age_ms);
     let finished = report.finished.unwrap_or(report.fraction >= 1.0);
-    store(db, viewer, edition_id, &report.location, report.fraction, finished, at).await
+    let place = Update {
+        location: report.location,
+        fraction: report.fraction,
+        finished: Some(finished),
+        updated_at: at,
+    };
+    Ok(store(db, viewer, edition_id, place, None, true).await?.0)
 }
 
 /// Stores a place reached at `at`, unless something newer is known. For places that arrive
@@ -94,41 +99,56 @@ pub async fn record(
     fraction: f64,
     at: i64,
 ) -> Result<ReadingProgress> {
-    check(db, viewer, edition_id).await?;
-    store(db, viewer, edition_id, location, fraction, fraction >= 1.0, at).await
+    let place =
+        Update { location: location.to_owned(), fraction, finished: Some(fraction >= 1.0), updated_at: at };
+    Ok(store(db, viewer, edition_id, place, None, true).await?.0)
 }
 
-async fn store(
+pub(crate) struct Update {
+    pub location: String,
+    pub fraction: f64,
+    /// Apps may change only the place, leaving completion as it was.
+    pub finished: Option<bool>,
+    pub updated_at: i64,
+}
+
+/// Return the place that holds afterwards and whether this report won.
+pub(crate) async fn store(
     db: &Db,
     viewer: &Viewer,
     edition_id: &str,
-    location: &str,
-    fraction: f64,
-    finished: bool,
-    at: i64,
-) -> Result<ReadingProgress> {
+    place: Update,
+    app_location: Option<&str>,
+    accept_tie: bool,
+) -> Result<(ReadingProgress, bool)> {
+    check(db, viewer, edition_id).await?;
     let mut tx = db.write.begin().await?;
-    sqlx::query(
+    let result = sqlx::query(
         "INSERT INTO reading (user_id, edition_id, location, fraction, finished, updated_at, started_at,
-                              finished_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, CASE WHEN ?5 THEN ?6 END)
+                              finished_at, app_location)
+         VALUES (?1, ?2, ?3, ?4, COALESCE(?5, 0), ?6, ?6, CASE WHEN ?5 THEN ?6 END, ?7)
          ON CONFLICT (user_id, edition_id) DO UPDATE SET location = excluded.location,
-           fraction = excluded.fraction, finished = excluded.finished, updated_at = excluded.updated_at,
-           finished_at = CASE WHEN excluded.finished THEN COALESCE(reading.finished_at, excluded.finished_at) END
-         WHERE excluded.updated_at >= reading.updated_at",
+           app_location = excluded.app_location,
+           fraction = excluded.fraction, finished = COALESCE(?5, reading.finished), updated_at = excluded.updated_at,
+           finished_at = CASE WHEN ?5 IS NULL THEN reading.finished_at
+                              WHEN ?5 THEN COALESCE(reading.finished_at, excluded.finished_at) END
+         WHERE excluded.updated_at > reading.updated_at
+            OR (excluded.updated_at = reading.updated_at AND ?8)",
     )
     .bind(&viewer.user_id)
     .bind(edition_id)
-    .bind(location)
-    .bind(fraction)
-    .bind(finished)
-    .bind(at)
+    .bind(place.location)
+    .bind(place.fraction)
+    .bind(place.finished)
+    .bind(place.updated_at)
+    .bind(app_location)
+    .bind(accept_tie)
     .execute(&mut *tx)
     .await?;
     let current =
         load(&mut tx, viewer, edition_id).await?.ok_or_else(|| AppError::internal("progress vanished"))?;
     tx.commit().await?;
-    Ok(current)
+    Ok((current, result.rows_affected() > 0))
 }
 
 pub async fn forget(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<()> {
@@ -147,6 +167,7 @@ pub async fn forget(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<()> {
 pub struct Place {
     pub item_id: String,
     pub location: String,
+    pub app_location: Option<String>,
     /// The ebook's format, which says what `location` means.
     pub format: String,
     pub fraction: f64,
@@ -159,7 +180,7 @@ pub struct Place {
 /// The viewer's places in books they may still see, or in just one.
 pub async fn places(db: &Db, viewer: &Viewer, item_id: Option<&str>) -> Result<Vec<Place>> {
     let mut query = QueryBuilder::new(
-        "SELECT i.id AS item_id, r.location, f.format, r.fraction, r.finished, r.updated_at, r.started_at,
+        "SELECT i.id AS item_id, r.location, r.app_location, f.format, r.fraction, r.finished, r.updated_at, r.started_at,
                 r.finished_at
          FROM reading r
          JOIN editions b ON b.id = r.edition_id
@@ -169,7 +190,7 @@ pub async fn places(db: &Db, viewer: &Viewer, item_id: Option<&str>) -> Result<V
          JOIN works w ON w.id = b.work_id
          JOIN editions i ON i.work_id = w.id AND (i.kind = 'audiobook' OR NOT EXISTS (SELECT 1 FROM editions z
              WHERE z.work_id = w.id AND (z.kind = 'audiobook' OR z.id < i.id)))
-         WHERE (r.fraction > 0 OR r.finished) AND r.user_id = ",
+         WHERE (r.fraction > 0 OR r.finished OR r.app_location IS NOT NULL) AND r.user_id = ",
     );
     query.push_bind(viewer.user_id.clone());
     if let Some(id) = item_id {

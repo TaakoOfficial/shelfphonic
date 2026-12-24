@@ -326,7 +326,7 @@ async fn marking_and_bookmarks() {
     // An app that was away knows an older place.
     assert_eq!(change(json!({ "currentTime": 2, "isFinished": false, "lastUpdate": 1000 })).await, 200);
     assert_eq!(library.get(&path).await["isFinished"], true);
-    // Reading positions would be lost, so they are refused.
+    // This recording has no companion ebook.
     assert_eq!(change(json!({ "ebookLocation": "epubcfi(/6/4)", "ebookProgress": 0.4 })).await, 400);
     let batch = json!([{ "libraryItemId": item, "isFinished": false }]);
     assert_eq!(library.call(Method::PATCH, "/api/me/progress/batch/update", batch).await.status, 200);

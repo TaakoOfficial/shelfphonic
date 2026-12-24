@@ -4,6 +4,8 @@
 
 First working version.
 
+- Audiobookshelf-compatible apps can save PDF and CBZ pages and EPUB reading positions.
+  The web reader estimates EPUB positions from the fraction read.
 - On Windows a canceled or timed-out media operation also stops FFmpeg when it was
   launched through a forwarding program such as Chocolatey's.
 - The Docker image now includes CA certificates so the server can create its outbound

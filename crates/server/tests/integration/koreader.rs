@@ -223,6 +223,30 @@ async fn places_go_both_ways_and_the_newest_wins() {
 }
 
 #[tokio::test]
+async fn an_app_can_rewind_to_page_one_and_koreader_can_replace_its_epub_place() {
+    let (server, _, words, pictures, _) = library().await;
+    let device = device(&server, "admin", &server.admin).await;
+    identified(&server, 3).await;
+
+    device.push(&pictures.digest, "3", 0.75).await.ok();
+    let path = format!("/api/me/progress/{}", pictures.edition);
+    let rewind = json!({"ebookLocation": "1", "ebookProgress": 0});
+    assert_eq!(server.app(Method::PATCH, &path, &server.admin, Some(rewind)).await.status, 200);
+    let pulled = device.pull(&pictures.digest).await;
+    assert_eq!((&pulled["progress"], &pulled["percentage"]), (&json!("1"), &json!(0.0)));
+    assert_eq!(pulled["device"], "Shelfphonic app");
+
+    let path = format!("/api/me/progress/{}", words.edition);
+    let place = json!({"ebookLocation": "epubcfi(/6/2!/4/2/1:2)", "ebookProgress": 0.3});
+    assert_eq!(server.app(Method::PATCH, &path, &server.admin, Some(place)).await.status, 200);
+    let pulled = device.pull(&words.digest).await;
+    assert_eq!((&pulled["progress"], &pulled["percentage"]), (&json!(""), &json!(0.3)));
+    device.push(&words.digest, "/body/DocFragment[2]/body/h1/text().1", 0.625).await.ok();
+    let seen = server.app(Method::GET, &path, &server.admin, None).await.ok();
+    assert_eq!((&seen["ebookLocation"], &seen["ebookProgress"]), (&Value::Null, &json!(0.625)));
+}
+
+#[tokio::test]
 async fn a_file_name_counts_when_it_means_one_book_and_late_books_catch_up() {
     let server = Server::new().await;
     let device = device(&server, "admin", &server.admin).await;

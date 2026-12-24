@@ -168,6 +168,32 @@ const IS_ITEM: &str = "(e.kind = 'audiobook' OR NOT EXISTS (SELECT 1 FROM editio
 const EBOOK: &str = "FROM media_files f JOIN editions b ON b.id = f.edition_id
     WHERE b.work_id = w.id AND b.kind = 'ebook' AND b.status = 'present' ORDER BY b.id, f.position LIMIT 1";
 
+/// Resolve the same ebook that an app was offered, including for an audiobook with a
+/// companion volume. Never take an edition id or format from the progress report.
+pub async fn reading_target(
+    pool: &SqlitePool,
+    viewer: &Viewer,
+    item: &str,
+) -> Result<(String, String, Option<i64>)> {
+    let mut query = Builder::new(
+        "SELECT f.edition_id, f.format, b.page_count FROM works w
+         JOIN editions e ON e.work_id = w.id
+         LEFT JOIN media_files f ON f.id = (SELECT f.id ",
+    );
+    query.push(EBOOK).push(") LEFT JOIN editions b ON b.id = f.edition_id WHERE ");
+    query.push(IS_ITEM).push(" AND e.id = ").push_bind(item.to_owned());
+    push_scope(&mut query, viewer, "w.library_id");
+    let (edition, format, pages): (Option<String>, Option<String>, Option<i64>) = query
+        .build_query_as()
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("item_not_found", "That book does not exist."))?;
+    let (Some(edition), Some(format)) = (edition, format) else {
+        return Err(AppError::invalid("no_ebook", "This book has no ebook."));
+    };
+    Ok((edition, format, pages))
+}
+
 fn push_filters(
     query: &mut Builder,
     viewer: &Viewer,

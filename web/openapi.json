@@ -10841,7 +10841,7 @@
           },
           "location": {
             "type": "string",
-            "description": "Where the reader was, in its own terms. EPUB: `chapter:character`, both from 0.\nPDF and comics: the page, from 1. A place taken from KOReader in an EPUB is an\nestimate, `chapter:~fraction` or `~fraction`, with the fraction of the whole book."
+            "description": "PDF and comic pages start at 1. EPUB uses `chapter:character`, both from 0.\nEPUB positions from KOReader or a compatible app are estimates, written as\n`chapter:~fraction` or `~fraction`. The fraction covers the whole book."
           },
           "updated_at": {
             "type": "integer",

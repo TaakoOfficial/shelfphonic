@@ -454,11 +454,63 @@ async fn reading_places_reach_apps() {
     let seen = of_reader(format!("/api/me/progress/{both}")).await.ok();
     assert_eq!((&seen["currentTime"], &seen["ebookProgress"]), (&json!(2.0), &json!(0.4)));
 
-    // Apps can't change a reading place yet, and say so.
+    // Pages travel in both directions. Clearing the combined record is still ambiguous.
     let path = format!("/api/me/progress/{comic}");
     let turn = json!({ "ebookLocation": "4", "ebookProgress": 0.75 });
-    assert_eq!(status(&server, Method::PATCH, &path, &reader, Some(turn)).await, 400);
+    assert_eq!(status(&server, Method::PATCH, &path, &reader, Some(turn.clone())).await, 200);
+    let web = format!("/editions/{comic}/reading");
+    let page = server.send(Method::GET, &web, &reader, None).await.ok();
+    assert_eq!((&page["location"], &page["fraction"]), (&json!("4"), &json!(0.75)));
+    let stale = json!({ "ebookLocation": "1", "ebookProgress": 0, "lastUpdate": 1 });
+    assert_eq!(status(&server, Method::PATCH, &path, &reader, Some(stale)).await, 200);
+    let tied = json!({ "ebookLocation": "2", "ebookProgress": 0.25, "lastUpdate": page["updated_at"] });
+    assert_eq!(status(&server, Method::PATCH, &path, &reader, Some(tied)).await, 200);
+    assert_eq!(of_reader(path.clone()).await.ok()["ebookLocation"], "4");
+    for bad in [
+        json!({ "ebookLocation": "5", "ebookProgress": 0.5 }),
+        json!({ "ebookLocation": "0", "ebookProgress": 0.5 }),
+        json!({ "ebookLocation": "3", "ebookProgress": 1.5 }),
+        json!({ "ebookLocation": "3" }),
+        json!({ "ebookProgress": 0.5 }),
+    ] {
+        assert_eq!(status(&server, Method::PATCH, &path, &reader, Some(bad)).await, 400);
+    }
+    assert_eq!(server.send(Method::GET, &web, &reader, None).await.ok(), page);
     assert_eq!(status(&server, Method::DELETE, &path, &reader, None).await, 400);
+
+    // The recording's id selects the first ebook. An EPUB CFI survives for other apps,
+    // while the web reader receives a fraction and the recording stays at two seconds.
+    let cfi = "epubcfi(/6/2[ch]!/4/2/1:2)";
+    let book_path = format!("/api/me/progress/{both}");
+    let batch = json!([
+        {"libraryItemId": both, "ebookLocation": cfi, "ebookProgress": 0.62},
+        {"libraryItemId": comic, "ebookLocation": "1", "ebookProgress": 0}
+    ]);
+    assert_eq!(
+        status(&server, Method::PATCH, "/api/me/progress/batch/update", &reader, Some(batch)).await,
+        200
+    );
+    assert_eq!(of_reader(path.clone()).await.ok()["ebookLocation"], "1");
+    let seen = of_reader(book_path.clone()).await.ok();
+    assert_eq!((&seen["currentTime"], &seen["ebookLocation"]), (&json!(2.0), &json!(cfi)));
+    let ebook = ebook_of(&both).await;
+    let position = format!("/editions/{ebook}/reading");
+    let saved = server.send(Method::GET, &position, &reader, None).await.ok();
+    assert_eq!(saved["location"], "~0.62000000");
+    assert_eq!(saved["fraction"], 0.62);
+    for bad in [
+        json!({"ebookLocation": "1:2", "ebookProgress": 0.2}),
+        json!({"ebookLocation": "epubcfi(/6/<tag>)", "ebookProgress": 0.2}),
+        json!({"ebookLocation": format!("epubcfi(/6/{})", "2".repeat(1024)), "ebookProgress": 0.2}),
+        json!({"ebookLocation": cfi, "ebookProgress": 0.2, "currentTime": 3}),
+    ] {
+        assert_eq!(status(&server, Method::PATCH, &book_path, &reader, Some(bad)).await, 400);
+    }
+    assert_eq!(of_reader(book_path.clone()).await.ok(), seen);
+    read(&ebook, &reader, "1:30", 0.25).await;
+    let seen = of_reader(book_path).await.ok();
+    assert_eq!((&seen["ebookLocation"], &seen["ebookProgress"]), (&Value::Null, &json!(0.25)));
+    assert_eq!(seen["currentTime"], 2.0);
 
     // Each person's own, and gone with the access to the library.
     assert_eq!(status(&server, Method::GET, &path, &server.admin, None).await, 404);
@@ -467,6 +519,40 @@ async fn reading_places_reach_apps() {
     let change = json!({ "library_ids": [] });
     server.patch(&format!("/users/{}", text(&user["id"])), change).await.ok();
     assert_eq!(status(&server, Method::GET, &path, &reader, None).await, 404);
+    assert_eq!(status(&server, Method::PATCH, &path, &reader, Some(turn)).await, 404);
+}
+
+#[tokio::test]
+async fn an_app_can_start_a_pdf_and_rewind_despite_a_fast_clock() {
+    let server = Server::new().await;
+    let path = server.media("lib/Ann/Field.pdf");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, b"%PDF-1.4\n%%EOF").unwrap();
+    server.library("Books", "lib").await;
+    let work = server.only_work().await;
+    let id = text(&work["editions"][0]["id"]);
+    let path = format!("/api/me/progress/{id}");
+    let last_page = json!({"ebookLocation": "10", "ebookProgress": 1, "lastUpdate": 1});
+    assert_eq!(status(&server, Method::PATCH, &path, &server.admin, Some(last_page)).await, 200);
+    assert_eq!(get(&server, &path).await["isFinished"], false);
+    let report =
+        json!({"ebookLocation": "10", "ebookProgress": 1, "isFinished": true, "lastUpdate": i64::MAX});
+    assert_eq!(status(&server, Method::PATCH, &path, &server.admin, Some(report)).await, 200);
+    let finished = get(&server, &path).await;
+    assert_eq!(finished["isFinished"], true);
+    assert!(finished["lastUpdate"].as_i64().unwrap() < i64::MAX);
+    let revisit = json!({"ebookLocation": "3", "ebookProgress": 0.3});
+    assert_eq!(status(&server, Method::PATCH, &path, &server.admin, Some(revisit)).await, 200);
+    let revisited = get(&server, &path).await;
+    assert_eq!(revisited["ebookLocation"], "3");
+    assert_eq!(revisited["isFinished"], true);
+    assert_eq!(revisited["finishedAt"], finished["finishedAt"]);
+    let rewind = json!({"ebookLocation": "2", "ebookProgress": 0.2, "isFinished": false});
+    assert_eq!(status(&server, Method::PATCH, &path, &server.admin, Some(rewind)).await, 200);
+    let moved = get(&server, &path).await;
+    assert_eq!((&moved["ebookLocation"], &moved["isFinished"]), (&json!("2"), &json!(false)));
+    let web = server.get(&format!("/editions/{id}/reading")).await.ok();
+    assert_eq!((&web["location"], &web["fraction"]), (&json!("2"), &json!(0.2)));
 }
 
 #[tokio::test]

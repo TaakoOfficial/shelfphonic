@@ -3186,9 +3186,9 @@ export interface components {
              */
             fraction: number;
             /**
-             * @description Where the reader was, in its own terms. EPUB: `chapter:character`, both from 0.
-             *     PDF and comics: the page, from 1. A place taken from KOReader in an EPUB is an
-             *     estimate, `chapter:~fraction` or `~fraction`, with the fraction of the whole book.
+             * @description PDF and comic pages start at 1. EPUB uses `chapter:character`, both from 0.
+             *     EPUB positions from KOReader or a compatible app are estimates, written as
+             *     `chapter:~fraction` or `~fraction`. The fraction covers the whole book.
              */
             location: string;
             /**

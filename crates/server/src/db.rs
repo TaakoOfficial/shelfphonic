@@ -166,3 +166,50 @@ pub fn now_ms() -> i64 {
 pub fn new_id() -> String {
     uuid::Uuid::now_v7().to_string()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn upgrading_keeps_existing_reading_places_and_a_pre_upgrade_copy() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("shelfphonic.db");
+        let old = SqlitePool::connect_with(options(&path).create_if_missing(true)).await?;
+        MIGRATOR.run_to(19, &old).await?;
+        sqlx::raw_sql(
+            "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+                 VALUES ('u', 'reader', '', 'user', 1, 1);
+             INSERT INTO libraries (id, name, created_at, updated_at) VALUES ('l', 'Books', 1, 1);
+             INSERT INTO storage_locations (id, library_id, provider, path, created_at)
+                 VALUES ('s', 'l', 'local', '/books', 1);
+             INSERT INTO works (id, library_id, title, sort_title, created_at, updated_at)
+                 VALUES ('w', 'l', 'Tides', 'Tides', 1, 1);
+             INSERT INTO editions (id, work_id, location_id, root_path, kind, size, fingerprint, created_at, updated_at)
+                 VALUES ('e', 'w', 's', 'Tides.pdf', 'ebook', 100, 'abc', 1, 1);
+             INSERT INTO reading (user_id, edition_id, location, fraction, finished, updated_at, started_at)
+                 VALUES ('u', 'e', '7', 0.35, 0, 123, 100);",
+        )
+        .execute(&old)
+        .await?;
+        old.close().await;
+
+        let db = Db::open(&path).await?;
+        let row: (String, f64, i64, Option<String>) =
+            sqlx::query_as("SELECT location, fraction, updated_at, app_location FROM reading")
+                .fetch_one(&db.read)
+                .await?;
+        assert_eq!(row, ("7".to_owned(), 0.35, 123, None));
+        let version = applied_migrations(&db.read).await?;
+        db.close().await;
+
+        let backup = path.with_extension(format!("before-migration-{version}.db"));
+        check(&backup).await?;
+        // Leave the snapshot's journal mode alone, as the integrity check does.
+        let saved =
+            SqlitePool::connect_with(SqliteConnectOptions::new().filename(&backup).read_only(true)).await?;
+        assert_eq!(applied_migrations(&saved).await?, 19);
+        saved.close().await;
+        Ok(())
+    }
+}

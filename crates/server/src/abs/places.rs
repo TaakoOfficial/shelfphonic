@@ -7,18 +7,70 @@ use serde_json::{Value, json};
 
 use super::{Shared, shape};
 use crate::auth::Viewer;
-use crate::error::Result;
+use crate::catalog::items;
+use crate::db::now_ms;
+use crate::error::{AppError, Result};
 use crate::podcasts::apps;
 use crate::progress::{self, Entry};
 use crate::reading;
 
 fn add_reading(value: &mut Value, place: &reading::Place) {
-    // PDFs and comics are counted in pages, as apps do. An EPUB location is this server's
-    // own and would mean nothing to an app's reader, so only how far is said.
+    // An EPUB location from the web reader isn't a CFI. Only return a CFI supplied by an app.
     if matches!(place.format.as_str(), "pdf" | "cbz") {
         value["ebookLocation"] = json!(place.location);
+    } else if matches!(place.format.as_str(), "epub" | "kepub") {
+        value["ebookLocation"] = json!(place.app_location);
     }
     value["ebookProgress"] = json!(place.fraction);
+}
+
+/// Save only the reading side of the app's combined record. The web reader can use a page
+/// directly, but cannot resolve an app's EPUB CFI against its own rebuilt document tree.
+pub(super) async fn save_reading(
+    app: &Shared,
+    viewer: &Viewer,
+    item: &str,
+    location: &str,
+    fraction: f64,
+    finished: Option<bool>,
+    last_update: Option<i64>,
+) -> Result<()> {
+    let invalid = || AppError::invalid("invalid_progress", "That is not a place in this book.");
+    let now = now_ms();
+    let at = last_update.unwrap_or(now).min(now);
+    if !(0.0..=1.0).contains(&fraction) || at < 0 || location.len() > 1024 {
+        return Err(invalid());
+    }
+    let (edition, format, pages) = items::reading_target(&app.db.read, viewer, item).await?;
+    let web = match format.as_str() {
+        "pdf" | "cbz" => {
+            let page = location.parse::<u32>().map_err(|_| invalid())?;
+            if page == 0 || pages.is_some_and(|n| i64::from(page) > n) {
+                return Err(invalid());
+            }
+            page.to_string()
+        }
+        "epub" | "kepub" => {
+            // Opaque data for another reader, never markup or a web-reader navigation target.
+            let cfi =
+                location.strip_prefix("epubcfi(/").and_then(|s| s.strip_suffix(')')).ok_or_else(invalid)?;
+            if !cfi.starts_with(|c: char| c.is_ascii_digit())
+                || cfi.chars().any(|c| c.is_control() || matches!(c, '<' | '>' | '(' | ')'))
+            {
+                return Err(invalid());
+            }
+            format!("~{fraction:.8}")
+        }
+        _ => return Err(AppError::invalid("not_supported", "This ebook format cannot be synced.")),
+    };
+    let place = reading::Update { location: web, fraction, finished, updated_at: at };
+    // Ignore a replay of an explicit timestamp. Live page turns can share a millisecond.
+    let accept_tie = last_update.is_none();
+    let (_, saved) = reading::store(&app.db, viewer, &edition, place, Some(location), accept_tie).await?;
+    if saved {
+        app.reading_changed(viewer, &edition);
+    }
+    Ok(())
 }
 
 /// Books the viewer has begun or finished, by listening or reading, or just one of them.

@@ -172,8 +172,7 @@ pub async fn report(app: &Arc<App>, viewer: &Viewer, report: Report) -> Result<i
     Ok(now)
 }
 
-/// The newest place in a document, whether a device reported it or it was reached in the
-/// web reader. The latter is given in the terms KOReader understands.
+/// The newest place from a device, the web reader or an app, in terms KOReader understands.
 pub async fn latest(db: &Db, viewer: &Viewer, document: &str) -> Result<Option<Stored>> {
     let reported: Option<Stored> = sqlx::query_as(
         "SELECT device_id, device, progress, percentage, updated_at FROM koreader_places
@@ -186,15 +185,19 @@ pub async fn latest(db: &Db, viewer: &Viewer, document: &str) -> Result<Option<S
     let mut newest = reported;
     for target in targets(db, viewer, document).await? {
         let here: Option<(String, f64, bool, i64)> = sqlx::query_as(
-            "SELECT location, fraction, finished, updated_at FROM reading
-             WHERE user_id = ? AND edition_id = ? AND (fraction > 0 OR finished)",
+            "SELECT location, fraction, app_location IS NOT NULL, updated_at FROM reading
+             WHERE user_id = ? AND edition_id = ? AND (fraction > 0 OR finished OR app_location IS NOT NULL)",
         )
         .bind(&viewer.user_id)
         .bind(&target.edition_id)
         .fetch_optional(&db.read)
         .await?;
-        let Some((location, fraction, _, updated_at)) = here else { continue };
-        if newest.as_ref().is_some_and(|n| n.updated_at >= updated_at) {
+        let Some((location, fraction, from_app, updated_at)) = here else { continue };
+        // A live app update may have replaced a device report in the same millisecond.
+        if newest
+            .as_ref()
+            .is_some_and(|n| n.updated_at > updated_at || (n.updated_at == updated_at && !from_app))
+        {
             continue;
         }
         // A page means the same to both. For an EPUB, an empty position makes KOReader go
@@ -205,7 +208,7 @@ pub async fn latest(db: &Db, viewer: &Viewer, document: &str) -> Result<Option<S
         };
         newest = Some(Stored {
             device_id: "shelfphonic".to_owned(),
-            device: "Shelfphonic web".to_owned(),
+            device: if from_app { "Shelfphonic app" } else { "Shelfphonic web" }.to_owned(),
             progress,
             percentage: fraction,
             updated_at,

@@ -30,8 +30,9 @@ for lists and progress bars, and reaching the end finishes the book.
 - Publisher fonts, colours and layout are largely dropped. Fixed-layout books, MathML and drawings
   made in SVG don't come through.
 - Protected books are refused. Obfuscated fonts don't count, as no fonts are loaded.
-- Reading places aren't reported to Audiobookshelf apps or imported from a backup. Their ebook
-  places are in another scheme (EPUB CFI), which would need translating.
+- The app API now exchanges [reading places](../abs-compatibility/README.md#reading-places).
+  The browser estimates an EPUB position from the fraction read. Importing exact positions
+  from Audiobookshelf backups remains unsupported.
 - No character maps or standard fonts are shipped with the PDF reader, so a PDF that relies on the
   viewer for them may show wrong or missing text.
 - CBR is not supported.
