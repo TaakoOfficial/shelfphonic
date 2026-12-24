@@ -268,3 +268,32 @@ async fn kindle_books_are_read_the_same_way() {
     assert!(picture.headers["content-type"].to_str().unwrap().starts_with("image/"));
     server.get(&part("part-99.html")).await.fails(404, "entry_not_found");
 }
+
+#[tokio::test]
+async fn a_cbr_is_a_comic_like_any_other() {
+    let server = Server::new().await;
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../media/tests/fixtures");
+    for name in ["rar4", "rar5", "locked"] {
+        let folder = server.media(&format!("lib/{name}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::copy(fixtures.join(format!("{name}.cbr")), folder.join(format!("{name}.cbr"))).unwrap();
+    }
+    server.library("Books", "lib").await;
+
+    for name in ["rar4", "rar5"] {
+        let comic = edition(&server, name).await;
+        assert_eq!(comic["page_count"], 3, "{name}");
+        assert_eq!(server.works(&format!("q={name}")).await[0]["cover"]["width"], 60);
+        let id = comic["id"].as_str().unwrap();
+        assert_eq!(server.get(&format!("/editions/{id}/book")).await.ok()["format"], "comic");
+        let page = server.get(&format!("/editions/{id}/book/pages/3")).await;
+        assert_eq!(
+            (page.status.as_u16(), page.headers["content-type"].to_str().unwrap()),
+            (200, "image/png")
+        );
+        assert_eq!(&page.bytes[16..20], 50_u32.to_be_bytes());
+    }
+    let locked = edition(&server, "locked").await;
+    let path = format!("/editions/{}/book/pages/1", locked["id"].as_str().unwrap());
+    server.get(&path).await.fails(422, "protected_book");
+}

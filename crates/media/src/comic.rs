@@ -1,13 +1,19 @@
-//! Comics as CBZ files: a ZIP archive of page images, read in the order of their names.
+//! Comics as CBZ and CBR files: a ZIP or RAR archive of page images, read in the order of their
+//! names. Which of the two a file is, is told by how it starts, as many are misnamed.
 
+use std::fs::File;
+use std::io::{BufReader, Read};
 use std::path::Path;
 
-use crate::archive::{self, Archive};
+use crate::archive;
 use crate::text::natural_cmp;
 use crate::{MediaError, cover};
 
 pub const MAX_PAGE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_PAGES: usize = 10_000;
+const MAX_RAR_ENTRIES: u32 = 50_000;
+/// Enough for the dictionaries WinRAR makes, and little enough for several books at once.
+const MAX_RAR_MEMORY: u64 = 128 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct ComicInfo {
@@ -16,57 +22,124 @@ pub struct ComicInfo {
     pub cover: Option<Vec<u8>>,
 }
 
-fn page_names(archive: &Archive) -> Result<Vec<String>, MediaError> {
-    let mut names: Vec<String> = archive
-        .file_names()
-        // A name that can't be decoded can't be asked for either.
-        .filter_map(|name| name.ok())
-        .filter(|name| {
+enum Comic {
+    Zip(archive::Archive),
+    Rar(Box<rar_reader::Archive<BufReader<File>>>),
+}
+
+struct Page {
+    name: String,
+    /// Where it is in a RAR's list of files.
+    index: usize,
+}
+
+fn rar_error(error: rar_reader::Error) -> MediaError {
+    use rar_reader::{Error, Unsupported};
+    match error {
+        Error::Unsupported(Unsupported::EncryptedData | Unsupported::EncryptedHeaders) => {
+            MediaError::Protected
+        }
+        // Among them the solid archives of RAR 4, of which only the first file can be read.
+        Error::Unsupported(_) => MediaError::Unsupported,
+        Error::Io(error) => MediaError::Io(error),
+        other => MediaError::Corrupt(other.to_string()),
+    }
+}
+
+impl Comic {
+    fn open(path: &Path) -> Result<Self, MediaError> {
+        let mut start = Vec::new();
+        File::open(path)?.take(4).read_to_end(&mut start)?;
+        if start != b"Rar!" {
+            return archive::open(path).map(Self::Zip);
+        }
+        let mut limits = rar_reader::Limits::default();
+        limits.max_entries = MAX_RAR_ENTRIES;
+        limits.max_memory = MAX_RAR_MEMORY;
+        limits.max_entry_size = MAX_PAGE_BYTES;
+        // Only an archive in one file, which does not start with a program.
+        limits.sfx_search = 0;
+        let file = BufReader::new(File::open(path)?);
+        let archive = rar_reader::Archive::with_limits(file, limits).map_err(rar_error)?;
+        Ok(Self::Rar(Box::new(archive)))
+    }
+
+    /// The pictures, in the order they are read.
+    fn pages(&self) -> Result<Vec<Page>, MediaError> {
+        let named = |name: &str, index| {
             // macOS adds a shadow copy of every file, which is not a picture.
             let hidden = name.split('/').any(|part| part.starts_with('.') || part == "__MACOSX");
             let image = name.rsplit_once('.').is_some_and(|(_, extension)| {
                 matches!(extension.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "gif" | "webp")
             });
-            !hidden && image
-        })
-        .map(|name| name.into_owned())
-        .collect();
-    if names.is_empty() {
-        return Err(MediaError::Corrupt("the archive holds no pages".into()));
+            (!hidden && image).then(|| Page { name: name.to_owned(), index })
+        };
+        let mut pages: Vec<Page> = match self {
+            // A name that can't be decoded can't be asked for either.
+            Self::Zip(zip) => zip.file_names().filter_map(|n| n.ok()).filter_map(|n| named(&n, 0)).collect(),
+            Self::Rar(rar) => rar
+                .entries()
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.is_file())
+                .filter_map(|(index, entry)| named(&entry.name, index))
+                .collect(),
+        };
+        if pages.is_empty() {
+            return Err(MediaError::Corrupt("the archive holds no pages".into()));
+        }
+        if pages.len() > MAX_PAGES {
+            return Err(MediaError::Corrupt("the archive has too many pages".into()));
+        }
+        pages.sort_by(|a, b| natural_cmp(&a.name, &b.name));
+        Ok(pages)
     }
-    if names.len() > MAX_PAGES {
-        return Err(MediaError::Corrupt("the archive has too many pages".into()));
+
+    /// One page's bytes, refused if there are more than `limit`.
+    fn read(&mut self, page: &Page, limit: u64) -> Result<Vec<u8>, MediaError> {
+        match self {
+            Self::Zip(zip) => archive::entry(zip, &page.name, limit),
+            Self::Rar(rar) => {
+                // The size a RAR states is the most that will be written for it.
+                if rar.entries().get(page.index).is_none_or(|entry| entry.size > limit) {
+                    return Err(MediaError::Corrupt(format!("{} is too large", page.name)));
+                }
+                rar.extract_to_vec(page.index).map_err(rar_error)
+            }
+        }
     }
-    names.sort_by(|a, b| natural_cmp(a, b));
-    Ok(names)
 }
 
 /// Blocking: call from the blocking pool.
 pub fn read(path: &Path) -> Result<ComicInfo, MediaError> {
-    let mut archive = archive::open(path)?;
-    let names = page_names(&archive)?;
-    let cover = names.first().and_then(|n| archive::entry(&mut archive, n, cover::MAX_SOURCE_BYTES).ok());
-    Ok(ComicInfo { pages: names.len(), cover })
+    let mut comic = Comic::open(path)?;
+    let pages = comic.pages()?;
+    let cover = match pages.first().map(|page| comic.read(page, cover::MAX_SOURCE_BYTES)) {
+        // A book that is locked is better said to be so than shown without a cover.
+        Some(Err(MediaError::Protected)) => return Err(MediaError::Protected),
+        cover => cover.and_then(Result::ok),
+    };
+    Ok(ComicInfo { pages: pages.len(), cover })
 }
 
 /// Blocking. One page, counted from 0, and its content type. None past the last page.
 pub fn page(path: &Path, index: usize) -> Result<Option<(Vec<u8>, &'static str)>, MediaError> {
-    let mut archive = archive::open(path)?;
-    let Some(name) = page_names(&archive)?.into_iter().nth(index) else { return Ok(None) };
-    let bytes = archive::entry(&mut archive, &name, MAX_PAGE_BYTES)?;
-    let kind =
-        archive::image_type(&bytes).ok_or_else(|| MediaError::Corrupt(format!("{name} is not an image")))?;
+    let mut comic = Comic::open(path)?;
+    let Some(page) = comic.pages()?.into_iter().nth(index) else { return Ok(None) };
+    let bytes = comic.read(&page, MAX_PAGE_BYTES)?;
+    let kind = archive::image_type(&bytes)
+        .ok_or_else(|| MediaError::Corrupt(format!("{} is not an image", page.name)))?;
     Ok(Some((bytes, kind)))
 }
 
 /// Blocking.
 pub fn page_count(path: &Path) -> Result<usize, MediaError> {
-    Ok(page_names(&archive::open(path)?)?.len())
+    Ok(Comic::open(path)?.pages()?.len())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
+    use std::io::{Seek, Write};
 
     use super::*;
     use zip::write::SimpleFileOptions;
@@ -97,6 +170,66 @@ mod tests {
         assert_eq!((info.pages, info.cover.as_deref()), (2, Some(&b"\x89PNG two"[..])));
         assert_eq!(page(file.path(), 1).unwrap(), Some((b"\x89PNG ten".to_vec(), "image/png")));
         assert_eq!(page(file.path(), 2).unwrap(), None);
+    }
+
+    /// Archives made with WinRAR 6.24 (RAR 4) and 7.22 (RAR 5). Page 10 is stored first.
+    fn fixture(name: &str) -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+    }
+
+    /// The width of a PNG, which tells the pages of the fixtures apart.
+    fn width(path: &Path, index: usize) -> u32 {
+        let (bytes, kind) = page(path, index).unwrap().unwrap();
+        assert_eq!(kind, "image/png");
+        u32::from_be_bytes(bytes[16..20].try_into().unwrap())
+    }
+
+    #[test]
+    fn rar_comics_of_either_version_are_read_in_name_order() {
+        for name in ["rar4.cbr", "rar5.cbr", "solid5.cbr"] {
+            let path = fixture(name);
+            let info = read(&path).unwrap();
+            assert_eq!(info.pages, 3, "{name}");
+            assert_eq!(&info.cover.unwrap()[16..20], 60_u32.to_be_bytes(), "{name}");
+            // Asked for out of order, as a reader may.
+            assert_eq!([2, 0, 1].map(|n| width(&path, n)), [50, 60, 40], "{name}");
+            assert_eq!(page(&path, 3).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn what_a_rar_cannot_give_is_said_plainly() {
+        // Only the first file stored in a solid RAR 4 archive can be unpacked.
+        let solid = fixture("solid4.cbr");
+        assert_eq!(page_count(&solid).unwrap(), 3);
+        assert_eq!(width(&solid, 2), 50);
+        assert!(matches!(page(&solid, 0), Err(MediaError::Unsupported)));
+        assert!(matches!(read(&fixture("locked.cbr")), Err(MediaError::Protected)));
+    }
+
+    #[test]
+    fn damaged_rar_comics_never_panic() {
+        // One file written over and over: Windows can balk at thousands of new ones.
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let mut try_it = |bytes: &[u8]| {
+            let handle = file.as_file_mut();
+            handle.set_len(0).unwrap();
+            handle.rewind().unwrap();
+            handle.write_all(bytes).unwrap();
+            let _ = read(file.path());
+            let _ = page(file.path(), 1);
+        };
+        for name in ["rar4.cbr", "rar5.cbr", "solid5.cbr"] {
+            let whole = std::fs::read(fixture(name)).unwrap();
+            (0..whole.len()).for_each(|length| try_it(&whole[..length]));
+            for at in 0..whole.len() {
+                for value in [0xff, whole[at] ^ 1] {
+                    let mut broken = whole.clone();
+                    broken[at] = value;
+                    try_it(&broken);
+                }
+            }
+        }
     }
 
     #[test]

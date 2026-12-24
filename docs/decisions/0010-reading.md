@@ -35,7 +35,7 @@ for lists and progress bars, and reaching the end finishes the book.
   from Audiobookshelf backups remains unsupported.
 - No character maps or standard fonts are shipped with the PDF reader, so a PDF that relies on the
   viewer for them may show wrong or missing text.
-- CBR is not supported.
+- CBR came later, in [ADR 0029](0029-cbr.md).
 
 ## Added on review
 

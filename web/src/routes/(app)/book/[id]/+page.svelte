@@ -33,7 +33,9 @@
 	const canRead = (edition: Edition) =>
 		edition.kind === 'ebook' &&
 		edition.status === 'present' &&
-		['epub', 'kepub', 'mobi', 'azw3', 'fb2', 'pdf', 'cbz'].includes(edition.files[0]?.format ?? '');
+		['epub', 'kepub', 'mobi', 'azw3', 'fb2', 'pdf', 'cbz', 'cbr'].includes(
+			edition.files[0]?.format ?? ''
+		);
 	const markRead = (edition: Edition, finished: boolean) =>
 		task.run(async () => {
 			const params = { path: { id: edition.id } };

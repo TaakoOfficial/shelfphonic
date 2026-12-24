@@ -32,7 +32,7 @@ account to run.
   on every device, and saves what you heard without a connection once you are back online
 - Audiobooks as single files or folders of tracks, with chapters, covers, series and
   narrators taken from tags, EPUB details or [folder names](docs/user-guide.md#organising-your-files)
-- A reader for EPUB, MOBI, AZW3, FB2, PDF and CBZ books: contents, text size, light, sepia and dark pages, two-page
+- A reader for EPUB, MOBI, AZW3, FB2, PDF, CBZ and CBR books: contents, text size, light, sepia and dark pages, two-page
   and right-to-left comics, and your place on every device. Books can't run code or call out
 - [Offline copies](docs/user-guide.md#without-a-connection) of books and podcast episodes in the
   browser, removed when you sign out. Tried in Chromium only.
@@ -90,8 +90,8 @@ Before letting other computers reach it, read
 | FB2 | Yes | Title, people, series, cover and more |
 | MOBI, AZW3 | Yes | Title, authors, cover and more |
 | PDF | Yes | Folder and file name only |
-| CBZ | Yes | Folder and file name, first page as cover, page count |
-| CBR, TXT, HTML and others | No | |
+| CBZ, CBR | Yes | Folder and file name, first page as cover, page count |
+| TXT, HTML and others | No | |
 
 ## What is missing
 
@@ -104,7 +104,7 @@ Before letting other computers reach it, read
 - Tested support for OPDS reading apps
 - Kobo's built-in sync ([why](docs/decisions/0021-koreader-sync.md#kobo)), and KOReader sync tried on
   a real device
-- CBR comics
+- Pages after the first in "solid" CBR comics of the older RAR 4 kind, and comics split over several files
 - Searching the whole of Standard Ebooks, which is open to its supporters only. The sources of free
   books have only been tried against stand-ins, not the real services.
 - Video podcasts

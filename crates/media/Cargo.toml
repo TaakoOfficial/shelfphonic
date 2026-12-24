@@ -17,6 +17,8 @@ tokio.workspace = true
 tracing.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 quick-xml = "0.43"
+# New, so held to the version that was looked over.
+rar-reader = "=0.1.0"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 unicode-normalization = "0.1.26"
 

@@ -4,6 +4,8 @@
 
 First working version.
 
+- CBR comics are added to libraries and can be read. Ones already in a library folder appear
+  at the next scan.
 - MOBI, AZW3 and FB2 books can be read in the web app.
 - The reader names the part of a chapter you are in, not the last one in it.
 - Scheduled backups can also be copied to a second folder, encrypted with age.

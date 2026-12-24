@@ -87,10 +87,10 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                 Some("mobi" | "azw3") => Some(mobi::read),
                 _ => None,
             };
-            let cbz = extension.as_deref() == Some("cbz");
+            let comic = matches!(extension.as_deref(), Some("cbz" | "cbr"));
             // Only the parts needed are read of a file that is elsewhere. Ebooks that say
-            // something about themselves, and CBZ files, are read all over.
-            let path = if copies && details.is_none() && !cbz {
+            // something about themselves, and comics, are read all over.
+            let path = if copies && details.is_none() && !comic {
                 None
             } else {
                 match local_path(storage, meta).await? {
@@ -143,7 +143,7 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                             return Err(fetch_failure(storage, error).await);
                         }
                     }
-                    (EditionKind::Ebook, Some(path)) if cbz => match read_comic(path.clone()).await {
+                    (EditionKind::Ebook, Some(path)) if comic => match read_comic(path.clone()).await {
                         Ok(info) => {
                             page_count = i64::try_from(info.pages).ok();
                             artwork = artwork.or(info.cover);

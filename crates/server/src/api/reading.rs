@@ -84,10 +84,10 @@ fn format_of(kind: EditionKind, file: &FileLocation) -> Result<BookFormat> {
         // difference.
         (EditionKind::Ebook, "epub" | "kepub" | "fb2" | "mobi" | "azw3") => Ok(BookFormat::Epub),
         (EditionKind::Ebook, "pdf") => Ok(BookFormat::Pdf),
-        (EditionKind::Ebook, "cbz") => Ok(BookFormat::Comic),
+        (EditionKind::Ebook, "cbz" | "cbr") => Ok(BookFormat::Comic),
         _ => Err(AppError::invalid(
             "not_readable",
-            "Only EPUB, MOBI, AZW3, FB2, PDF and CBZ books can be read in the browser.",
+            "Only EPUB, MOBI, AZW3, FB2, PDF, CBZ and CBR books can be read in the browser.",
         )),
     }
 }

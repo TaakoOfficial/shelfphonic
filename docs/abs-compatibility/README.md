@@ -91,7 +91,7 @@ For example, this saves page 4 of a comic.
 {"ebookLocation":"4","ebookProgress":0.75}
 ```
 
-- PDF and CBZ use a page number starting at 1. CBZ pages must be within the scanned book.
+- PDF, CBZ and CBR use a page number starting at 1. Comic pages must be within the scanned book.
 - EPUB and KEPUB use an `epubcfi(...)` location of up to 1,024 bytes. Apps get that
   location back. The browser estimates its place from the fraction of the book read. When
   the browser or KOReader saves a newer place, apps receive the fraction without a CFI.

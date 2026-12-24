@@ -51,6 +51,7 @@ pub fn content_type(format: &str) -> &'static str {
         "epub" | "kepub" => "application/epub+zip",
         "pdf" => "application/pdf",
         "cbz" => "application/vnd.comicbook+zip",
+        "cbr" => "application/vnd.comicbook-rar",
         "mobi" => "application/x-mobipocket-ebook",
         "azw3" => "application/vnd.amazon.mobi8-ebook",
         "fb2" => "application/x-fictionbook+xml",

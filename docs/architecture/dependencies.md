@@ -8,7 +8,7 @@ comes from somewhere other than crates.io. `pnpm audit` checks the web packages.
 
 ## In the server
 
-Every Rust package is under one of MIT, Apache-2.0, BSD-3-Clause, Zlib, Unicode-3.0, ISC,
+Every Rust package is under one of MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, Zlib, Unicode-3.0, ISC,
 BSL-1.0, CC0-1.0 or CDLA-Permissive-2.0 (the last covers a list of certificates), or offers one of
 those as a choice, except the WebAuthn packages, which are under MPL-2.0 and named one by one in
 `deny.toml`. All can be part of an AGPL-3.0 program. The direct ones:
@@ -19,6 +19,7 @@ those as a choice, except the WebAuthn packages, which are under MPL-2.0 and nam
 | Database | sqlx, which includes SQLite (public domain) | MIT/Apache-2.0 |
 | Security | argon2, bcrypt (only for imported passwords), jsonwebtoken, getrandom, subtle, blake3, md-5 (KOReader only), ipnet, aws-lc-rs (stored keys) | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0, ISC |
 | Media | quick-xml, zip, image, unicode-normalization | MIT or MIT/Apache-2.0, Unicode-3.0 |
+| CBR comics | rar-reader, pinned to 0.1.0 | BSD-2-Clause |
 | Ebook details | encoding_rs, base64 | MIT/Apache-2.0, BSD-3-Clause |
 | Reading Project Gutenberg's catalogue | csv (with csv-core) | MIT/Unlicense |
 | Passkeys | webauthn-rs, webauthn-rs-proto (with webauthn-rs-core, webauthn-attestation-ca and crypto-glue) | MPL-2.0 |

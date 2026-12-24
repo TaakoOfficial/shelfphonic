@@ -34,7 +34,7 @@ kept for each person.
 
 | Book | KOReader to web | Web to KOReader |
 |---|---|---|
-| PDF, CBZ | the same page | the same page |
+| PDF, CBZ, CBR | the same page | the same page |
 | EPUB | the same chapter, and a point estimated from how far through the book | how far through the book only |
 | MOBI, AZW3, FB2 | how far through the book only | how far through the book only |
 

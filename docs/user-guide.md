@@ -170,7 +170,8 @@ page. Reaching the end marks a book finished, and you can also mark it read or u
 
 Books are shown in Shelfphonic's own typography: publishers' fonts, colours and most of their
 layout are left out, and books can't run code or fetch anything from the internet. Books protected
-by their seller can't be opened. CBR comics aren't supported. Like listening, reading doesn't need
+by their seller can't be opened. Comics can be CBZ or CBR. In a "solid" CBR made
+with RAR 4 only one page can be unpacked; packing it again, not solid, fixes it. Like listening, reading doesn't need
 the *Download files* permission. [Keeping a copy](#without-a-connection) to read without a
 connection does.
 
