@@ -1,18 +1,19 @@
-//! The OPDS 1.2 catalogue that reading apps browse, search and download from. It holds no
+//! The OPDS 1.2 and 2.0 catalogues that reading apps browse, search and download from. They hold no
 //! rules of its own: who may see what is decided by `catalog`, and who is asking by `auth`.
 //! Only app passwords are accepted here, sent with HTTP Basic. See ADR 0011.
 
 mod atom;
+mod json;
 
 use std::fmt::Write;
 use std::sync::Arc;
 
-use axum::Router;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::{Extension, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
@@ -26,7 +27,7 @@ use crate::catalog::{self, Order, WorkPage, WorkQuery, WorkSort, WorkSummary};
 use crate::db::now_ms;
 use crate::delivery::{content_type, cover_image, serve};
 use crate::error::AppError;
-use atom::{ACQUISITION, Feed, NAVIGATION, element, escape, link, timestamp};
+use atom::{ACQUISITION, NAVIGATION, element, escape, link, timestamp};
 
 type Shared = Arc<App>;
 
@@ -34,19 +35,69 @@ const PAGE_SIZE: i64 = 50;
 
 pub fn routes() -> Router<Shared> {
     Router::new()
-        .route("/opds", get(root))
-        .route("/opds/", get(root))
-        .route("/opds/libraries", get(libraries))
-        .route("/opds/libraries/{id}", get(library))
-        .route("/opds/books", get(books))
-        .route("/opds/recent", get(recent))
-        .route("/opds/authors", get(authors))
-        .route("/opds/series", get(series))
+        .merge(catalogue("/opds", Format::Atom))
+        .merge(catalogue("/opds/v2", Format::Json))
         .route("/opds/search.xml", get(search_description))
-        .route("/opds/covers/{id}", get(cover))
-        .route("/opds/files/{id}", get(download))
+        .route("/opds/v2/publications/{id}", get(json::single))
         // Without this the web app's page would answer, which no reading app understands.
         .route("/opds/{*rest}", get(unknown))
+}
+
+#[derive(Clone, Copy)]
+enum Format {
+    Atom,
+    Json,
+}
+
+fn catalogue(base: &str, format: Format) -> Router<Shared> {
+    let routes = Router::new()
+        .route("/", get(root))
+        .route("/libraries", get(libraries))
+        .route("/libraries/{id}", get(library))
+        .route("/books", get(books))
+        .route("/recent", get(recent))
+        .route("/authors", get(authors))
+        .route("/series", get(series))
+        .route("/covers/{id}", get(cover))
+        .route("/files/{id}", get(download));
+    Router::new().nest(base, routes).route(&format!("{base}/"), get(root)).layer(Extension(format))
+}
+
+enum Feed {
+    Atom(atom::Feed, &'static str),
+    Json(json::Feed),
+}
+
+impl Format {
+    fn feed(self, id: &str, title: &str, own: &str, kind: &'static str) -> Feed {
+        match self {
+            Self::Atom => Feed::Atom(atom::Feed::new(id, title, own, kind, now_ms()), kind),
+            Self::Json => Feed::Json(json::Feed::new(title, own)),
+        }
+    }
+}
+
+impl Feed {
+    fn link(&mut self, rel: &str, href: &str, kind: &str) {
+        match self {
+            Self::Atom(out, _) => link(out.body(), rel, href, kind),
+            Self::Json(out) => out.link(rel, href),
+        }
+    }
+
+    fn navigation(&mut self, id: &str, title: &str, summary: &str, rel: &str, href: &str, kind: &str) {
+        match self {
+            Self::Atom(out, _) => out.navigation(id, title, summary, rel, href, kind),
+            Self::Json(out) => out.navigation(title, rel, href),
+        }
+    }
+
+    fn finish(self) -> Response {
+        match self {
+            Self::Atom(out, kind) => xml(kind, out.finish()),
+            Self::Json(out) => out.finish(),
+        }
+    }
 }
 
 /// A refusal as reading apps can take it: a status, a sentence, and on 401 the challenge
@@ -116,6 +167,7 @@ fn xml(kind: &str, body: String) -> Response {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Selection {
+    #[serde(alias = "query")]
     q: Option<String>,
     library: Option<String>,
     author: Option<String>,
@@ -163,22 +215,27 @@ fn encode(value: &str) -> String {
 }
 
 /// Links between the pages of a feed (RFC 5005) and how big the whole is.
-fn paginate(out: &mut String, selection: &Selection, path: &str, kind: &str, total: i64, page_size: i64) {
+fn paginate(out: &mut Feed, selection: &Selection, path: &str, kind: &str, total: i64, page_size: i64) {
     let page = selection.page();
     let last = ((total + page_size - 1) / page_size).max(1);
     if last > 1 {
-        link(out, "first", &selection.href(path, 1), kind);
+        out.link("first", &selection.href(path, 1), kind);
         if page > 1 {
-            link(out, "previous", &selection.href(path, (page - 1).min(last)), kind);
+            out.link("previous", &selection.href(path, (page - 1).min(last)), kind);
         }
         if page < last {
-            link(out, "next", &selection.href(path, page + 1), kind);
+            out.link("next", &selection.href(path, page + 1), kind);
         }
-        link(out, "last", &selection.href(path, last), kind);
+        out.link("last", &selection.href(path, last), kind);
     }
-    element(out, "opensearch:totalResults", &total.to_string());
-    element(out, "opensearch:itemsPerPage", &page_size.to_string());
-    element(out, "opensearch:startIndex", &((page - 1) * page_size + 1).to_string());
+    match out {
+        Feed::Atom(atom, _) => {
+            element(atom.body(), "opensearch:totalResults", &total.to_string());
+            element(atom.body(), "opensearch:itemsPerPage", &page_size.to_string());
+            element(atom.body(), "opensearch:startIndex", &((page - 1) * page_size + 1).to_string());
+        }
+        Feed::Json(json) => json.paginate(page, page_size, total),
+    }
 }
 
 /// The entries that lead into the catalogue, or into one library of it.
@@ -203,8 +260,8 @@ fn shelves(out: &mut Feed, library: Option<&str>) {
     }
 }
 
-async fn root(Reader(_): Reader) -> Response {
-    let mut out = Feed::new("urn:shelfphonic:root", "Shelfphonic", "/opds", NAVIGATION, now_ms());
+async fn root(Extension(format): Extension<Format>, Reader(_): Reader) -> Response {
+    let mut out = format.feed("urn:shelfphonic:root", "Shelfphonic", "/opds", NAVIGATION);
     shelves(&mut out, None);
     out.navigation(
         "urn:shelfphonic:libraries",
@@ -214,13 +271,16 @@ async fn root(Reader(_): Reader) -> Response {
         "/opds/libraries",
         NAVIGATION,
     );
-    xml(NAVIGATION, out.finish())
+    out.finish()
 }
 
-async fn libraries(State(app): State<Shared>, Reader(viewer): Reader) -> Reply {
-    let mut out =
-        Feed::new("urn:shelfphonic:libraries", "Libraries", "/opds/libraries", NAVIGATION, now_ms());
-    link(out.body(), "up", "/opds", NAVIGATION);
+async fn libraries(
+    Extension(format): Extension<Format>,
+    State(app): State<Shared>,
+    Reader(viewer): Reader,
+) -> Reply {
+    let mut out = format.feed("urn:shelfphonic:libraries", "Libraries", "/opds/libraries", NAVIGATION);
+    out.link("up", "/opds", NAVIGATION);
     for (id, name) in feed::libraries(&app.db.read, &viewer).await? {
         out.navigation(
             &format!("urn:shelfphonic:library:{id}"),
@@ -231,7 +291,7 @@ async fn libraries(State(app): State<Shared>, Reader(viewer): Reader) -> Reply {
             NAVIGATION,
         );
     }
-    Ok(xml(NAVIGATION, out.finish()))
+    Ok(out.finish())
 }
 
 async fn library_name(app: &App, viewer: &Viewer, id: &str) -> Result<String, AppError> {
@@ -243,16 +303,22 @@ async fn library_name(app: &App, viewer: &Viewer, id: &str) -> Result<String, Ap
         .ok_or_else(|| AppError::not_found("library_not_found", "That library does not exist."))
 }
 
-async fn library(State(app): State<Shared>, Reader(viewer): Reader, Path(id): Path<String>) -> Reply {
+async fn library(
+    Extension(format): Extension<Format>,
+    State(app): State<Shared>,
+    Reader(viewer): Reader,
+    Path(id): Path<String>,
+) -> Reply {
     let name = library_name(&app, &viewer, &id).await?;
     let own = format!("/opds/libraries/{id}");
-    let mut out = Feed::new(&format!("urn:shelfphonic:library:{id}"), &name, &own, NAVIGATION, now_ms());
-    link(out.body(), "up", "/opds/libraries", NAVIGATION);
+    let mut out = format.feed(&format!("urn:shelfphonic:library:{id}"), &name, &own, NAVIGATION);
+    out.link("up", "/opds/libraries", NAVIGATION);
     shelves(&mut out, Some(&id));
-    Ok(xml(NAVIGATION, out.finish()))
+    Ok(out.finish())
 }
 
 async fn books(
+    Extension(format): Extension<Format>,
     State(app): State<Shared>,
     Reader(viewer): Reader,
     Query(mut selection): Query<Selection>,
@@ -278,10 +344,11 @@ async fn books(
         sort,
         ..WorkQuery::default()
     };
-    acquisition(&app, &viewer, &selection, "/opds/books", &title, filter).await
+    acquisition(format, &app, &viewer, &selection, "/opds/books", &title, filter).await
 }
 
 async fn recent(
+    Extension(format): Extension<Format>,
     State(app): State<Shared>,
     Reader(viewer): Reader,
     Query(selection): Query<Selection>,
@@ -297,11 +364,12 @@ async fn recent(
         order: Some(Order::Desc),
         ..WorkQuery::default()
     };
-    acquisition(&app, &viewer, &selection, "/opds/recent", &title, filter).await
+    acquisition(format, &app, &viewer, &selection, "/opds/recent", &title, filter).await
 }
 
 /// A page of books with everything a reading app shows and downloads.
 async fn acquisition(
+    format: Format,
     app: &App,
     viewer: &Viewer,
     selection: &Selection,
@@ -313,17 +381,24 @@ async fn acquisition(
         WorkQuery { readable: true, page: Some(selection.page()), page_size: Some(PAGE_SIZE), ..filter };
     let WorkPage { items, total, .. } = catalog::list_works(&app.db.read, viewer, &filter).await?;
     let own = selection.href(path, selection.page());
-    let mut out = Feed::new(&format!("urn:shelfphonic:feed:{own}"), title, &own, ACQUISITION, now_ms());
-    let body = out.body();
-    link(body, "up", "/opds", NAVIGATION);
-    paginate(body, selection, path, ACQUISITION, total, PAGE_SIZE);
+    let mut out = format.feed(&format!("urn:shelfphonic:feed:{own}"), title, &own, ACQUISITION);
+    out.link("up", "/opds", NAVIGATION);
+    paginate(&mut out, selection, path, ACQUISITION, total, PAGE_SIZE);
 
     let (works, downloads, genres) = feed::details(&app.db.read, &items).await?;
     for item in &items {
         let Some(work) = works.iter().find(|w| w.id == item.id) else { continue };
-        entry(body, item, work, &downloads, &genres);
+        let files: Vec<_> = downloads.iter().filter(|d| d.work_id == item.id).collect();
+        // A scan may have removed the last file since the list was read.
+        if files.is_empty() {
+            continue;
+        }
+        match &mut out {
+            Feed::Atom(atom, _) => entry(atom.body(), item, work, &files, &genres),
+            Feed::Json(json) => json.add(json::publication(item, work, &files, &genres)),
+        }
     }
-    Ok(xml(ACQUISITION, out.finish()))
+    Ok(out.finish())
 }
 
 /// A complete entry, so apps have no reason to ask for more about a book.
@@ -331,10 +406,9 @@ fn entry(
     out: &mut String,
     item: &WorkSummary,
     work: &feed::Work,
-    downloads: &[feed::Download],
+    files: &[&feed::Download],
     genres: &[(String, String)],
 ) {
-    let files: Vec<_> = downloads.iter().filter(|d| d.work_id == item.id).collect();
     out.push_str("  <entry>\n");
     element(out, "id", &format!("urn:uuid:{}", item.id));
     element(out, "title", &item.title);
@@ -396,23 +470,25 @@ fn entry(
 }
 
 async fn authors(
+    Extension(format): Extension<Format>,
     State(app): State<Shared>,
     Reader(viewer): Reader,
     Query(selection): Query<Selection>,
 ) -> Reply {
-    grouped(&app, &viewer, selection, Group::Author).await
+    grouped(format, &app, &viewer, selection, Group::Author).await
 }
 
 async fn series(
+    Extension(format): Extension<Format>,
     State(app): State<Shared>,
     Reader(viewer): Reader,
     Query(selection): Query<Selection>,
 ) -> Reply {
-    grouped(&app, &viewer, selection, Group::Series).await
+    grouped(format, &app, &viewer, selection, Group::Series).await
 }
 
 /// A page of authors or series, each leading to its books.
-async fn grouped(app: &App, viewer: &Viewer, selection: Selection, group: Group) -> Reply {
+async fn grouped(format: Format, app: &App, viewer: &Viewer, selection: Selection, group: Group) -> Reply {
     let (path, title, parameter) = match group {
         Group::Author => ("/opds/authors", "Authors", "author"),
         Group::Series => ("/opds/series", "Series", "series"),
@@ -422,9 +498,9 @@ async fn grouped(app: &App, viewer: &Viewer, selection: Selection, group: Group)
     let (items, total) =
         feed::groups(&app.db.read, viewer, group, library, selection.page(), PAGE_SIZE).await?;
     let own = selection.href(path, selection.page());
-    let mut out = Feed::new(&format!("urn:shelfphonic:feed:{own}"), title, &own, NAVIGATION, now_ms());
-    link(out.body(), "up", "/opds", NAVIGATION);
-    paginate(out.body(), &selection, path, NAVIGATION, total, PAGE_SIZE);
+    let mut out = format.feed(&format!("urn:shelfphonic:feed:{own}"), title, &own, NAVIGATION);
+    out.link("up", "/opds", NAVIGATION);
+    paginate(&mut out, &selection, path, NAVIGATION, total, PAGE_SIZE);
     for item in items {
         let mut href = format!("/opds/books?{parameter}={}", encode(&item.id));
         if let Some(library) = library {
@@ -440,7 +516,7 @@ async fn grouped(app: &App, viewer: &Viewer, selection: Selection, group: Group)
             ACQUISITION,
         );
     }
-    Ok(xml(NAVIGATION, out.finish()))
+    Ok(out.finish())
 }
 
 async fn search_description(Reader(_): Reader) -> Response {

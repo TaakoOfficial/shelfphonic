@@ -87,7 +87,7 @@ Before letting other computers reach it, read
   but the browser estimates it from the percentage read.
 - Converting has only been tried in Chromium; Safari may refuse the web player's stream. Files in
   an S3 bucket or on a WebDAV server are never converted.
-- Tested support for OPDS reading apps, and OPDS 2.0
+- Tested support for OPDS reading apps
 - Kobo's built-in sync ([why](docs/decisions/0021-koreader-sync.md#kobo)), and KOReader sync tried on
   a real device
 - CBR comics

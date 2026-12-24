@@ -35,7 +35,7 @@ Server modules:
 | `import` | Reads an Audiobookshelf backup and matches its people and books to those here |
 | `jobs` | Durable queue, cancel, pause, resume, crash recovery |
 | `api` | Native `/api/v1` handlers. Thin: parse, authorize, call a module |
-| `opds` | The OPDS catalogue for reading apps. Writes Atom; asks `catalog` and `auth` for everything |
+| `opds` | The OPDS catalogue for reading apps. Writes Atom and JSON; asks `catalog` and `auth` for everything |
 | `koreader` | KOReader's progress sync: identifying ebooks, and translating places |
 | `metrics` | Counts for Prometheus, behind a token |
 | `web` | Embedded web client and security headers |

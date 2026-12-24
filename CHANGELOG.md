@@ -4,6 +4,7 @@
 
 First working version.
 
+- An OPDS 2.0 (JSON) catalogue at `/opds/v2`, alongside the OPDS 1.2 one.
 - Optional scheduled database backups with retention and Prometheus metrics. Manual,
   scheduled and pre-migration copies are verified before they get their final names.
 - Audiobookshelf-compatible apps can save PDF and CBZ pages and EPUB reading positions.

@@ -319,6 +319,7 @@ ebooks. No app has been tested yet, so one may not work as expected.
 1. Open **Settings, Reading apps**, give the app or device a name, enter your account password and
    choose **Create**. The new password is shown once.
 2. In the app, add an OPDS catalogue with the address on that page. It ends in `/opds`.
+   If the app supports OPDS 2.0, you can use that address with `/v2` added.
 3. Sign in with your username and the app password. Capitals and dashes don't matter.
 
 The catalogue has recently added books, all books, authors, series, search, and each library on its

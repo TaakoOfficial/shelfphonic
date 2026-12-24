@@ -285,6 +285,8 @@ async fn every_route_enforces_libraries_and_the_right_to_download() {
     ] {
         let (text, _) = parse(&get(path.into()).await);
         assert!(!text.contains("Secret") && !text.contains("Bob") && !text.contains(&secret), "{text}");
+        let json = document(&get(path.replacen("/opds", "/opds/v2", 1)).await, FEED).to_string();
+        assert!(!json.contains("Secret") && !json.contains("Bob") && !json.contains(&secret), "{json}");
     }
     for path in [
         format!("/opds/libraries/{secret}"),
@@ -293,6 +295,11 @@ async fn every_route_enforces_libraries_and_the_right_to_download() {
         format!("/opds/books?author={author}"),
         format!("/opds/covers/{hidden}"),
         format!("/opds/files/{file}"),
+        format!("/opds/v2/libraries/{secret}"),
+        format!("/opds/v2/books?library={secret}"),
+        format!("/opds/v2/publications/{hidden}"),
+        format!("/opds/v2/covers/{hidden}"),
+        format!("/opds/v2/files/{file}"),
     ] {
         assert_eq!(get(path.clone()).await.status, StatusCode::NOT_FOUND, "{path}");
     }
@@ -310,6 +317,17 @@ async fn every_route_enforces_libraries_and_the_right_to_download() {
         format!("/opds/covers/{hidden}"),
         format!("/opds/files/{file}"),
         "/opds/anything".to_owned(),
+        "/opds/v2".to_owned(),
+        "/opds/v2/".to_owned(),
+        "/opds/v2/libraries".to_owned(),
+        format!("/opds/v2/libraries/{open}"),
+        "/opds/v2/books".to_owned(),
+        "/opds/v2/recent".to_owned(),
+        "/opds/v2/authors".to_owned(),
+        "/opds/v2/series".to_owned(),
+        format!("/opds/v2/publications/{hidden}"),
+        format!("/opds/v2/covers/{hidden}"),
+        format!("/opds/v2/files/{file}"),
     ];
     for path in &routes {
         assert_eq!(fetch(&server, path, None).await.status, StatusCode::UNAUTHORIZED, "{path}");
@@ -346,4 +364,104 @@ async fn changing_your_own_password_revokes_app_passwords() {
     let reply = fetch(&server, "/opds", basic("admin", made["password"].as_str().unwrap())).await;
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
     assert_eq!(server.get("/auth/app-passwords").await.ok(), json!([]));
+}
+
+/// An OPDS 2.0 document of the given media type.
+#[track_caller]
+fn document(reply: &Reply, mime: &str) -> Value {
+    let text = String::from_utf8_lossy(&reply.bytes);
+    assert_eq!(reply.status, StatusCode::OK, "{text}");
+    assert_eq!(reply.headers["content-type"], mime);
+    assert_eq!(reply.headers["cache-control"], "private, no-store");
+    serde_json::from_slice(&reply.bytes).unwrap()
+}
+
+/// The addresses of the links with this relation.
+fn related<'a>(holder: &'a Value, rel: &str) -> Vec<&'a str> {
+    let links = holder["links"].as_array().unwrap();
+    links.iter().filter(|l| l["rel"] == rel).map(|l| l["href"].as_str().unwrap()).collect()
+}
+
+const FEED: &str = "application/opds+json";
+
+#[tokio::test]
+async fn the_json_catalogue_browses_searches_and_downloads() {
+    let server = Server::new().await;
+    epub(&server.media("books/a.epub"), "Ash &amp; Ember", "Ann Lee");
+    std::fs::write(server.media("books/a.pdf"), b"%PDF-1.4 a").unwrap();
+    server.library("Books", "books").await;
+    let secret = create(&server, &server.admin, "Reader").await;
+    let auth = || basic("admin", secret["password"].as_str().unwrap());
+    let get = async |path: String| fetch(&server, &path, auth()).await;
+
+    let root = document(&get("/opds/v2".into()).await, FEED);
+    assert_eq!(related(&root, "self"), ["/opds/v2"]);
+    assert_eq!(related(&root, "search"), ["/opds/v2/books{?query}"]);
+    // Every place the catalogue points to is itself part of the JSON catalogue.
+    for entry in root["navigation"].as_array().unwrap() {
+        let href = entry["href"].as_str().unwrap();
+        assert!(href.starts_with("/opds/v2/"), "{href}");
+        document(&get(href.to_owned()).await, FEED);
+    }
+    assert_eq!(document(&get("/opds/v2/".into()).await, FEED), root);
+
+    // What a person can type into a book has to stay within what the format allows.
+    let work = server.works("q=ash").await[0]["id"].as_str().unwrap().to_owned();
+    let change = json!({
+        "subtitle": "A story", "description": "About <embers>.", "genres": ["Fantasy"],
+        "series": [{ "name": "Fires", "sequence": "2.5" }]
+    });
+    server.patch(&format!("/works/{work}"), change).await.ok();
+
+    let found = document(&get("/opds/v2/books?query=ash".into()).await, FEED);
+    assert_eq!(found["metadata"]["numberOfItems"], 1);
+    assert_eq!(related(&found, "self"), ["/opds/v2/books?query=ash"]);
+    let book = &found["publications"][0];
+    assert_eq!(book["metadata"]["title"], "Ash & Ember");
+    assert_eq!(book["metadata"]["author"][0]["name"], "Ann Lee");
+    assert_eq!(book["metadata"]["identifier"], "urn:isbn:9780306406157");
+    assert_eq!(book["metadata"]["subject"], json!(["Fantasy"]));
+    assert_eq!(book["metadata"]["belongsTo"]["series"], json!([{ "name": "Fires", "position": 2.5 }]));
+    let downloads = related(book, ACQUIRE);
+    assert_eq!(downloads.len(), 2, "one per format: {book}");
+    for href in downloads {
+        assert!(href.starts_with("/opds/v2/files/"), "{href}");
+        assert_eq!(get(href.to_owned()).await.status, StatusCode::OK, "{href}");
+    }
+    for image in book["images"].as_array().unwrap() {
+        let cover = get(image["href"].as_str().unwrap().to_owned()).await;
+        assert_eq!(cover.headers["content-type"], "image/jpeg");
+    }
+    let own = related(book, "self")[0].to_owned();
+    assert_eq!(&document(&get(own).await, "application/opds-publication+json"), book);
+
+    // A search with no matches is still a feed with a way out of it.
+    let none = document(&get("/opds/v2/books?query=nothing-like-it".into()).await, FEED);
+    assert_eq!(none["metadata"]["numberOfItems"], 0);
+    assert!(none.get("publications").is_none(), "{none}");
+    assert_eq!(none["navigation"][0]["href"], "/opds/v2");
+
+    assert_eq!(get("/opds/v2/nothing".into()).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn the_json_catalogue_has_pages_that_keep_the_search() {
+    let server = Server::new().await;
+    for n in 0..53 {
+        epub(&server.media(&format!("books/{n:02}.epub")), &format!("Book {n:02}"), "Ann");
+    }
+    server.library("Books", "books").await;
+    let secret = create(&server, &server.admin, "Reader").await;
+    let auth = || basic("admin", secret["password"].as_str().unwrap());
+    let get = async |path: String| document(&fetch(&server, &path, auth()).await, FEED);
+
+    let first = get("/opds/v2/books?query=book".into()).await;
+    assert_eq!(first["publications"].as_array().unwrap().len(), 50);
+    assert_eq!(first["metadata"]["numberOfItems"], 53);
+    assert_eq!(related(&first, "next"), ["/opds/v2/books?query=book&page=2"]);
+    let second = get(related(&first, "next")[0].to_owned()).await;
+    assert_eq!(second["publications"].as_array().unwrap().len(), 3);
+    assert_eq!(second["metadata"]["currentPage"], 2);
+    assert_eq!(related(&second, "previous"), ["/opds/v2/books?query=book"]);
+    assert!(related(&second, "next").is_empty());
 }

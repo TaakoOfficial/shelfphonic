@@ -43,7 +43,7 @@ Ordered by priority within each phase.
 
 ## Phase 4: reading
 
-~~OPDS 1.2 catalogue~~ (done, [ADR 0011](../decisions/0011-opds.md)); try it with reading apps.
+~~OPDS 1.2 and 2.0 catalogues~~ (done, [ADR 0011](../decisions/0011-opds.md)); try it with reading apps.
 ~~EPUB, PDF and CBZ readers~~ (done, [ADR 0010](../decisions/0010-reading.md)); try them in Safari
 and on real phones; ~~exchange reading places with apps~~ (PDF, CBZ and EPUB, still to try with mobile clients); CBR, ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
 feeds, then video; ~~the app API~~ (done, try it with real apps), converting episodes not downloaded), ~~KOReader progress sync~~ (done, [ADR 0021](../decisions/0021-koreader-sync.md); try it on devices),

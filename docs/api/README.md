@@ -63,7 +63,8 @@ the changelog.
 
 ## OPDS catalogue
 
-For e-reader apps: OPDS 1.2 at `/opds`, outside `/api/v1` and not in the OpenAPI document. It takes
+For e-reader apps: OPDS 1.2 (Atom) at `/opds` and OPDS 2.0 (JSON) at `/opds/v2`, both outside
+`/api/v1` and not in the OpenAPI document. They take
 HTTP Basic with a username and an app password, which people make under Settings or at
 `/api/v1/auth/app-passwords`. See [ADR 0011](../decisions/0011-opds.md).
 
