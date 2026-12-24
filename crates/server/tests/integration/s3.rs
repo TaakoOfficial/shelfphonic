@@ -428,3 +428,30 @@ async fn metric(server: &Server, name: &str) {
 async fn uploaded(server: &Server) {
     metric(server, "shelfphonic_backup_upload_last_success_timestamp_seconds ").await;
 }
+
+#[tokio::test]
+async fn a_book_in_a_bucket_downloads_whole_or_not_at_all() {
+    let (bucket, endpoint) = Bucket::start().await;
+    for n in 1..=2 {
+        bucket.put(&format!("audio/Ann/Tides/0{n}.mp3"), |p| audio(p, 2, &[("album", "Tides")]));
+    }
+    let server = server().await;
+    server.post("/libraries", json!({ "name": "Remote", "s3": settings(&endpoint) })).await.ok();
+    scanned(&server).await;
+    let work = server.only_work().await;
+    let path = format!("/editions/{}/download", work["editions"][0]["id"].as_str().unwrap());
+
+    let found = crate::library::unzipped(&server.get(&path).await.bytes);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[1].1, bucket.0.lock().unwrap().objects["audio/Ann/Tides/02.mp3"]);
+
+    // The second file can't be fetched once the first has gone out: the download breaks off.
+    bucket.0.lock().unwrap().withheld.push("audio/Ann/Tides/02.mp3".into());
+    let request = axum::http::Request::get(format!("/api/v1{path}"))
+        .header("authorization", format!("Bearer {}", server.admin))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = tower::ServiceExt::oneshot(server.router.clone(), request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(axum::body::to_bytes(response.into_body(), usize::MAX).await.is_err());
+}

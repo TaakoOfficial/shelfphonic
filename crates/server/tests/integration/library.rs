@@ -1,6 +1,7 @@
 use axum::body::Body;
-use axum::http::Request;
+use axum::http::{Method, Request, StatusCode};
 use serde_json::{Value, json};
+use tower::ServiceExt;
 
 use crate::support::{Server, audio, epub, m4b, png};
 
@@ -274,4 +275,80 @@ async fn reads_what_an_fb2_book_says_and_reports_a_broken_mobi() {
     let broken = server.get(&format!("/works/{broken}")).await.ok();
     let error = broken["editions"][0]["files"][0]["error"].as_str().unwrap();
     assert!(error.contains("MOBI"), "{error}");
+}
+
+/// The names and contents of what is in a ZIP.
+pub(crate) fn unzipped(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    (0..archive.len())
+        .map(|n| {
+            let mut file = archive.by_index(n).unwrap();
+            let mut content = Vec::new();
+            std::io::Read::read_to_end(&mut file, &mut content).unwrap();
+            (file.name().unwrap().into_owned(), content)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_whole_book_is_downloaded_as_one_zip() {
+    let server = Server::new().await;
+    for (disc, name, seconds) in [("CD1", "01", 2), ("CD1", "02", 2), ("CD2", "01", 3)] {
+        audio(&server.media(&format!("lib/Ann/Tides/{disc}/{name}.mp3")), seconds, &[("album", "Tides")]);
+    }
+    // Padded, so that a download nobody reads can't have been written out whole.
+    let first = server.media("lib/Ann/Tides/CD1/01.mp3");
+    let mut padded = std::fs::read(&first).unwrap();
+    padded.resize(padded.len() + 4 * 1024 * 1024, 0);
+    std::fs::write(&first, padded).unwrap();
+    let library = server.library("Books", "lib").await;
+    let work = server.only_work().await;
+    let edition = &work["editions"][0];
+    let path = format!("/editions/{}/download", edition["id"].as_str().unwrap());
+
+    let reply = server.get(&path).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.headers["content-type"], "application/zip");
+    assert_eq!(reply.headers["content-disposition"], "attachment; filename*=UTF-8''Tides.zip");
+    let found = unzipped(&reply.bytes);
+    let names: Vec<&str> = found.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["CD1/01.mp3", "CD1/02.mp3", "CD2/01.mp3"]);
+    for (name, content) in &found {
+        let original = std::fs::read(server.media(&format!("lib/Ann/Tides/{name}"))).unwrap();
+        assert!(*content == original, "{name} came out changed");
+    }
+
+    server.send(Method::GET, &path, "", None).await.fails(401, "unauthorized");
+    let listener = server.user("listener", &[&library], false).await;
+    server.send(Method::GET, &path, &listener, None).await.fails(403, "forbidden");
+    let outsider = server.user("outsider", &[], true).await;
+    server.send(Method::GET, &path, &outsider, None).await.fails(404, "edition_not_found");
+
+    // Only so many at once: one that isn't being read holds its place.
+    let ask = || {
+        let request = Request::get(format!("/api/v1{path}"))
+            .header("authorization", format!("Bearer {}", server.admin))
+            .body(Body::empty())
+            .unwrap();
+        server.router.clone().oneshot(request)
+    };
+    let mut unread = Vec::new();
+    for _ in 0..4 {
+        let response = ask().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        unread.push(response);
+    }
+    server.get(&path).await.fails(503, "busy");
+    // Giving up frees the places.
+    drop(unread);
+    for n in 0.. {
+        if server.get(&path).await.status == StatusCode::OK {
+            break;
+        }
+        assert!(n < 200, "the places were not given back");
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+
+    std::fs::remove_file(server.media("lib/Ann/Tides/CD2/01.mp3")).unwrap();
+    server.get(&path).await.fails(404, "file_missing");
 }

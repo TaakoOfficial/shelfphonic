@@ -90,7 +90,7 @@ pub(crate) fn parse_range(header: Option<&str>, size: u64) -> Requested {
 }
 
 /// RFC 5987 encoding, so any file name survives.
-fn disposition(kind: &str, name: &str) -> String {
+pub(crate) fn disposition(kind: &str, name: &str) -> String {
     let mut encoded = String::new();
     for byte in name.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {

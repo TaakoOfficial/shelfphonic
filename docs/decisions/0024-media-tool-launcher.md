@@ -48,7 +48,10 @@ neither problem. It is the server's own program, so nothing has to be installed.
 ## What is not covered
 
 - **Windows** uses its job only to manage process lifetime. It has no OS-level memory, CPU,
-  network or filesystem limits for media tools.
+  network or filesystem limits for media tools. Memory and CPU limits belong on a job too, but
+  setting them needs a Windows call that is `unsafe` in Rust, which this project does not allow.
+  `win32job` 2.1 does not offer those two limits, and `job-limits` 0.1 only limits processes it
+  starts itself, a moment after they have begun (looked at in December 2026).
 - **macOS** gets the Unix limits only, as far as it honours them (the address space limit
   usually not), and no sandbox. It is not tried in CI.
 - The tool still runs as the server's user, without a namespace of its own.

@@ -150,6 +150,10 @@ you're at. Jumping takes a moment longer then. Nothing extra is stored, and the 
 changed. If converting fails too, or too many are being converted at once, the player says so and
 offers the file. Apps and downloads always get the original.
 
+A book in several files can be downloaded in one go: open its list of files and choose **Download
+all as one ZIP**. It is made while it is sent, so the browser can't say how long it will take, and
+a download that breaks off has to be started again. Four can run at once.
+
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,
 but it can't stop a determined listener from saving what their browser plays.
 

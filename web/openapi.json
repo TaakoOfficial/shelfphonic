@@ -2065,6 +2065,60 @@
         }
       }
     },
+    "/api/v1/editions/{id}/download": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Download every file of an edition as one ZIP, made while it is sent.",
+        "description": "The length isn't known beforehand and there are no byte ranges. A download that fails part\nway ends early. Four can run at once.",
+        "operationId": "files_archive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/editions/{id}/progress": {
       "get": {
         "tags": [

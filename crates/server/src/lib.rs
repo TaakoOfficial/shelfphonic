@@ -2,6 +2,7 @@
 
 mod abs;
 mod api;
+mod archive;
 mod audit;
 pub mod auth;
 mod backups;
@@ -67,6 +68,8 @@ pub struct App {
     transcodes: Arc<tokio::sync::Semaphore>,
     /// Who is waiting for a converted segment.
     converting: transcode::Waiting,
+    /// One place for each whole book that may be sent as an archive.
+    archiving: Arc<tokio::sync::Semaphore>,
     /// Held while part of a book is unpacked and sent, which takes memory.
     reading: Arc<tokio::sync::Semaphore>,
     podcasts: podcasts::Podcasts,
@@ -121,6 +124,7 @@ impl App {
             changes: broadcast::channel(256).0,
             transcodes: Arc::new(tokio::sync::Semaphore::new(config.max_transcodes)),
             converting: transcode::Waiting::default(),
+            archiving: Arc::new(tokio::sync::Semaphore::new(archive::AT_ONCE)),
             reading: Arc::new(tokio::sync::Semaphore::new(8)),
             podcasts: podcasts::Podcasts::new(&config)?,
             koreader: koreader::Sync::default(),

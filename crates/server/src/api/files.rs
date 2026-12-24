@@ -97,6 +97,21 @@ pub async fn content(
     serve(&app, file, "attachment", &request).await
 }
 
+/// Download every file of an edition as one ZIP, made while it is sent.
+///
+/// The length isn't known beforehand and there are no byte ranges. A download that fails part
+/// way ends early. Four can run at once.
+#[utoipa::path(get, path = "/editions/{id}/download", tag = "files", params(("id" = String, Path)),
+    responses((status = 200, content_type = "application/zip"), (status = 403, body = ErrorBody),
+              (status = 404, body = ErrorBody), (status = 503, body = ErrorBody)))]
+pub async fn archive(State(app): State<Shared>, viewer: Viewer, Path(id): Path<String>) -> Result<Response> {
+    let (title, files) = catalog::edition_files(&app.db.read, &viewer, &id).await?;
+    if !viewer.can_download() {
+        return Err(AppError::forbidden());
+    }
+    crate::archive::serve(&app, &title, files).await
+}
+
 /// Play an audio file. Needs no download permission. Supports byte ranges.
 #[utoipa::path(get, path = "/files/{id}/stream", tag = "files", params(("id" = String, Path)),
     responses((status = 200, content_type = "audio/*"), (status = 206, content_type = "audio/*"),

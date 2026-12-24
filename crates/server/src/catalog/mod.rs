@@ -784,6 +784,32 @@ pub async fn edition_length(
         .ok_or_else(|| AppError::not_found("edition_not_found", "That edition does not exist."))
 }
 
+/// A book's title and every file of one of its editions, in order, if the viewer may see it.
+pub async fn edition_files(
+    pool: &SqlitePool,
+    viewer: &Viewer,
+    edition_id: &str,
+) -> Result<(String, Vec<FileLocation>)> {
+    edition_length(pool, viewer, edition_id).await?;
+    let title: String =
+        sqlx::query_scalar("SELECT w.title FROM editions e JOIN works w ON w.id = e.work_id WHERE e.id = ?")
+            .bind(edition_id)
+            .fetch_one(pool)
+            .await?;
+    let files: Vec<FileLocation> = sqlx::query_as(
+        "SELECT l.id AS location_id, l.provider, l.path AS root, f.path, f.format
+         FROM media_files f JOIN storage_locations l ON l.id = f.location_id
+         WHERE f.edition_id = ? ORDER BY f.position",
+    )
+    .bind(edition_id)
+    .fetch_all(pool)
+    .await?;
+    if files.is_empty() {
+        return Err(AppError::not_found("file_missing", "This book has no files."));
+    }
+    Ok((title, files))
+}
+
 pub async fn list_authors(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<PersonSummary>> {
     let mut query = Builder::new(
         "SELECT p.id, p.name, COUNT(*) AS work_count

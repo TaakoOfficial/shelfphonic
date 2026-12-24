@@ -161,6 +161,7 @@ fn catalog(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(matching::accept_many))
         .routes(routes!(matching::cancel))
         .routes(routes!(files::content))
+        .routes(routes!(files::archive))
         .routes(routes!(files::stream))
         .routes(routes!(files::converted))
         .routes(routes!(imports::upload))

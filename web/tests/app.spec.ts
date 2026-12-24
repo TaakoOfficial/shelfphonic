@@ -150,6 +150,18 @@ test('plays a book and remembers the place', async ({ page }) => {
 	await signIn(page, 'admin');
 	const recent = page.getByRole('list', { name: 'Recently added' });
 	await recent.getByRole('link', { name: /Alice/ }).click();
+
+	// All its files at once.
+	await page.getByText('2 files').click();
+	const zipped = page.waitForEvent('download');
+	await page.getByRole('link', { name: 'Download all as one ZIP' }).click();
+	const archive = await zipped;
+	expect(archive.suggestedFilename()).toBe('Alice.zip');
+	const bytes = readFileSync(await archive.path());
+	// A ZIP ends with its index, which names both files.
+	expect(bytes.includes('1.mp3') && bytes.includes('2.mp3')).toBe(true);
+	expect(bytes.subarray(-22).readUInt32LE(0)).toBe(0x06054b50);
+	await accessible(page);
 	await page.getByRole('button', { name: 'Listen', exact: true }).click();
 	const bar = page.getByRole('region', { name: 'Player' });
 	const position = bar.getByLabel('Position');

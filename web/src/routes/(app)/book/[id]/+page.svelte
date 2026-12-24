@@ -316,6 +316,11 @@
 					<summary class="cursor-pointer py-2 font-medium">
 						{count(edition.files.length, 'file')}
 					</summary>
+					{#if edition.files.length > 1 && session.user?.can_download && edition.status === 'present'}
+						<a class="button mt-1" href="/api/v1/editions/{edition.id}/download" download>
+							<Download size={16} aria-hidden="true" />Download all as one ZIP
+						</a>
+					{/if}
 					<ul class="mt-1 max-w-2xl">
 						{#each edition.files as file (file.id)}
 							<li class="flex items-center justify-between gap-4 border-b border-line py-2">
