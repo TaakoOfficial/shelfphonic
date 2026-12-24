@@ -4,17 +4,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
 
+use super::podcasts::HistoryEpisode;
 use super::{Body, Path, Private, Query, Shared};
 use crate::auth::Viewer;
 use crate::catalog::{self, WorkSummary};
 use crate::db::now_ms;
 use crate::error::{ErrorBody, Result};
 use crate::listening::{self, Offline};
+use crate::podcasts;
 
 const PAGE: i64 = 50;
 
 /// What the web player calls itself in the history.
-const PLAYER: &str = "Shelfphonic web";
+pub(super) const PLAYER: &str = "Shelfphonic web";
 
 #[derive(Serialize, ToSchema)]
 pub struct Day {
@@ -34,7 +36,10 @@ pub struct Stretch {
     client: String,
     /// The device, as that program described it.
     device: String,
-    work: WorkSummary,
+    /// The book, unless this was a podcast.
+    work: Option<WorkSummary>,
+    /// The episode, if this was a podcast.
+    episode: Option<HistoryEpisode>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -79,11 +84,13 @@ pub async fn history(
     Query(query): Query<HistoryQuery>,
 ) -> Result<Private<History>> {
     let offset = query.page.unwrap_or(0).max(0).saturating_mul(PAGE);
-    let days = listening::days(&app.db, &viewer).await?;
-    let (sessions, total) = listening::history(&app.db, &viewer, PAGE, offset).await?;
-    let editions: Vec<String> = sessions.iter().map(|s| s.edition_id.clone()).collect();
+    let days = podcasts::days(&app.db, &viewer).await?;
+    let (sessions, total) = podcasts::history(&app.db, &viewer, PAGE, offset).await?;
+    let editions: Vec<String> = sessions.iter().filter_map(|s| s.edition_id.clone()).collect();
     let works: std::collections::HashMap<String, WorkSummary> =
         catalog::works_of_editions(&app.db.read, &viewer, &editions).await?.into_iter().collect();
+    let heard: Vec<&str> = sessions.iter().filter_map(|s| s.episode_id.as_deref()).collect();
+    let episodes = super::podcasts::history_episodes(&app.db, &heard).await?;
     let more = total > offset.saturating_add(PAGE);
     Ok(Private(History {
         days: days.into_iter().map(|(day, listened_ms)| Day { day, listened_ms }).collect(),
@@ -91,10 +98,14 @@ pub async fn history(
             .into_iter()
             .filter_map(|s| {
                 let text = |key: &str| s.device[key].as_str().unwrap_or_default().to_owned();
-                Some(Stretch {
+                let work = s.edition_id.as_ref().and_then(|id| works.get(id)).cloned();
+                let episode = s.episode_id.as_ref().and_then(|id| episodes.iter().find(|e| e.id == *id));
+                // A book the person may no longer see is left out.
+                (work.is_some() || episode.is_some()).then(|| Stretch {
                     client: text("clientName"),
                     device: text("deviceName"),
-                    work: works.get(&s.edition_id)?.clone(),
+                    work,
+                    episode: episode.cloned(),
                     id: s.id,
                     day: s.day,
                     listened_ms: s.listened_ms,

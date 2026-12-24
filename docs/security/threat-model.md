@@ -49,6 +49,9 @@ shell access to the host is out of scope.
 | Oversized EPUB or CBZ read in the browser | At most 50,000 entries, a cap on every entry read and on the pages of a comic; a picture is sent only if its first bytes say it is one | Done |
 | Hostile PDF | Drawn by pdf.js with no document scripts, forms or WebAssembly, and a cap on picture size; links and annotations aren't shown | Done |
 | XML entity expansion | The parser does not expand custom entities | Done |
+| Seeing what someone else listened to or finished | Statistics are only ever those of the signed-in account; there is no parameter to name another | Done |
+| Smart collections used to see into other libraries | Their books come from the same scoped query as every list; rules name one library the viewer can see | Done |
+| Search or saved rules used to exhaust the server | Words and conditions are capped; correcting a spelling reads the index's words, two at a time | Done |
 | Image bomb | Dimension and allocation limits before decode | Done |
 | Hostile audio container | FFprobe in its own process with timeout, output cap, demuxer allow-list, `file` protocol only, or `http` only for a file in a bucket | Done |
 | Other programs reading a remote file through the address a scan opens | Loopback only, at a random 256-bit path, closed once the file is read. Someone with a shell on the host could see the path, which is out of scope | Done |
@@ -59,8 +62,17 @@ shell access to the host is out of scope.
 | Access token in an address | Accepted only for files; 15 minutes | Done |
 | Secrets in logs | Tokens, passwords, app passwords, playback addresses and query strings are never logged | Done |
 | Vulnerable dependency | `cargo deny` and `pnpm audit` in CI | Done |
-| SSRF through feeds, covers, remote sources | One guarded client: public addresses only, plus networks the operator lists; never link-local or known cloud metadata addresses; names checked at each connection; no redirects or proxies | Done for S3 |
+| SSRF through feeds, covers, remote sources | One guarded client: public addresses only, plus networks the operator lists; never link-local or known cloud metadata addresses; names checked at each connection; no proxies. The client follows no redirects unless a feature allows them, and each is checked again; feeds are never followed from HTTPS to HTTP | Done for S3, Open Library and podcasts |
+| A feed sending the server into the private network | Its own allow list, empty by default, apart from the one for S3; see [ADR 0013](../decisions/0013-podcasts.md). A device on your network with a global IPv6 address counts as public: the host firewall has to cover that | Done |
+| Hostile feed, OPML file or show notes | Size, depth, field and item limits; custom entities never expanded; notes rebuilt from plain text and `http(s)` links, never shown as HTML | Done |
+| Podcast server sending something other than audio | Passed on under the server's own content type with `sandbox; default-src 'none'`; web pages refused | Done |
+| Podcasts used to fill the disk | A permission to subscribe or download; limits per episode and in all; bounded queue and episode list | Done |
+| Streaming used to exhaust the server | 32 episodes at once, 6 to a person; let go after 10 unread minutes | Done |
+| Private feed address leaking | Shown only to those who manage podcasts; left out of errors and logs; no password form accepted | Done |
 | Provider credentials at rest | AES-256-GCM with a key file outside the database, bound to the row; never returned by the API or logged | Done |
+| Looking up details telling an outside service about the household | Off until an administrator turns it on; only people who may edit; only what they type into the search is sent, with a `User-Agent` naming the application; covers are fetched by the server; see [ADR 0015](../decisions/0015-metadata.md) | Done, opt-in |
+| A provider's answer or redirect used to reach or exhaust the server | Guarded client; caps on size and time; one request a second with a short queue; redirects only to the provider and the Internet Archive; covers decoded within limits and re-encoded | Done |
+| Hostile Calibre record | The EPUB package parser: no custom entities, 8 MiB cap; descriptions reduced to text | Done |
 | Malicious plugin | WebAssembly isolation, declared permissions | Later |
 
 ## Accepted risks
@@ -78,6 +90,10 @@ shell access to the host is out of scope.
 - A proxy may log playback addresses and `?token=`. Both expire, but keep such logs private.
 - The limit on conversions is shared by everyone. One person can use all of it, and others then
   have to wait for a file their browser can't play.
+- Whoever manages podcasts can make the server fetch any public address, and any address on the
+  podcast allow list, and learns from the error whether it answered.
+- Feed addresses, which may hold a secret, are stored in the database unencrypted and are in
+  backups and OPML exports.
 - Reading apps send their app password with every request, readable on the network without HTTPS.
 - Someone who knows a username can, with 200 wrong passwords, stop that person signing in for ten
   minutes. Reading apps with the right app password keep working.

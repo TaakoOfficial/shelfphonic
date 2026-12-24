@@ -3,15 +3,18 @@
 //! Callers address objects by [`ObjectKey`] and never build paths themselves.
 
 mod cache;
+mod fetch;
 mod key;
 mod local;
 mod net;
 mod s3;
 
 pub use cache::{Cache, Cached};
+pub use fetch::{FetchError, Fetched};
 pub use key::{InvalidKey, ObjectKey};
 pub use local::LocalStorage;
-pub use net::{Outbound, OutboundError};
+pub use net::{Limits, Outbound, OutboundError};
+pub use reqwest::Url;
 pub use s3::{S3Config, S3Error, S3Storage};
 
 use std::path::PathBuf;

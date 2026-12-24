@@ -48,6 +48,11 @@ for listening.
 **Lists.** `/api/v1/lists` holds collections and playlists; `kind` and `library` filter it. An
 entry is an edition id. To reorder, `PATCH` the list with all its `edition_ids` in the new order.
 
+**Podcasts.** `/api/v1/podcasts` lists and, with the permission to add podcasts, adds them;
+`…/{id}` gives 50 episodes to a page. Play through `/api/v1/episodes/{id}/stream`, with byte
+ranges. `…/episodes/{id}/progress` works like the one for books, and a player reports listening with
+`PUT /api/v1/podcast-listening/{id}`. `…/podcasts/opml` exports and imports.
+
 **Importing.** `POST /api/v1/imports/audiobookshelf` takes the backup file as the request body and
 answers with a report of a trial run. Change who receives what with `…/{id}/preview`, and import
 with `…/{id}/apply`. For administrators.

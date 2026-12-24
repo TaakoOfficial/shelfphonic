@@ -53,7 +53,7 @@ pub struct ProgressReport {
 }
 
 /// Closing credits rarely get played to the last second.
-fn is_end(position: i64, duration: i64) -> bool {
+pub(crate) fn is_end(position: i64, duration: i64) -> bool {
     duration > 0 && position >= duration - (duration / 50).min(30_000)
 }
 

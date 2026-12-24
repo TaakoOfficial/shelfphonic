@@ -4,6 +4,8 @@
 pub mod edit;
 pub mod feed;
 pub mod items;
+pub mod rules;
+pub(crate) mod search;
 pub mod write;
 
 use std::collections::HashMap;
@@ -91,6 +93,8 @@ pub struct WorkPage {
     pub total: i64,
     pub page: i64,
     pub page_size: i64,
+    /// The search found little as typed, so close spellings are included, exact matches first.
+    pub close_matches: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -216,6 +220,9 @@ pub struct WorkQuery {
     /// Only books with an ebook in storage. Set by the OPDS catalogue, not by requests.
     #[serde(skip)]
     pub readable: bool,
+    /// The rules of a smart collection, with `library` set. Not set by requests.
+    #[serde(skip)]
+    pub rules: Option<rules::Rules>,
 }
 
 #[derive(Debug, Serialize, FromRow, ToSchema)]
@@ -252,18 +259,6 @@ pub fn push_scope(query: &mut Builder, viewer: &Viewer, column: &'static str) {
     }
 }
 
-/// Turns free text into an FTS5 expression. Each word is quoted, so nothing the user
-/// types is read as query syntax.
-pub(crate) fn fts_expression(input: &str) -> Option<String> {
-    let words: Vec<String> = input
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .take(12)
-        .map(|w| format!("\"{w}\"*"))
-        .collect();
-    (!words.is_empty()).then(|| words.join(" "))
-}
-
 #[derive(FromRow)]
 struct WorkRow {
     id: String,
@@ -277,11 +272,16 @@ struct WorkRow {
     cover_height: Option<i64>,
 }
 
-fn cover(hash: Option<String>, width: Option<i64>, height: Option<i64>) -> Option<Cover> {
+pub(crate) fn cover(hash: Option<String>, width: Option<i64>, height: Option<i64>) -> Option<Cover> {
     Some(Cover { version: hash?, width: width?, height: height? })
 }
 
-fn push_work_filters(query: &mut Builder, viewer: &Viewer, filter: &WorkQuery, fts: Option<&str>) {
+fn push_work_filters(
+    query: &mut Builder,
+    viewer: &Viewer,
+    filter: &WorkQuery,
+    fts: Option<&str>,
+) -> Result<()> {
     query.push(" FROM works w");
     if fts.is_some() {
         query.push(" JOIN works_fts ON works_fts.rowid = w.seq");
@@ -332,14 +332,19 @@ fn push_work_filters(query: &mut Builder, viewer: &Viewer, filter: &WorkQuery, f
         query.push(if available { " AND EXISTS" } else { " AND NOT EXISTS" });
         query.push(" (SELECT 1 FROM editions e WHERE e.work_id = w.id AND e.status = 'present')");
     }
+    if let (Some(wanted), Some(library)) = (&filter.rules, &filter.library) {
+        rules::push(query, viewer, library, wanted)?;
+    }
+    Ok(())
 }
 
 pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) -> Result<WorkPage> {
     let page = filter.page.unwrap_or(1).clamp(1, 1_000_000);
     let page_size = filter.page_size.unwrap_or(48).clamp(1, 200);
-    let empty = WorkPage { items: vec![], total: 0, page, page_size };
-    let fts = match filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-        Some(q) => match fts_expression(q) {
+    let empty = WorkPage { items: vec![], total: 0, page, page_size, close_matches: false };
+    let words = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    let mut fts = match words {
+        Some(q) => match search::expression(q) {
             Some(expression) => Some(expression),
             // Only punctuation: nothing can match.
             None => return Ok(empty),
@@ -347,9 +352,25 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
         None => None,
     };
 
-    let mut count = Builder::new("SELECT COUNT(*)");
-    push_work_filters(&mut count, viewer, filter, fts.as_deref());
-    let total: i64 = count.build_query_scalar().fetch_one(pool).await?;
+    let count = async |fts: Option<&str>| -> Result<i64> {
+        let mut query = Builder::new("SELECT COUNT(*)");
+        push_work_filters(&mut query, viewer, filter, fts)?;
+        Ok(query.build_query_scalar().fetch_one(pool).await?)
+    };
+    let mut total = count(fts.as_deref()).await?;
+    // What matched as typed, when close spellings have been added to it.
+    let mut exact = None;
+    if total < search::ENOUGH
+        && let Some(q) = words
+        && let Some(wider) = search::wider(pool, viewer, q, total == 0).await?
+    {
+        let more = count(Some(&wider)).await?;
+        if more > total {
+            total = more;
+            exact = fts.replace(wider);
+        }
+    }
+    let close_matches = exact.is_some();
     if total == 0 {
         return Ok(empty);
     }
@@ -358,7 +379,7 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
         "SELECT w.id, w.library_id, w.title, w.subtitle, w.published_year, w.created_at,
                 w.cover_hash, w.cover_width, w.cover_height",
     );
-    push_work_filters(&mut query, viewer, filter, fts.as_deref());
+    push_work_filters(&mut query, viewer, filter, fts.as_deref())?;
     let default = if fts.is_some() { WorkSort::Relevance } else { WorkSort::Title };
     let descending = filter.order == Some(Order::Desc);
     let direction = if descending { " DESC" } else { " ASC" };
@@ -407,6 +428,9 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
             if fts.is_none() {
                 return Err(AppError::invalid("invalid_sort", "Sorting by relevance needs a search."));
             }
+            if let Some(exact) = exact {
+                push_exact_first(&mut query, exact);
+            }
             query.push("bm25(works_fts, 10.0, 6.0, 4.0, 1.0), w.sort_title");
         }
     }
@@ -414,7 +438,15 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
     query.push(", w.id").push(direction);
     query.push(" LIMIT ").push_bind(page_size).push(" OFFSET ").push_bind((page - 1) * page_size);
     let rows: Vec<WorkRow> = query.build_query_as().fetch_all(pool).await?;
-    Ok(WorkPage { items: summarize(pool, viewer, rows).await?, total, page, page_size })
+    Ok(WorkPage { items: summarize(pool, viewer, rows).await?, total, page, page_size, close_matches })
+}
+
+/// Orders books that match what was typed before ones that match a correction of it.
+fn push_exact_first(query: &mut Builder, exact: String) {
+    query
+        .push("w.seq NOT IN (SELECT rowid FROM works_fts WHERE works_fts MATCH ")
+        .push_bind(exact)
+        .push("), ");
 }
 
 /// Work, edition, length, position, finished, when, and how much is read.
@@ -822,16 +854,4 @@ pub async fn list_genres(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Perso
     push_scope(&mut query, viewer, "w.library_id");
     query.push(" GROUP BY g.id ORDER BY g.name COLLATE NOCASE");
     Ok(query.build_query_as().fetch_all(pool).await?)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn search_text_is_never_query_syntax() {
-        assert_eq!(fts_expression("le guin").as_deref(), Some("\"le\"* \"guin\"*"));
-        assert_eq!(fts_expression("a\" OR title:*").as_deref(), Some("\"a\"* \"OR\"* \"title\"*"));
-        assert_eq!(fts_expression("\"*()"), None);
-    }
 }

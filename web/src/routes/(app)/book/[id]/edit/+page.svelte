@@ -6,6 +6,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { names, splitNames } from '#lib/format.ts';
 	import { Task } from '#lib/task.svelte.ts';
+	import LookUp from './LookUp.svelte';
 
 	let { data } = $props();
 	const work = $derived(data.work);
@@ -52,7 +53,19 @@
 		if (saved) await goto(`/book/${work.id}`);
 	}
 
+	/** Brings in what was applied from a lookup, keeping anything typed and not yet saved. */
+	async function refresh() {
+		const before = formOf(work);
+		await invalidateAll();
+		const after = formOf(data.work);
+		const changed = Object.entries(after).filter(
+			([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key as keyof typeof form])
+		);
+		Object.assign(form, Object.fromEntries(changed));
+	}
+
 	const FIELD_NAMES: Record<string, string> = {
+		cover: 'cover',
 		title: 'title',
 		subtitle: 'subtitle',
 		authors: 'authors',
@@ -158,6 +171,8 @@
 			<a class="button" href="/book/{work.id}">Cancel</a>
 		</div>
 	</form>
+
+	<LookUp {work} enabled={data.lookup.enabled} onapplied={refresh} />
 
 	{#if work.locked_fields.length > 0}
 		<section class="mt-12 border-t border-line pt-6">

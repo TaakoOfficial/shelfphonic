@@ -144,6 +144,9 @@ Restored without it, those libraries are still listed, and you enter their keys 
 reset it for them under **People**, or with `shelfphonic reset-two-factor USERNAME`, and they set
 it up again. The `cache` folder never needs a backup.
 
+Downloaded podcast episodes are in the `podcasts` folder of the data folder. The backup does not
+include them. Without them, those episodes are played from the podcast's server again.
+
 Codes depend on the time, so keep the server's clock set by the network. It may be up to half a
 minute out.
 

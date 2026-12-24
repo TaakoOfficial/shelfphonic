@@ -7,6 +7,7 @@
 	import { count } from '#lib/format.ts';
 	import { Task } from '#lib/task.svelte.ts';
 	import LibraryCard from './LibraryCard.svelte';
+	import LookupSetting from './LookupSetting.svelte';
 
 	let { data } = $props();
 	let name = $state('');
@@ -81,3 +82,5 @@
 		<button class="button button-main self-start" disabled={adding.busy}>Add and scan</button>
 	</form>
 </section>
+
+<LookupSetting enabled={data.lookup.enabled} />

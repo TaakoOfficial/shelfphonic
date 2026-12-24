@@ -14,6 +14,11 @@ the browser.
 | `SHELFPHONIC_METRICS_TOKEN` | none | At least 16 characters. When set, [`/metrics`](#metrics) answers requests that carry it. |
 | `SHELFPHONIC_APP_API` | `true` | `false` turns off the [API for Audiobookshelf apps](../abs-compatibility/README.md) |
 | `SHELFPHONIC_OUTBOUND_ALLOW` | none | Addresses or networks, separated by commas, on your own network that an S3 server may be at, such as `192.168.1.10`. Public addresses need no entry. Link-local and cloud metadata addresses are always refused. |
+| `SHELFPHONIC_OPENLIBRARY_URL`, `SHELFPHONIC_OPENLIBRARY_COVERS_URL` | `https://openlibrary.org`, `https://covers.openlibrary.org` | Where [looked-up details](../user-guide.md#looking-up-details) come from. Only needed for testing against a stand-in. Nothing is asked until an administrator turns it on. |
+| `SHELFPHONIC_PODCAST_ALLOW` | none | The same, for podcast feeds and their audio and artwork. Needed only for a feed on your own network. |
+| `SHELFPHONIC_PODCAST_MAX_MB` | `10240` | Space for downloaded podcast episodes in all, in the data folder |
+| `SHELFPHONIC_PODCAST_MAX_EPISODE_MB` | `500` | The largest episode that is downloaded or played |
+| `SHELFPHONIC_PODCAST_REFRESH_MINUTES` | `60` | Minutes between readings of each feed, 5 to 10080. `0` turns scheduled reading off; newly imported feeds are still read once. |
 | `SHELFPHONIC_CACHE_MB` | `10240` | Space for local copies of files that are in a bucket, kept in the data folder. It can be exceeded by the files fetched in the last minute. A larger single file can't be converted. |
 | `SHELFPHONIC_SCAN_WORKERS` | `2` | Books read at once during a scan, 1 to 32. Raise it for fast disks. |
 | `SHELFPHONIC_WATCH_DELAY` | `30` | Seconds a library folder must be quiet after a change before it is scanned, up to 3600. A folder that never goes quiet is scanned after ten times this. `0` turns watching off. |

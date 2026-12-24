@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 const PASSWORD = 'correct horse battery';
@@ -455,6 +457,63 @@ test('keeps playlists and plays them through', async ({ page }) => {
 	}
 });
 
+test('shows statistics from what was really heard', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.getByRole('link', { name: 'Statistics' }).click();
+	await expect(page).toHaveURL('/statistics');
+	await expect(page.getByRole('heading', { level: 1, name: 'Statistics' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Time listened' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Lewis Carroll' })).toBeVisible();
+	await page.getByText('Show as a table').click();
+	await expect(page.getByRole('table', { name: 'Time listened by day' })).toBeVisible();
+	await page.getByRole('radio', { name: 'Months' }).focus();
+	await page.keyboard.press('Space');
+	await expect(page.getByText('Listened in the last 12 months')).toBeVisible();
+	await accessible(page);
+	await page.setViewportSize({ width: 360, height: 760 });
+	const wider = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+	expect(wider).toBeLessThanOrEqual(0);
+});
+
+test('keeps a smart collection up to date by itself, and forgives typos', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/lists');
+	await page.getByRole('link', { name: 'New smart collection' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('New smart collection');
+	await page.getByLabel('Name').fill('Victorians');
+	await page.getByLabel('Value, Rules, condition 1').fill('Lewis Carroll');
+	await page.getByRole('button', { name: 'Show matches' }).click();
+	await expect(page.getByText('1 book match')).toBeVisible();
+	await page.getByRole('button', { name: 'Add a group' }).click();
+	await page.getByLabel('Detail, group 1, condition 1').focus();
+	await page.getByLabel('Detail, group 1, condition 1').selectOption('format');
+	await expect(page.getByLabel('Detail, group 1, condition 1')).toBeFocused();
+	await page.getByLabel('Match', { exact: true }).selectOption('any');
+	await page.getByLabel('Value, group 1, condition 1').selectOption('ebook');
+	await accessible(page);
+	await page.getByRole('button', { name: 'Save' }).click();
+
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Victorians');
+	await expect(page.getByText('Author is Lewis Carroll or (Format is Ebook)')).toBeVisible();
+	const books = page.getByRole('list', { name: 'Books' });
+	await expect(books.getByRole('link', { name: /Alice/ })).toBeVisible();
+	await expect(books.getByRole('link', { name: /Dracula/ })).toBeVisible();
+	await accessible(page);
+	await page.getByRole('button', { name: 'Edit rules' }).click();
+	await page.getByRole('button', { name: 'Remove group 1', exact: true }).click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(books.getByRole('link', { name: /Dracula/ })).toHaveCount(0);
+
+	await page.goto('/lists');
+	await expect(page.getByRole('link', { name: /Victorians/ })).toBeVisible();
+	await accessible(page);
+
+	await page.getByLabel('Search your books').fill('frankenstien');
+	await page.getByLabel('Search your books').press('Enter');
+	await expect(page.getByText('including similar spellings')).toBeVisible();
+	await expect(page.getByRole('link', { name: /Frankenstein/ })).toBeVisible();
+});
+
 test('imports from Audiobookshelf after showing what would happen', async ({ page }) => {
 	await signIn(page, 'admin');
 	await page.goto('/settings/import');
@@ -851,6 +910,10 @@ test('asks for a second step once it is set up, and lets an administrator reset 
 	await expect(page.getByRole('img', { name: 'QR code for your authenticator app' })).toBeVisible();
 	const key = (await page.getByTestId('totp-key').textContent()) ?? '';
 	await accessible(page);
+	// The previous code stops being accepted when the next half minute begins, so don't start
+	// just before one.
+	const left = 30_000 - (Date.now() % 30_000);
+	if (left < 5000) await page.waitForTimeout(left + 500);
 	await page.getByLabel('Code from the app').fill(authenticator(key, -1));
 	await page.getByRole('button', { name: 'Turn on' }).click();
 	const codes = page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem');
@@ -892,4 +955,167 @@ test('asks for a second step once it is set up, and lets an administrator reset 
 	await expect(page.getByText('two-step sign-in', { exact: false })).toHaveCount(0);
 	await page.context().clearCookies();
 	await signIn(page, 'careful');
+});
+
+test('looks up details only once an administrator allows it', async ({ page }) => {
+	await signIn(page, 'admin');
+	const openDracula = async () => {
+		await page.goto('/library?q=Dracula');
+		await page.getByRole('link', { name: /Dracula/ }).click();
+		await page.getByRole('link', { name: 'Edit details' }).click();
+		await expect(page.getByRole('heading', { name: 'Look up details' })).toBeVisible();
+	};
+	await openDracula();
+	await expect(page.getByText('Looking up details online is off.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Search Open Library' })).toHaveCount(0);
+
+	await page.getByRole('link', { name: 'Libraries', exact: true }).last().click();
+	await page.getByLabel('Allow searching Open Library').check();
+	await expect(page.getByRole('status')).toContainText('Looking up details is on.');
+	await accessible(page);
+
+	await openDracula();
+	await expect(page.getByText('sends the title and author below to Open Library')).toBeVisible();
+	await page.getByRole('button', { name: 'Search Open Library' }).press('Enter');
+	await page
+		.getByRole('list', { name: 'Matches' })
+		.getByRole('button', { name: 'Compare' })
+		.click();
+	// Gaps are ticked; what the book already says is left alone unless asked.
+	await expect(page.getByRole('checkbox', { name: /^Subtitle/ })).toBeChecked();
+	await expect(page.getByRole('checkbox', { name: 'Cover' })).toBeChecked();
+	await page.getByRole('checkbox', { name: /^Genres/ }).uncheck();
+	await expect(page.getByRole('img', { name: 'Cover found on Open Library' })).toBeVisible();
+	await accessible(page);
+	await page.setViewportSize({ width: 375, height: 740 });
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await page.getByRole('button', { name: 'Use chosen details' }).click();
+	await expect(page.getByRole('status')).toContainText('Details updated.');
+	await expect(page.getByLabel('Subtitle', { exact: true })).toHaveValue('A Mystery Story');
+	await expect(page.getByText('Scans leave these alone:')).toContainText('cover');
+});
+
+/** A podcast host on this machine, with one feed of two episodes. */
+async function podcastHost() {
+	const tone = execFileSync('ffmpeg', [
+		...['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'sine=duration=60'],
+		...['-b:a', '32k', '-f', 'mp3', '-']
+	]);
+	let base = '';
+	const item = (name: string, day: number) =>
+		`<item><title>${name}</title><guid>${name}</guid><pubDate>${day} Jun 2025 10:00:00 GMT</pubDate>
+		<itunes:duration>60</itunes:duration>
+		<description><![CDATA[<p>Notes for ${name}.<script>document.title='taken'</script></p>
+		<ul><li><a href="https://example.com/more">Read more</a></li></ul>]]></description>
+		<enclosure url="${base}/audio.mp3" type="audio/mpeg" length="${tone.length}"/></item>`;
+	const server = createServer((request, response) => {
+		if (request.url === '/feed') {
+			response.writeHead(200, { 'content-type': 'application/rss+xml' });
+			response.end(`<?xml version="1.0"?><rss version="2.0" xmlns:itunes="i"><channel>
+				<title>The Night Show</title><itunes:author>Ada Host</itunes:author>
+				<description>Talk after dark.</description>
+				${item('The first night', 1)}${item('The second night', 2)}</channel></rss>`);
+			return;
+		}
+		const asked = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
+		const start = asked ? Number(asked[1]) : 0;
+		const end = asked?.[2] ? Math.min(Number(asked[2]) + 1, tone.length) : tone.length;
+		response.writeHead(asked ? 206 : 200, {
+			'content-type': 'audio/mpeg',
+			'content-length': end - start,
+			'accept-ranges': 'bytes',
+			...(asked && { 'content-range': `bytes ${start}-${end - 1}/${tone.length}` })
+		});
+		response.end(tone.subarray(start, end));
+	});
+	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+	const address = server.address();
+	base = `http://127.0.0.1:${typeof address === 'object' ? address?.port : 0}`;
+	return { feed: `${base}/feed`, close: () => server.close() };
+}
+
+test('subscribes to a podcast, plays it and keeps the place', async ({ page }) => {
+	const host = await podcastHost();
+	try {
+		await signIn(page, 'admin');
+		await page.getByRole('link', { name: 'Podcasts' }).first().click();
+		await expect(page.getByText('No podcasts yet.')).toBeVisible();
+		await accessible(page);
+
+		await page.getByRole('button', { name: 'Add a podcast' }).click();
+		await page.getByLabel('Feed address').fill(`${host.feed}-wrong`);
+		await page.getByRole('button', { name: 'Subscribe' }).click();
+		await expect(page.getByRole('alert')).toBeVisible();
+		await page.getByLabel('Feed address').fill(host.feed);
+		await page.getByLabel('Download new episodes').check();
+		await accessible(page);
+		await page.getByRole('button', { name: 'Subscribe' }).click();
+
+		await expect(page.getByRole('heading', { level: 1, name: 'The Night Show' })).toBeVisible();
+		const newest = page.getByRole('listitem').filter({ hasText: 'The second night' });
+		await expect(newest.getByText('On the server')).toBeVisible({ timeout: 20_000 });
+		const older = page.getByRole('listitem').filter({ hasText: 'The first night' });
+		await older.getByRole('button', { name: 'Show notes' }).click();
+		await expect(older.getByText('Notes for The first night.')).toBeVisible();
+		await expect(older.getByRole('link', { name: 'Read more' })).toHaveAttribute('rel', /noopener/);
+		await accessible(page);
+
+		// Played from the podcast's own server, through this one.
+		await older.getByRole('button', { name: 'Play The first night' }).click();
+		const bar = page.getByRole('region', { name: 'Player' });
+		const position = bar.getByLabel('Position');
+		const seconds = async () => Number(await position.inputValue()) / 1000;
+		await expect.poll(seconds).toBeGreaterThanOrEqual(1);
+		await position.fill('30000');
+		await expect.poll(seconds).toBeGreaterThanOrEqual(31);
+		await bar.getByRole('button', { name: 'Pause' }).click();
+		await expect(older.getByRole('button', { name: 'Resume The first night' })).toBeVisible();
+		await expect(older).toContainText('left');
+
+		await page.goto('/');
+		await expect(page.getByRole('heading', { name: 'Continue listening' })).toBeVisible();
+		await expect(page.getByText('The first night')).toBeVisible();
+		await accessible(page);
+		await page.getByRole('button', { name: 'Continue', exact: true }).click();
+		await expect.poll(seconds).toBeGreaterThanOrEqual(31);
+		await bar.getByRole('button', { name: 'Close player' }).click();
+
+		await page.goto('/settings/listening');
+		await expect(page.getByRole('link', { name: /The first night/ })).toBeVisible();
+		await accessible(page);
+
+		await page.goto('/podcasts');
+		const exported = page.waitForEvent('download');
+		await page.getByRole('link', { name: 'Export OPML' }).click();
+		expect((await exported).suggestedFilename()).toBe('podcasts.opml');
+		await page.getByLabel('OPML file').setInputFiles({
+			name: 'mine.opml',
+			mimeType: 'text/x-opml',
+			buffer: Buffer.from(`<opml><body><outline xmlUrl="${host.feed}"/></body></opml>`)
+		});
+		await expect(page.getByRole('status')).toContainText('1 was here already.');
+		await accessible(page);
+
+		await page.setViewportSize({ width: 360, height: 780 });
+		await page.getByRole('link', { name: /The Night Show/ }).click();
+		await newest.getByRole('button', { name: 'Mark as played' }).click();
+		await expect(newest.getByText('Played', { exact: true })).toBeVisible();
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+			360
+		);
+		await accessible(page);
+		await newest.getByRole('button', { name: 'Remove download' }).click();
+		await expect(newest.getByRole('button', { name: 'Download to server' })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Remove podcast' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Remove podcast' }).click();
+		await expect(page).toHaveURL('/podcasts');
+		await expect(page.getByText('No podcasts yet.')).toBeVisible();
+	} finally {
+		host.close();
+	}
 });

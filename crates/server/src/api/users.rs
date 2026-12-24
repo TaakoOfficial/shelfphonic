@@ -28,6 +28,8 @@ struct Account {
     can_download: bool,
     can_edit: bool,
     all_libraries: bool,
+    /// Whether they may add podcasts and download episodes.
+    can_manage_podcasts: bool,
     /// Whether signing in also asks for a code.
     two_factor: bool,
     created_at: i64,
@@ -45,6 +47,8 @@ pub struct NewUser {
     can_edit: bool,
     all_libraries: bool,
     #[serde(default)]
+    can_manage_podcasts: bool,
+    #[serde(default)]
     library_ids: Vec<String>,
 }
 
@@ -60,6 +64,7 @@ pub struct UserPatch {
     can_download: Option<bool>,
     can_edit: Option<bool>,
     all_libraries: Option<bool>,
+    can_manage_podcasts: Option<bool>,
     library_ids: Option<Vec<String>>,
 }
 
@@ -78,7 +83,7 @@ fn name_taken(error: sqlx::Error) -> AppError {
 
 async fn load(app: &Shared, id: Option<&str>) -> Result<Vec<User>> {
     let accounts: Vec<Account> = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.is_active, u.can_download, u.can_edit, u.all_libraries,
+        "SELECT u.id, u.username, u.role, u.is_active, u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts,
                 EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL) AS two_factor,
                 u.created_at, (SELECT MAX(last_used_at) FROM sessions WHERE user_id = u.id) AS last_seen_at
          FROM users u WHERE ?1 IS NULL OR u.id = ?1 ORDER BY u.username",
@@ -148,8 +153,8 @@ pub async fn create(
     let mut tx = app.db.write.begin().await?;
     sqlx::query(
         "INSERT INTO users (id, username, password_hash, role, can_download, can_edit, all_libraries,
-                            created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+                            created_at, updated_at, can_manage_podcasts)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
     )
     .bind(&id)
     .bind(username)
@@ -159,6 +164,7 @@ pub async fn create(
     .bind(body.can_edit)
     .bind(body.all_libraries)
     .bind(now)
+    .bind(body.can_manage_podcasts)
     .execute(&mut *tx)
     .await
     .map_err(name_taken)?;
@@ -191,7 +197,8 @@ pub async fn update(
         "UPDATE users SET username = COALESCE(?2, username), role = COALESCE(?3, role),
            is_active = COALESCE(?4, is_active), can_download = COALESCE(?5, can_download),
            can_edit = COALESCE(?6, can_edit), all_libraries = COALESCE(?7, all_libraries),
-           password_hash = COALESCE(?8, password_hash), updated_at = ?9
+           password_hash = COALESCE(?8, password_hash), updated_at = ?9,
+           can_manage_podcasts = COALESCE(?10, can_manage_podcasts)
          WHERE id = ?1",
     )
     .bind(&id)
@@ -203,6 +210,7 @@ pub async fn update(
     .bind(body.all_libraries)
     .bind(&hash)
     .bind(now)
+    .bind(body.can_manage_podcasts)
     .execute(&mut *tx)
     .await
     .map_err(name_taken)?;

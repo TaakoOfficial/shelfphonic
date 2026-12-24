@@ -1,6 +1,7 @@
 //! Reads EPUB package metadata. Nothing is unpacked to disk, and every entry read is
 //! capped no matter what size the archive claims.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use quick_xml::Reader;
@@ -11,6 +12,12 @@ use crate::text::{self, clean};
 use crate::{BookTags, MediaError, SeriesTag, cover};
 
 pub(crate) const MAX_XML: u64 = 8 * 1024 * 1024;
+
+/// Far more than a real book says about itself. What comes after is ignored.
+const MAX_ELEMENTS: usize = 5_000;
+const MAX_PEOPLE: usize = 50;
+/// The longest title or name that is believed, in bytes.
+const MAX_NAME: usize = 1_000;
 
 #[derive(Debug, Default)]
 pub struct EpubInfo {
@@ -109,6 +116,7 @@ struct Element {
     role: Option<String>,
     property: Option<String>,
     refines: Option<String>,
+    scheme: Option<String>,
     text: String,
 }
 
@@ -123,6 +131,8 @@ pub(crate) struct ManifestItem {
 #[derive(Debug, Default)]
 pub(crate) struct Package {
     elements: Vec<Element>,
+    /// EPUB 3 `<meta refines="#id" property="...">`, looked up by id and property.
+    refinements: HashMap<(String, String), String>,
     /// EPUB 2 `<meta name="..." content="..."/>`
     named: Vec<(String, String)>,
     pub(crate) manifest: Vec<ManifestItem>,
@@ -169,6 +179,7 @@ impl Package {
                                     role: attribute(&tag, "role"),
                                     property: attribute(&tag, "property"),
                                     refines: attribute(&tag, "refines"),
+                                    scheme: attribute(&tag, "scheme"),
                                     text: String::new(),
                                     name,
                                 });
@@ -183,7 +194,8 @@ impl Package {
                         in_metadata = false;
                     }
                     if open.as_ref().is_some_and(|e| e.name == name.as_ref()) {
-                        package.elements.extend(open.take());
+                        let element = open.take().filter(|_| package.elements.len() < MAX_ELEMENTS);
+                        package.elements.extend(element);
                     }
                 }
                 Event::Text(text) => {
@@ -207,7 +219,10 @@ impl Package {
                         }
                     }
                 }
-                Event::Eof => return Ok(package),
+                Event::Eof => {
+                    package.index_refinements();
+                    return Ok(package);
+                }
                 _ => {}
             }
             buffer.clear();
@@ -222,16 +237,19 @@ impl Package {
         self.all(name).find_map(|e| clean(&e.text))
     }
 
-    /// EPUB 3 `<meta refines="#id" property="...">`
+    /// Built once: searching every element for each title and person would take minutes
+    /// on a file written to have thousands of them.
+    fn index_refinements(&mut self) {
+        for element in &self.elements {
+            let id = element.refines.as_deref().and_then(|r| r.strip_prefix('#'));
+            if let (Some(id), Some(property), Some(text)) = (id, &element.property, clean(&element.text)) {
+                self.refinements.entry((id.to_owned(), property.clone())).or_insert(text);
+            }
+        }
+    }
+
     fn refinement(&self, id: Option<&str>, property: &str) -> Option<String> {
-        let id = id?;
-        self.elements
-            .iter()
-            .find(|e| {
-                e.property.as_deref() == Some(property)
-                    && e.refines.as_deref().and_then(|r| r.strip_prefix('#')) == Some(id)
-            })
-            .and_then(|e| clean(&e.text))
+        self.refinements.get(&(id?.to_owned(), property.to_owned())).cloned()
     }
 
     fn named(&self, key: &str) -> Option<String> {
@@ -275,7 +293,16 @@ impl Package {
             })
     }
 
-    fn into_tags(self) -> BookTags {
+    /// Each identifier with what it says it is, or "".
+    pub(crate) fn identifiers(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.all("identifier").map(|e| (e.scheme.as_deref().unwrap_or_default(), e.text.as_str()))
+    }
+
+    pub(crate) fn subjects(&self) -> impl Iterator<Item = &str> {
+        self.all("subject").map(|e| e.text.as_str())
+    }
+
+    pub(crate) fn into_tags(self) -> BookTags {
         let mut authors = Vec::new();
         let mut narrators = Vec::new();
         for person in self.all("creator").chain(self.all("contributor")) {
@@ -290,16 +317,18 @@ impl Package {
                 _ => continue,
             };
             // One element is one person, so a comma here means "Last, First".
-            list.extend(clean(&person.text));
+            if list.len() < MAX_PEOPLE {
+                list.extend(name(&person.text));
+            }
         }
 
         let mut title = None;
         let mut subtitle = None;
         for element in self.all("title") {
             match self.refinement(element.id.as_deref(), "title-type").as_deref() {
-                Some("subtitle") => subtitle = subtitle.or_else(|| clean(&element.text)),
-                Some("main") => title = clean(&element.text),
-                _ => title = title.or_else(|| clean(&element.text)),
+                Some("subtitle") => subtitle = subtitle.or_else(|| name(&element.text)),
+                Some("main") => title = name(&element.text),
+                _ => title = title.or_else(|| name(&element.text)),
             }
         }
 
@@ -318,6 +347,11 @@ impl Package {
             genres: self.all("subject").filter_map(|e| clean(&e.text)).take(20).collect(),
         }
     }
+}
+
+/// A title or a person's name.
+fn name(raw: &str) -> Option<String> {
+    clean(raw).filter(|v| v.len() <= MAX_NAME)
 }
 
 /// Calibre writes "3.0" for the third book.
@@ -391,6 +425,20 @@ mod tests {
         assert_eq!(tags.authors, ["Le Guin, Ursula K."]);
         let series = tags.series.unwrap();
         assert_eq!((series.name.as_str(), series.sequence.as_deref()), ("Hainish & Co", Some("3")));
+    }
+
+    #[test]
+    fn a_crowded_package_is_read_quickly_and_cut_short() {
+        let people: String =
+            (0..50_000).map(|i| format!(r##"<creator id="c{i}">Person {i}</creator>"##)).collect();
+        let long = "x".repeat(MAX_NAME + 1);
+        let opf =
+            format!("<package><metadata><title>{long}</title><title>T</title>{people}</metadata></package>");
+        let package = Package::parse(opf.as_bytes()).unwrap();
+        assert_eq!(package.elements.len(), MAX_ELEMENTS);
+        let tags = package.into_tags();
+        assert_eq!(tags.title.as_deref(), Some("T"));
+        assert_eq!(tags.authors.len(), MAX_PEOPLE);
     }
 
     #[test]

@@ -15,7 +15,7 @@ pub struct MergeRequest {
     work_ids: Vec<String>,
 }
 
-fn require_editor(viewer: &Viewer) -> Result<()> {
+pub(super) fn require_editor(viewer: &Viewer) -> Result<()> {
     if viewer.can_edit() { Ok(()) } else { Err(AppError::forbidden()) }
 }
 

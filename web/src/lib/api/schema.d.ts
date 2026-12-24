@@ -435,6 +435,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/episodes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An episode with its show notes */
+        get: operations["podcasts_episode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/episodes/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep a copy of an episode on the server */
+        post: operations["podcasts_download"];
+        /** Remove the server's copy of an episode, or stop downloading it */
+        delete: operations["podcasts_discard"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/episodes/{id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your position in an episode, or null if you have not started it */
+        get: operations["podcasts_progress"];
+        /** Save your position. The answer is a newer position if the server already has one. */
+        put: operations["podcasts_report"];
+        post?: never;
+        /** Forget your position, so the episode counts as not played */
+        delete: operations["podcasts_forget"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/episodes/{id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Play an episode, from the server's copy or passed on from the podcast's server. */
+        get: operations["podcasts_stream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/{id}/content": {
         parameters: {
             query?: never;
@@ -661,6 +732,23 @@ export interface paths {
         put?: never;
         /** Continue a paused scan */
         post: operations["system_resume_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/languages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The languages a library's books are in, to suggest in rules */
+        get: operations["books_languages"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -916,6 +1004,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether details of books may be looked up online */
+        get: operations["metadata_settings"];
+        /** Turn looking up details online on or off */
+        put: operations["metadata_save_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/metadata/covers/{cover_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A match's cover, to look at before choosing it. Fetched by the server, so that the
+         *     person's own device never contacts Open Library.
+         */
+        get: operations["metadata_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/narrators": {
         parameters: {
             query?: never;
@@ -927,6 +1053,129 @@ export interface paths {
         get: operations["books_narrators"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/podcast-listening/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Report a stretch of listening to an episode, for your history. */
+        put: operations["podcasts_heard"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/podcasts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All podcasts */
+        get: operations["podcasts_list"];
+        put?: never;
+        /** Subscribe to a feed */
+        post: operations["podcasts_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/podcasts/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Episodes you have begun and not finished */
+        get: operations["podcasts_started"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/podcasts/opml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The subscriptions as an OPML file. It holds feed addresses, which may be private. */
+        get: operations["podcasts_export"];
+        put?: never;
+        /** Subscribe to the feeds in an OPML file */
+        post: operations["podcasts_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/podcasts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A podcast and its episodes */
+        get: operations["podcasts_get"];
+        put?: never;
+        post?: never;
+        /** Unsubscribe. Downloads and everyone's places in its episodes are removed. */
+        delete: operations["podcasts_remove"];
+        options?: never;
+        head?: never;
+        /** Change how a podcast is downloaded */
+        patch: operations["podcasts_update"];
+        trace?: never;
+    };
+    "/api/v1/podcasts/{id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A podcast's artwork */
+        get: operations["podcasts_cover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/podcasts/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read the feed again now */
+        post: operations["podcasts_refresh"];
         delete?: never;
         options?: never;
         head?: never;
@@ -962,6 +1211,94 @@ export interface paths {
         put?: never;
         /** Create the first administrator and sign in */
         post: operations["session_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/smart-collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Smart collections you can see */
+        get: operations["smart-collections_all"];
+        put?: never;
+        /** Save rules as a smart collection */
+        post: operations["smart-collections_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/smart-collections/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try rules before saving them */
+        post: operations["smart-collections_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/smart-collections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One smart collection and its rules */
+        get: operations["smart-collections_get"];
+        put?: never;
+        post?: never;
+        /** Delete a smart collection. The books stay. */
+        delete: operations["smart-collections_delete"];
+        options?: never;
+        head?: never;
+        /** Rename a smart collection or change its rules */
+        patch: operations["smart-collections_update"];
+        trace?: never;
+    };
+    "/api/v1/smart-collections/{id}/works": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The books that match now */
+        get: operations["smart-collections_works"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your own listening and finished books */
+        get: operations["statistics_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1082,6 +1419,41 @@ export interface paths {
         };
         /** A book's cover */
         get: operations["files_cover"];
+        /** Give a book the cover of a match. Scans then leave the cover alone. */
+        put: operations["metadata_use_cover"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/works/{id}/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Open Library for a book, to copy details from */
+        get: operations["metadata_matches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/works/{id}/matches/{match_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a search leaves out about one match */
+        get: operations["metadata_match_detail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1115,6 +1487,8 @@ export interface components {
             all_libraries: boolean;
             can_download: boolean;
             can_edit: boolean;
+            /** @description Whether they may add podcasts and download episodes. */
+            can_manage_podcasts: boolean;
             /** Format: int64 */
             created_at: number;
             id: string;
@@ -1202,12 +1576,24 @@ export interface components {
             edition_ids?: string[] | null;
             name?: string | null;
         };
+        /** @description Fields left out stay as they are. */
+        ChangeSmartCollection: {
+            /** @description Empty text removes it. */
+            description?: string | null;
+            name?: string | null;
+            rules?: components["schemas"]["Rules"] | null;
+        };
         Chapter: {
             /** Format: int64 */
             end_ms: number;
             /** Format: int64 */
             start_ms: number;
             title: string;
+        };
+        Condition: {
+            field: components["schemas"]["Field"];
+            op: components["schemas"]["Op"];
+            value: string;
         };
         Cover: {
             /** Format: int64 */
@@ -1217,12 +1603,27 @@ export interface components {
             /** Format: int64 */
             width: number;
         };
+        CoverChoice: {
+            /**
+             * Format: int64
+             * @description A match's `cover_id`.
+             */
+            cover_id: number;
+        };
         CreateList: {
             description?: string | null;
             edition_ids?: string[];
             kind: components["schemas"]["ListKind"];
             library_id: string;
             name: string;
+        };
+        CreateSmartCollection: {
+            description?: string | null;
+            library_id: string;
+            name: string;
+            rules: components["schemas"]["Rules"];
+            /** @description For everyone with the library. Needs permission to edit book details. */
+            shared?: boolean;
         };
         CreatedAppPassword: components["schemas"]["AppPassword"] & {
             /** @description Shown only in this answer. */
@@ -1234,6 +1635,8 @@ export interface components {
             /** Format: int64 */
             listened_ms: number;
         };
+        /** @enum {string} */
+        Download: "none" | "queued" | "downloading" | "done" | "failed";
         Edition: {
             asin?: string | null;
             chapters: components["schemas"]["Chapter"][];
@@ -1287,6 +1690,77 @@ export interface components {
         };
         /** @enum {string} */
         EditionStatus: "present" | "missing";
+        Episode: {
+            /** @description The kind of audio, such as `audio/mpeg`. */
+            audio_type: string;
+            /** @description Whether the server keeps a copy. */
+            download: components["schemas"]["Download"];
+            /** @description Why downloading failed. Only for those who manage podcasts. */
+            download_error?: string | null;
+            /** Format: int64 */
+            duration_ms?: number | null;
+            id: string;
+            /** Format: int64 */
+            number?: number | null;
+            podcast_id: string;
+            progress?: components["schemas"]["Progress"] | null;
+            /**
+             * Format: int64
+             * @description Milliseconds since the Unix epoch, or 0 if the feed does not say.
+             */
+            published_at: number;
+            /** Format: int64 */
+            season?: number | null;
+            /**
+             * Format: int64
+             * @description Size of the server's copy, or else what the feed says.
+             */
+            size?: number | null;
+            title: string;
+        };
+        EpisodeDetail: {
+            cover?: components["schemas"]["Cover"] | null;
+            episode: components["schemas"]["Episode"];
+            notes: components["schemas"]["NoteBlock"][];
+            podcast_title: string;
+        };
+        EpisodeListening: {
+            /** Format: int64 */
+            age_ms: number;
+            /**
+             * Format: int64
+             * @description How long ago it began and was last heard.
+             */
+            began_age_ms: number;
+            /** @description The listener's calendar day, `YYYY-MM-DD`. */
+            day: string;
+            episode_id: string;
+            /**
+             * Format: int64
+             * @description Time spent listening in the whole stretch so far.
+             */
+            listened_ms: number;
+            /** Format: int64 */
+            position_ms: number;
+            /** Format: int64 */
+            start_ms: number;
+        };
+        EpisodeReport: {
+            /**
+             * Format: int64
+             * @description How long ago the person was at this position.
+             */
+            age_ms?: number;
+            /**
+             * Format: int64
+             * @description The length as the player measured it, which feeds often get wrong.
+             */
+            duration_ms?: number | null;
+            /** @description Leave out to let the server decide: the last moments count as finished. */
+            finished?: boolean | null;
+            /** Format: int64 */
+            position_ms: number;
+        };
         ErrorBody: {
             error: components["schemas"]["ErrorDetail"];
         };
@@ -1295,6 +1769,13 @@ export interface components {
             code: string;
             /** @description Explanation for people. */
             message: string;
+        };
+        /** @enum {string} */
+        Field: "author" | "narrator" | "series" | "genre" | "format" | "language" | "year" | "added" | "progress";
+        FinishedBook: {
+            /** Format: int64 */
+            finished_at: number;
+            work: components["schemas"]["WorkSummary"];
         };
         FolderMatch: {
             books: number;
@@ -1309,6 +1790,10 @@ export interface components {
             /** @description As the other server knew it. */
             path: string;
         };
+        Group: {
+            conditions: components["schemas"]["Condition"][];
+            match: components["schemas"]["MatchMode"];
+        };
         History: {
             /** @description Every day with listening, oldest first. */
             days: components["schemas"]["Day"][];
@@ -1316,6 +1801,15 @@ export interface components {
             more: boolean;
             /** @description Newest first, 50 to a page. */
             sessions: components["schemas"]["Stretch"][];
+        };
+        /** @description The episode behind an entry of the listening history. */
+        HistoryEpisode: {
+            /** @description The artwork's version, if the podcast has any. */
+            cover_version?: string | null;
+            id: string;
+            podcast_id: string;
+            podcast_title: string;
+            title: string;
         };
         /** @description People left out are matched by username, or get a new account. */
         ImportChoices: {
@@ -1338,6 +1832,14 @@ export interface components {
             /** @description The first 300 of those. */
             problems: components["schemas"]["BookProblem"][];
             source_version?: string | null;
+        };
+        Imported: {
+            /** @description Feeds added. Their episodes appear as each is read. */
+            added: number;
+            /** @description Already subscribed to. */
+            already: number;
+            /** @description Addresses that may not be connected to. */
+            refused: number;
         };
         Job: {
             /** Format: int64 */
@@ -1414,6 +1916,23 @@ export interface components {
         };
         /** @enum {string} */
         ListKind: "collection" | "playlist";
+        Listened: {
+            /** Format: int64 */
+            books: number;
+            id: string;
+            /**
+             * Format: int64
+             * @description Time spent on their books. A book by two people counts for both.
+             */
+            listened_ms: number;
+            name: string;
+        };
+        ListenedDay: {
+            /** @description `YYYY-MM-DD`, where the listener was. */
+            day: string;
+            /** Format: int64 */
+            listened_ms: number;
+        };
         ListeningReport: {
             /** Format: int64 */
             age_ms: number;
@@ -1457,9 +1976,41 @@ export interface components {
             token_delivery?: components["schemas"]["TokenDelivery"];
             username: string;
         };
+        LookupChange: {
+            enabled: boolean;
+        };
+        LookupSettings: {
+            /** @description Whether searches may be sent to Open Library. */
+            enabled: boolean;
+        };
+        /** @description One book that might be the one searched for. */
+        Match: {
+            authors: string[];
+            /**
+             * Format: int64
+             * @description Ask `/metadata/covers/{cover_id}` to see it.
+             */
+            cover_id?: number | null;
+            genres: string[];
+            /** @description Its Open Library work key, such as `OL45883W`. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When it was first published.
+             */
+            published_year?: number | null;
+            subtitle?: string | null;
+            title: string;
+        };
+        MatchDetail: {
+            description?: string | null;
+        };
+        /** @enum {string} */
+        MatchMode: "all" | "any";
         Me: {
             can_download: boolean;
             can_edit: boolean;
+            can_manage_podcasts: boolean;
             id: string;
             role: components["schemas"]["Role"];
             username: string;
@@ -1500,6 +2051,16 @@ export interface components {
         NewLocation: {
             path: string;
         };
+        NewPodcast: {
+            /** @description Download new episodes to the server. */
+            auto_download?: boolean;
+            feed_url: string;
+            /**
+             * Format: int64
+             * @description How many of those to keep; 0 keeps all.
+             */
+            keep?: number;
+        };
         NewS3: {
             access_key: string;
             bucket: string;
@@ -1515,10 +2076,29 @@ export interface components {
             all_libraries: boolean;
             can_download: boolean;
             can_edit: boolean;
+            can_manage_podcasts?: boolean;
             library_ids?: string[];
             password: string;
             role: components["schemas"]["Role"];
             username: string;
+        };
+        /** @description A paragraph of show notes. */
+        NoteBlock: {
+            kind: components["schemas"]["NoteKind"];
+            runs: components["schemas"]["NoteRun"][];
+        };
+        /** @enum {string} */
+        NoteKind: "paragraph" | "item" | "heading";
+        NoteRun: {
+            /** @description An `http` or `https` address. */
+            href?: string | null;
+            text: string;
+        };
+        /** @enum {string} */
+        Op: "is" | "is_not" | "before" | "after" | "within_days";
+        OpmlFile: {
+            /** @description The file's text, at most 1 MB. */
+            opml: string;
         };
         PasswordRequest: {
             current_password: string;
@@ -1559,6 +2139,52 @@ export interface components {
             name: string;
             /** Format: int64 */
             work_count: number;
+        };
+        Podcast: {
+            author: string;
+            cover?: components["schemas"]["Cover"] | null;
+            /** Format: int64 */
+            episode_count: number;
+            id: string;
+            /** @description Why the last refresh failed. Only for those who manage podcasts. */
+            last_error?: string | null;
+            /**
+             * Format: int64
+             * @description When the newest episode was published.
+             */
+            latest_at?: number | null;
+            /**
+             * Format: int64
+             * @description When the feed was last read successfully. None until the first time.
+             */
+            refreshed_at?: number | null;
+            title: string;
+        };
+        PodcastDetail: {
+            auto_download: boolean;
+            description: components["schemas"]["NoteBlock"][];
+            /** @description Newest first, 50 to a page. */
+            episodes: components["schemas"]["Episode"][];
+            /** @description Only for those who manage podcasts, as it may hold a secret. */
+            feed_url?: string | null;
+            /**
+             * Format: int64
+             * @description How many automatically downloaded episodes are kept; 0 keeps all.
+             */
+            keep: number;
+            /** @description Whether there is an older page. */
+            more: boolean;
+            podcast: components["schemas"]["Podcast"];
+            site_url?: string | null;
+        };
+        PodcastPatch: {
+            auto_download?: boolean | null;
+            /** Format: int64 */
+            keep?: number | null;
+        };
+        PreviewRules: {
+            library_id: string;
+            rules: components["schemas"]["Rules"];
         };
         /** @enum {string} */
         ProblemReason: "not_found" | "several" | "different_length";
@@ -1635,6 +2261,12 @@ export interface components {
         };
         /** @enum {string} */
         Role: "admin" | "user";
+        /** @description Conditions, and groups of conditions that each count as one. */
+        Rules: {
+            conditions?: components["schemas"]["Condition"][];
+            groups?: components["schemas"]["Group"][];
+            match: components["schemas"]["MatchMode"];
+        };
         S3Keys: {
             access_key: string;
             secret_key: string;
@@ -1756,12 +2388,47 @@ export interface components {
             needs_setup: boolean;
             needs_setup_token: boolean;
         };
+        SmartCollection: {
+            /** Format: int64 */
+            created_at: number;
+            description?: string | null;
+            id: string;
+            library_id: string;
+            name: string;
+            rules: components["schemas"]["Rules"];
+            /** @description Everyone with the library sees it. Otherwise only you. */
+            shared: boolean;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        Statistics: {
+            /** @description Most listened to first. */
+            authors: components["schemas"]["Listened"][];
+            /** @description Every day with listening, oldest first. */
+            days: components["schemas"]["ListenedDay"][];
+            /** @description The books finished most recently. */
+            finished: components["schemas"]["FinishedBook"][];
+            /** @description When each finished book was first finished, newest first. */
+            finished_at: number[];
+            narrators: components["schemas"]["Listened"][];
+            streaks: components["schemas"]["Streaks"];
+        };
+        Streaks: {
+            /**
+             * Format: int64
+             * @description Days in a row up to today. Today not having any yet doesn't end it.
+             */
+            current: number;
+            /** Format: int64 */
+            longest: number;
+        };
         Stretch: {
             /** @description The program that played it. */
             client: string;
             day: string;
             /** @description The device, as that program described it. */
             device: string;
+            episode?: components["schemas"]["HistoryEpisode"] | null;
             id: string;
             /** Format: int64 */
             listened_ms: number;
@@ -1770,7 +2437,7 @@ export interface components {
              * @description When it was last heard.
              */
             updated_at: number;
-            work: components["schemas"]["WorkSummary"];
+            work?: components["schemas"]["WorkSummary"] | null;
         };
         SystemInfo: {
             /** Format: int64 */
@@ -1821,6 +2488,7 @@ export interface components {
             all_libraries?: boolean | null;
             can_download?: boolean | null;
             can_edit?: boolean | null;
+            can_manage_podcasts?: boolean | null;
             is_active?: boolean | null;
             library_ids?: string[] | null;
             /** @description Signs the account out everywhere and revokes its app passwords. */
@@ -1836,6 +2504,8 @@ export interface components {
             locked_fields: string[];
         };
         WorkPage: {
+            /** @description The search found little as typed, so close spellings are included, exact matches first. */
+            close_matches: boolean;
             items: components["schemas"]["WorkSummary"][];
             /** Format: int64 */
             page: number;
@@ -2984,6 +3654,269 @@ export interface operations {
             };
         };
     };
+    podcasts_episode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpisodeDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_discard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"] | null;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EpisodeReport"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_forget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_stream: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     files_content: {
         parameters: {
             query?: never;
@@ -3440,6 +4373,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    books_languages: {
+        parameters: {
+            query: {
+                library: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };
@@ -4124,6 +5078,117 @@ export interface operations {
             };
         };
     };
+    metadata_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupSettings"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_save_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookupChange"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupSettings"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cover_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     books_narrators: {
         parameters: {
             query?: never;
@@ -4139,6 +5204,386 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonSummary"][];
+                };
+            };
+        };
+    };
+    podcasts_heard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EpisodeListening"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Podcast"][];
+                };
+            };
+        };
+    };
+    podcasts_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPodcast"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Podcast"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_started: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpisodeDetail"][];
+                };
+            };
+        };
+    };
+    podcasts_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/x-opml": unknown;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpmlFile"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Imported"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_get: {
+        parameters: {
+            query?: {
+                /** @description From 0. */
+                page?: number | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PodcastDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PodcastPatch"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_cover: {
+        parameters: {
+            query?: {
+                size?: ("small" | "large") | null;
+                /** @description The cover's `version`. With it, the response can be cached for good. */
+                v?: string | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -4208,6 +5653,266 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "smart-collections_all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartCollection"][];
+                };
+            };
+        };
+    };
+    "smart-collections_create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSmartCollection"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartCollection"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "smart-collections_preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRules"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPage"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "smart-collections_get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartCollection"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "smart-collections_delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "smart-collections_update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSmartCollection"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartCollection"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "smart-collections_works": {
+        parameters: {
+            query?: {
+                sort?: ("title" | "author" | "added" | "year" | "sequence" | "relevance" | "listened") | null;
+                order?: ("asc" | "desc") | null;
+                /** @description From 1. */
+                page?: number | null;
+                /** @description 1 to 200. Defaults to 48. */
+                page_size?: number | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPage"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    statistics_get: {
+        parameters: {
+            query?: {
+                /** @description Your calendar day, `YYYY-MM-DD`, for the current streak. */
+                today?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Statistics"];
                 };
             };
         };
@@ -4536,6 +6241,183 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_use_cover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverChoice"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_matches: {
+        parameters: {
+            query: {
+                /** @description Sent to Open Library. */
+                title: string;
+                /** @description Sent to Open Library. */
+                author?: string | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Match"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_match_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                match_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

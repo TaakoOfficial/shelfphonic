@@ -23,7 +23,30 @@
 	import Cover from './Cover.svelte';
 
 	const RATES = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
-	const work = $derived(player.work);
+	/** What is in the player, book or episode, and where it has its page. */
+	const now = $derived.by(() => {
+		if (player.episode) {
+			const { episode, podcast_title, cover } = player.episode;
+			return {
+				id: episode.podcast_id,
+				href: `/podcasts/${episode.podcast_id}`,
+				title: episode.title,
+				by: podcast_title,
+				cover,
+				art: cover ? `/api/v1/podcasts/${episode.podcast_id}/cover?v=${cover.version}` : undefined
+			};
+		}
+		const work = player.work;
+		if (!work) return null;
+		return {
+			id: work.id,
+			href: `/book/${work.id}`,
+			title: work.title,
+			by: player.chapters.length > 1 ? player.chapter?.title : names(work.authors),
+			cover: work.cover,
+			art: undefined
+		};
+	});
 
 	/** Where the slider is held, until it is let go. */
 	let held = $state<number | null>(null);
@@ -53,7 +76,7 @@
 	}
 </script>
 
-{#if work || player.error}
+{#if now || player.error}
 	<section class="panel player" aria-label="Player">
 		{#if player.error}
 			<p class="flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 text-danger" role="alert">
@@ -67,12 +90,12 @@
 						Download it instead
 					</a>
 				{/if}
-				{#if !work}
+				{#if !now}
 					<button class="button ml-auto" onclick={close}>Close</button>
 				{/if}
 			</p>
 		{/if}
-		{#if work}
+		{#if now}
 			<div class="flex items-center gap-3 text-sm text-soft tabular-nums">
 				<span>{timestamp(shown)}</span>
 				<input
@@ -94,14 +117,14 @@
 			</div>
 
 			<div class="row">
-				<a href="/book/{work.id}" class="flex min-w-0 items-center gap-3">
+				<a href={now.href} class="flex min-w-0 items-center gap-3">
 					<span class="size-12 shrink-0 overflow-hidden rounded-md text-[0.4rem]">
-						<Cover id={work.id} title={work.title} cover={work.cover} />
+						<Cover id={now.id} title={now.title} cover={now.cover} src={now.art} />
 					</span>
 					<span class="min-w-0">
-						<span class="block truncate font-medium">{work.title}</span>
+						<span class="block truncate font-medium">{now.title}</span>
 						<span class="block truncate text-sm text-soft">
-							{player.chapters.length > 1 ? player.chapter?.title : names(work.authors)}
+							{now.by}
 						</span>
 					</span>
 				</a>

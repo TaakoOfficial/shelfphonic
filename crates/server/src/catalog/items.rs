@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use serde_json::to_string;
 use sqlx::{FromRow, SqlitePool};
 
-use super::{Builder, Chapter, EditionKind, NamedRef, SeriesRef, fts_expression, push_scope};
+use super::{Builder, Chapter, EditionKind, NamedRef, SeriesRef, push_exact_first, push_scope, search};
 use crate::auth::Viewer;
 use crate::error::{AppError, Result};
 
@@ -231,7 +231,13 @@ fn push_from(query: &mut Builder, fts: bool) {
     }
 }
 
-fn push_order(query: &mut Builder, viewer: &Viewer, filter: &ItemQuery<'_>, fts: bool) -> Result<()> {
+fn push_order(
+    query: &mut Builder,
+    viewer: &Viewer,
+    filter: &ItemQuery<'_>,
+    fts: bool,
+    exact: Option<&str>,
+) -> Result<()> {
     let direction = if filter.descending { " DESC" } else { " ASC" };
     let progress = |query: &mut Builder, column: &'static str| {
         query
@@ -264,7 +270,12 @@ fn push_order(query: &mut Builder, viewer: &Viewer, filter: &ItemQuery<'_>, fts:
                 .push(direction)
                 .push(", w.sort_title");
         }
-        ItemSort::Relevance if fts => drop(query.push("bm25(works_fts, 10.0, 6.0, 4.0, 1.0)")),
+        ItemSort::Relevance if fts => {
+            if let Some(exact) = exact {
+                push_exact_first(query, exact.to_owned());
+            }
+            query.push("bm25(works_fts, 10.0, 6.0, 4.0, 1.0)");
+        }
         ItemSort::Relevance => drop(query.push("w.sort_title")),
     }
     // Better matches have lower scores, so "descending" would put the worst first.
@@ -275,22 +286,45 @@ fn push_order(query: &mut Builder, viewer: &Viewer, filter: &ItemQuery<'_>, fts:
 }
 
 pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) -> Result<ItemPage> {
-    let fts = match filter.q {
-        Some(q) => match fts_expression(q) {
+    let mut fts = match filter.q {
+        Some(q) => match search::expression(q) {
             Some(expression) => Some(expression),
             None => return Ok(ItemPage { items: vec![], total: 0 }),
         },
         None => None,
     };
+    let count = async |fts: Option<&str>| -> Result<i64> {
+        let mut query = Builder::new("SELECT COUNT(*)");
+        push_from(&mut query, fts.is_some());
+        push_filters(&mut query, viewer, filter, fts);
+        Ok(query.build_query_scalar().fetch_one(pool).await?)
+    };
+    // As for books: when little matches as typed, close spellings are added.
+    let mut exact = None;
+    let mut found = None;
+    if let Some(q) = filter.q {
+        let mut total = count(fts.as_deref()).await?;
+        if total < search::ENOUGH
+            && let Some(wider) = search::wider(pool, viewer, q, total == 0).await?
+        {
+            let more = count(Some(&wider)).await?;
+            if more > total {
+                total = more;
+                exact = fts.replace(wider);
+            }
+        }
+        found = Some(total);
+    }
     let fts = fts.as_deref();
+    let exact = exact.as_deref();
     let limit = filter.limit.unwrap_or(-1);
     if filter.collapse_series {
-        return collapsed(pool, viewer, filter, fts, limit).await;
+        return collapsed(pool, viewer, filter, fts, exact, limit).await;
     }
-    let mut query = Builder::new("SELECT COUNT(*)");
-    push_from(&mut query, fts.is_some());
-    push_filters(&mut query, viewer, filter, fts);
-    let total: i64 = query.build_query_scalar().fetch_one(pool).await?;
+    let total = match found {
+        Some(total) => total,
+        None => count(fts).await?,
+    };
     if total == 0 {
         return Ok(ItemPage { items: vec![], total });
     }
@@ -298,7 +332,7 @@ pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) ->
     push_from(&mut query, fts.is_some());
     push_filters(&mut query, viewer, filter, fts);
     query.push(" ORDER BY ");
-    push_order(&mut query, viewer, filter, fts.is_some())?;
+    push_order(&mut query, viewer, filter, fts.is_some(), exact)?;
     query.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(filter.offset);
     let ids: Vec<String> = query.build_query_scalar().fetch_all(pool).await?;
     let items = load(pool, viewer, &ids).await?.into_iter().map(|i| (i, None)).collect();
@@ -310,6 +344,7 @@ async fn collapsed(
     viewer: &Viewer,
     filter: &ItemQuery<'_>,
     fts: Option<&str>,
+    exact: Option<&str>,
     limit: i64,
 ) -> Result<ItemPage> {
     const FROM_SERIES: &str =
@@ -331,7 +366,7 @@ async fn collapsed(
     query.push(FROM_SERIES);
     push_filters(&mut query, viewer, filter, fts);
     query.push(" GROUP BY COALESCE(s.id, e.id) ORDER BY ");
-    push_order(&mut query, viewer, filter, fts.is_some())?;
+    push_order(&mut query, viewer, filter, fts.is_some(), exact)?;
     query.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(filter.offset);
     let groups: Vec<Group> = query.build_query_as().fetch_all(pool).await?;
     let Some(total) = groups.first().map(|g| g.total) else {

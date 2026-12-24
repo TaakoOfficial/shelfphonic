@@ -38,6 +38,25 @@ One at a time, including Docker's network and reading the reply:
 | Search, first letters | 40 ms | 63 ms | 136 ms |
 | All authors | 80 ms | 97 ms | 111 ms |
 
+## Correcting spellings
+
+A separate test: 100,000 books written straight into the database, with titles from 40,000 made-up
+words, 5,000 authors and an ISBN each. Release build on the same computer under Windows, without a
+container, requests made inside the process. Median of 15:
+
+| Search | Median | Slowest |
+| --- | --- | --- |
+| One word, spelled right | 1 ms | 3 ms |
+| Two words, spelled right, 3 matches | 2 ms | 3 ms |
+| First four letters, 1,010 matches | 27 ms | 34 ms |
+| One word misspelled | 215 ms | 246 ms |
+| Two words misspelled | 176 ms | 256 ms |
+| Nothing like it | 177 ms | 201 ms |
+
+Only a search that finds fewer than five books reads the index's words, which is the 0.2 seconds.
+Repeat it with
+`cargo test --release -p shelfphonic-server --test integration -- --ignored search_at --nocapture`.
+
 ## API for Audiobookshelf apps
 
 A different test: 100,000 audiobooks of ten files, half of them in 12,000 series, written straight

@@ -17,11 +17,18 @@ export type User = Schemas['User'];
 export type TwoFactorStatus = Schemas['TwoFactorStatus'];
 export type TwoFactorSetup = Schemas['TwoFactorSetup'];
 export type Cover = Schemas['Cover'];
+export type Match = Schemas['Match'];
 export type ListeningReport = Schemas['ListeningReport'];
 export type Mark = Schemas['Bookmark'];
 export type List = Schemas['List'];
 export type ListDetail = Schemas['ListDetail'];
 export type ImportReport = Schemas['ImportReport'];
+export type Podcast = Schemas['Podcast'];
+export type Episode = Schemas['Episode'];
+export type EpisodeDetail = Schemas['EpisodeDetail'];
+export type NoteBlock = Schemas['NoteBlock'];
+export type EpisodeListening = Schemas['EpisodeListening'];
+export type WorkPage = Schemas['WorkPage'];
 
 export class ApiError extends Error {
 	constructor(

@@ -45,7 +45,11 @@ matching a vanished one takes over the old record, keeping ids, edits and
 progress.
 
 **Search.** `works_fts` is an FTS5 table rewritten in the same transaction as the work.
-It ignores diacritics and matches prefixes. Typo tolerance is a later phase.
+It ignores diacritics and matches prefixes. `works_terms` is a view of that index's words,
+which search compares a misspelled word with.
+
+**Smart collections.** `smart_collections` holds rules as JSON. Membership is not stored; see
+[ADR 0014](../decisions/0014-statistics-and-smart-collections.md).
 
 **Progress.** The newest report wins; see [ADR 0006](../decisions/0006-progress.md).
 
@@ -63,5 +67,9 @@ time step used and the count of wrong codes; `recovery_codes` holds hashes. See
 **Lists.** `lists` holds collections (no owner) and playlists; see
 [ADR 0009](../decisions/0009-lists.md).
 
+**Podcasts.** `podcasts` holds a feed and its settings, `episodes` what it lists and the state of
+the server's copy, `episode_progress` each person's place, and `episode_sessions` their history.
+See [ADR 0013](../decisions/0013-podcasts.md).
+
 Planned tables, not present: `provider_credentials`, `cache_entries`
-(Phase 3); `podcasts`, `episodes`, `annotations`, `requests` (Phase 4).
+(Phase 3); `annotations`, `requests` (Phase 4).

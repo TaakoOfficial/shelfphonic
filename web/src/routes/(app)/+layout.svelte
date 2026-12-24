@@ -4,6 +4,7 @@
 	import {
 		Activity,
 		BookOpen,
+		ChartColumn,
 		Folder,
 		Headphones,
 		House,
@@ -11,6 +12,7 @@
 		LibraryBig,
 		ListMusic,
 		PanelLeft,
+		Podcast,
 		Search,
 		Settings,
 		Users
@@ -27,6 +29,7 @@
 		{ href: '/library', label: 'Library', icon: LibraryBig },
 		{ href: '/series', label: 'Series', icon: Layers },
 		{ href: '/authors', label: 'Authors', icon: Users },
+		{ href: '/podcasts', label: 'Podcasts', icon: Podcast },
 		{ href: '/lists', label: 'Lists', icon: ListMusic }
 	];
 	const isCurrent = (href: string) =>
@@ -89,7 +92,7 @@
 		Skip to content
 	</a>
 
-	<div class={['frame', { folded, listening: player.work }]}>
+	<div class={['frame', { folded, listening: player.loaded }]}>
 		<aside class="sidebar">
 			<a
 				href="/"
@@ -172,6 +175,9 @@
 							<Activity size={19} />
 						</a>
 					{/if}
+					<a href="/statistics" class="icon" aria-label="Statistics" title="Statistics">
+						<ChartColumn size={19} />
+					</a>
 					<a href="/settings" class="icon" aria-label="Settings" title="Settings">
 						<Settings size={19} />
 					</a>
@@ -183,7 +189,7 @@
 				tabindex="-1"
 				class={[
 					'px-1 pt-6 outline-none md:px-2',
-					player.work || player.error ? 'pb-56 md:pb-40' : 'pb-28 md:pb-12'
+					player.loaded || player.error ? 'pb-56 md:pb-40' : 'pb-28 md:pb-12'
 				]}
 			>
 				{@render children()}

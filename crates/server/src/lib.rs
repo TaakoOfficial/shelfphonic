@@ -14,14 +14,18 @@ mod import;
 pub mod jobs;
 mod listening;
 mod lists;
+mod metadata;
 mod metrics;
 mod opds;
+mod podcasts;
 mod progress;
 mod reading;
 mod relay;
 mod remote;
 pub mod scanner;
 mod secrets;
+mod smart;
+mod statistics;
 mod transcode;
 mod watch;
 mod web;
@@ -44,6 +48,7 @@ pub struct App {
     pub auth: Auth,
     pub jobs: Jobs,
     storage: remote::Remotes,
+    lookup: metadata::OpenLibrary,
     /// Held while an import runs, so that there is only one.
     importing: tokio::sync::Mutex<()>,
     started_at: i64,
@@ -53,6 +58,7 @@ pub struct App {
     transcodes: Arc<tokio::sync::Semaphore>,
     /// Held while part of a book is unpacked and sent, which takes memory.
     reading: Arc<tokio::sync::Semaphore>,
+    podcasts: podcasts::Podcasts,
 }
 
 /// Something that open apps want to hear about.
@@ -85,12 +91,14 @@ impl App {
             auth: Auth::new(db.clone(), &config.key_path(), &config.secrets_key_path())?,
             jobs: Jobs::new(db.clone()),
             storage: remote::Remotes::new(&config)?,
+            lookup: metadata::OpenLibrary::new(&config)?,
             importing: tokio::sync::Mutex::default(),
             started_at: db::now_ms(),
             metrics: metrics::Metrics::default(),
             changes: broadcast::channel(256).0,
             transcodes: Arc::new(tokio::sync::Semaphore::new(config.max_transcodes)),
             reading: Arc::new(tokio::sync::Semaphore::new(8)),
+            podcasts: podcasts::Podcasts::new(&config)?,
             config,
             db,
         });
@@ -99,6 +107,8 @@ impl App {
             tracing::info!(recovered, "continuing jobs interrupted by the last shutdown");
         }
         tokio::spawn(jobs::work(Arc::downgrade(&app)));
+        tokio::spawn(podcasts::refresh_work(Arc::downgrade(&app)));
+        tokio::spawn(podcasts::download_work(Arc::downgrade(&app)));
         if app.config.watch_delay > 0 {
             tokio::spawn(watch::run(Arc::downgrade(&app)));
         }

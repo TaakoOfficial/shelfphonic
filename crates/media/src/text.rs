@@ -31,7 +31,7 @@ pub fn split_people(raw: &str) -> Vec<String> {
 }
 
 /// Lower case without accents, so "Émile" files under E.
-fn fold(text: &str) -> String {
+pub fn fold(text: &str) -> String {
     text.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
 }
 

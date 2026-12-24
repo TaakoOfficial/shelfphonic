@@ -4,6 +4,15 @@
 
 First working version.
 
+- Calibre libraries are read with their titles, series, tags, descriptions, identifiers and covers
+- Details and covers can be looked up on Open Library from a book's edit screen, once an
+  administrator turns it on
+- Podcasts: subscribe to RSS feeds, play episodes through the server or download them to it, with
+  show notes, places and history of your own, automatic downloads and retention, and OPML
+- A page of your own statistics: time listened by day, week and month, streaks, books finished,
+  and top authors and narrators
+- Smart collections: saved rules whose books update by themselves
+- Search finds books despite a misspelled title or name
 - An OPDS catalogue for e-reader apps, with app passwords that can be revoked one at a time. No
   reading app has been tested yet.
 - Two-step sign-in with an authenticator app, with recovery codes and ways to reset it

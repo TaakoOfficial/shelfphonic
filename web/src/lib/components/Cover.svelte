@@ -8,8 +8,10 @@
 		author?: string;
 		cover?: Cover | null;
 		large?: boolean;
+		/** Where the picture is, for what isn't a book. */
+		src?: string;
 	}
-	let { id, title, author = '', cover, large = false }: Props = $props();
+	let { id, title, author = '', cover, large = false, src }: Props = $props();
 
 	let failed = $state(false);
 	const longestWord = $derived(Math.max(1, ...title.split(/\s+/).map((word) => word.length)));
@@ -18,7 +20,7 @@
 <!-- Decorative: the title is always printed next to it. -->
 {#if cover && !failed}
 	<img
-		src="/api/v1/works/{id}/cover?size={large ? 'large' : 'small'}&v={cover.version}"
+		src={src ?? `/api/v1/works/${id}/cover?size=${large ? 'large' : 'small'}&v=${cover.version}`}
 		alt=""
 		width={cover.width}
 		height={cover.height}

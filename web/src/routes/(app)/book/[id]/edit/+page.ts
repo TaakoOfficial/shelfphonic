@@ -3,5 +3,10 @@ import { api, ok } from '#lib/api/client.ts';
 export async function load({ params, parent }) {
 	await parent();
 	const path = { id: params.id };
-	return { work: await ok(api.GET('/api/v1/works/{id}', { params: { path } })) };
+	const [work, lookup] = await Promise.all([
+		ok(api.GET('/api/v1/works/{id}', { params: { path } })),
+		// Only for people who may edit; the page says so itself when they may not.
+		ok(api.GET('/api/v1/metadata')).catch(() => ({ enabled: false }))
+	]);
+	return { work, lookup };
 }

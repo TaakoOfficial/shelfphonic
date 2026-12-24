@@ -52,6 +52,7 @@ pub struct Viewer {
     can_download: bool,
     can_edit: bool,
     all_libraries: bool,
+    can_manage_podcasts: bool,
     last_used_at: i64,
     rotated_at: i64,
     rotation_seen: bool,
@@ -66,6 +67,10 @@ impl Viewer {
     }
     pub fn can_edit(&self) -> bool {
         self.is_admin() || self.can_edit
+    }
+    /// Subscribe to podcasts and download their episodes.
+    pub fn can_manage_podcasts(&self) -> bool {
+        self.is_admin() || self.can_manage_podcasts
     }
     pub fn sees_all_libraries(&self) -> bool {
         self.is_admin() || self.all_libraries
@@ -466,7 +471,7 @@ impl Auth {
     pub async fn viewer_of(&self, session_id: &str) -> Result<Option<Viewer>> {
         Ok(sqlx::query_as(
             "SELECT u.id AS user_id, u.username, u.role, s.id AS session_id, u.created_at, u.can_download,
-                    u.can_edit, u.all_libraries, s.last_used_at, s.rotated_at, s.rotation_seen
+                    u.can_edit, u.all_libraries, u.can_manage_podcasts, s.last_used_at, s.rotated_at, s.rotation_seen
              FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND u.is_active = 1",
         )

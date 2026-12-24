@@ -1,5 +1,6 @@
 // Starts the real server with an empty data folder and a few generated books.
 import { execFileSync, spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
@@ -305,13 +306,49 @@ function pdf() {
 }
 writeFileSync(join(reading, 'Paper.pdf'), pdf());
 
+// A stand-in for Open Library, so that looking up details never leaves this computer.
+const found = picture('navy', '600x900');
+const standIn = createServer((request, response) => {
+	const path = new URL(request.url ?? '/', 'http://stand.in').pathname;
+	if (path.startsWith('/b/id/')) {
+		response.writeHead(200, { 'content-type': 'image/png' });
+		return response.end(found);
+	}
+	const answer =
+		path === '/search.json'
+			? {
+					docs: [
+						{
+							key: '/works/OL1W',
+							title: 'Dracula',
+							subtitle: 'A Mystery Story',
+							author_name: ['Bram Stoker'],
+							first_publish_year: 1897,
+							subject: ['Horror'],
+							cover_i: 42
+						}
+					]
+				}
+			: { description: 'A solicitor travels to meet a count.' };
+	response.writeHead(200, { 'content-type': 'application/json' });
+	response.end(JSON.stringify(answer));
+});
+await new Promise((ready) => standIn.listen(0, '127.0.0.1', () => ready(undefined)));
+standIn.unref();
+const { port } = /** @type {import('node:net').AddressInfo} */ (standIn.address());
+
 const binary = resolve(import.meta.dirname, '../../target/debug/shelfphonic');
 const server = spawn(binary, [], {
 	stdio: 'inherit',
 	env: {
 		...process.env,
 		SHELFPHONIC_DATA_DIR: join(root, 'data'),
-		SHELFPHONIC_LISTEN: '127.0.0.1:14284'
+		SHELFPHONIC_LISTEN: '127.0.0.1:14284',
+		SHELFPHONIC_OPENLIBRARY_URL: `http://127.0.0.1:${port}`,
+		SHELFPHONIC_OPENLIBRARY_COVERS_URL: `http://127.0.0.1:${port}`,
+		SHELFPHONIC_OUTBOUND_ALLOW: '127.0.0.1',
+		// The podcast test serves its feed from this machine.
+		SHELFPHONIC_PODCAST_ALLOW: '127.0.0.1'
 	}
 });
 const stop = () => server.kill();

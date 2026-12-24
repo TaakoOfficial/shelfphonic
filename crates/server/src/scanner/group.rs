@@ -23,7 +23,19 @@ pub struct FoundBook {
     pub editions: Vec<FoundEdition>,
     /// Artwork beside the book, best first.
     pub images: Vec<ObjectKey>,
+    /// Calibre's record of the book, when the folder is part of a Calibre library.
+    pub sidecar: Option<Sidecar>,
 }
+
+#[derive(Debug, Clone)]
+pub struct Sidecar {
+    /// The `metadata.opf` beside the book.
+    pub opf: ObjectMeta,
+    /// Changes when the record or the cover does, which need not touch the book's files.
+    pub stamp: String,
+}
+
+mod calibre;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FileKind {
@@ -60,6 +72,7 @@ fn stem(key: &ObjectKey) -> &str {
 }
 
 pub fn group(objects: Vec<ObjectMeta>) -> Vec<FoundBook> {
+    let (calibre, objects) = calibre::take(objects);
     let mut folders: BTreeMap<String, Folder> = BTreeMap::new();
     for object in objects {
         let Some(kind) = classify(&object.key) else { continue };
@@ -76,7 +89,8 @@ pub fn group(objects: Vec<ObjectMeta>) -> Vec<FoundBook> {
             FileKind::Image => folder.images.push(object.key),
         }
     }
-    folders.into_iter().flat_map(|(dir, folder)| group_folder(&dir, folder)).collect()
+    let ordinary = folders.into_iter().flat_map(|(dir, folder)| group_folder(&dir, folder));
+    ordinary.chain(calibre).collect()
 }
 
 fn group_folder(dir: &str, mut folder: Folder) -> Vec<FoundBook> {
@@ -104,6 +118,7 @@ fn group_folder(dir: &str, mut folder: Folder) -> Vec<FoundBook> {
             name_path: dir.to_owned(),
             editions,
             images: ranked_images(&folder.images, None),
+            sidecar: None,
         }];
         books.extend(by_stem(dir, folder, false));
         return books;
@@ -133,7 +148,7 @@ fn by_stem(dir: &str, folder: Folder, owns_images: bool) -> Vec<FoundBook> {
                 format!("{dir}/{stem}")
             };
             let images = ranked_images(&folder.images, (!alone).then_some(stem.as_str()));
-            FoundBook { name_path, editions, images }
+            FoundBook { name_path, editions, images, sidecar: None }
         })
         .collect()
 }

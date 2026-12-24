@@ -2,6 +2,7 @@ import {
 	api,
 	ApiError,
 	ok,
+	type EpisodeListening,
 	type ListeningReport,
 	type Progress,
 	type ReadingProgress
@@ -25,6 +26,17 @@ interface Read {
 
 /** A stretch of listening so far. Times are by this device's clock. */
 export type Stretch = Omit<ListeningReport, 'age_ms' | 'began_age_ms'> & {
+	began_at: number;
+	at: number;
+};
+
+/** A position in a podcast episode. */
+interface Played extends Entry {
+	duration_ms?: number;
+}
+
+/** The same as {@link Stretch}, of a podcast episode. */
+export type EpisodeStretch = Omit<EpisodeListening, 'age_ms' | 'began_age_ms'> & {
 	began_at: number;
 	at: number;
 };
@@ -71,6 +83,27 @@ class Outbox {
 		return this.flush();
 	}
 
+	hasEpisode(episodeId: string): boolean {
+		return episodeId in this.#read('episode');
+	}
+
+	/** `duration` is the length the player measured, which feeds often get wrong. */
+	played(episodeId: string, position: number, duration: number, finished?: boolean): Promise<void> {
+		const entry: Played = {
+			position_ms: Math.round(position),
+			duration_ms: duration > 0 ? Math.round(duration) : undefined,
+			finished,
+			at: Date.now()
+		};
+		this.#write('episode', { ...this.#read('episode'), [episodeId]: entry });
+		return this.flush();
+	}
+
+	heardEpisode(id: string, stretch: EpisodeStretch): Promise<void> {
+		this.#write('episode-listening', { ...this.#read('episode-listening'), [id]: stretch });
+		return this.flush();
+	}
+
 	/** A place in a book that the server has not confirmed yet. */
 	unsentPlace(editionId: string): Read | undefined {
 		return this.#read<Read>('reading')[editionId];
@@ -108,6 +141,29 @@ class Outbox {
 					);
 					this.onSaved(id, saved);
 				})) ??
+				(await this.#sendNext<Played>('episode', async (id, { at, ...place }) => {
+					const saved = await ok(
+						api.PUT('/api/v1/episodes/{id}/progress', {
+							params: { path: { id } },
+							body: { ...place, age_ms: Math.max(0, Date.now() - at) },
+							keepalive: true
+						})
+					);
+					this.onSaved(id, saved);
+				})) ??
+				(await this.#sendNext<EpisodeStretch>(
+					'episode-listening',
+					async (id, { began_at, at, ...stretch }) => {
+						const age = (then: number) => Math.max(0, Date.now() - then);
+						await ok(
+							api.PUT('/api/v1/podcast-listening/{id}', {
+								params: { path: { id } },
+								body: { ...stretch, began_age_ms: age(began_at), age_ms: age(at) },
+								keepalive: true
+							})
+						);
+					}
+				)) ??
 				(await this.#sendNext<Read>('reading', async (id, { at, ...place }) => {
 					const saved = await ok(
 						api.PUT('/api/v1/editions/{id}/reading', {

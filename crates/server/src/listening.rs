@@ -12,7 +12,7 @@ use crate::progress::{self, Moment};
 
 /// An open session that nothing has been heard from for this long no longer streams.
 const IDLE_MS: i64 = 24 * 60 * 60 * 1000;
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, FromRow)]
 pub struct Session {
@@ -73,6 +73,24 @@ pub fn utc_day(ms: i64) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
     format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Days since 1970-01-01 of a real date written `YYYY-MM-DD`.
+pub fn day_number(text: &str) -> Option<i64> {
+    if !is_day(text) {
+        return None;
+    }
+    let part = |from: usize, to: usize| text.get(from..to)?.parse::<i64>().ok();
+    let (year, month, day) = (part(0, 4)?, part(5, 7)?, part(8, 10)?);
+    // Howard Hinnant's days-from-civil.
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let number = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    // Turning it back catches the 30th of February and the 13th month.
+    (utc_day(number * DAY_MS) == text).then_some(number)
 }
 
 /// Starts playing from the saved position, or from the beginning of a finished book.
@@ -352,6 +370,10 @@ mod tests {
         assert_eq!(utc_day(951_782_400_000), "2000-02-29");
         assert_eq!(utc_day(1_798_006_178_661), "2026-12-23");
         assert_eq!(utc_day(1_767_225_599_999), "2025-12-31");
+        assert_eq!(day_number("1970-01-01"), Some(0));
+        assert_eq!(day_number("2000-02-29"), Some(11_016));
+        assert_eq!(day_number("2026-02-29"), None);
+        assert_eq!(day_number("2026-13-01"), None);
         assert!(is_day("2026-12-23"));
         assert!(!is_day("2026-12-2x") && !is_day("23/12/2026") && !is_day(""));
     }

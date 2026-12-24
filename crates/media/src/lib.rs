@@ -2,9 +2,11 @@
 
 mod archive;
 pub mod audio;
+pub mod calibre;
 pub mod comic;
 pub mod cover;
 pub mod epub;
+pub mod feed;
 pub mod fingerprint;
 pub mod naming;
 pub mod reading;

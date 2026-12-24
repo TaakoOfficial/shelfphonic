@@ -26,6 +26,9 @@ Server modules:
 | `listening` | Listening history: sessions apps play, and stretches reported afterwards |
 | `bookmarks` | Places people marked in a recording |
 | `lists` | Collections and playlists, and who may change them |
+| `podcasts` | Feeds, episodes, downloads, streaming, and places in episodes |
+| `smart` | Smart collections; the rules themselves are compiled in `catalog` |
+| `statistics` | A person's own numbers, from listening sessions and finished books |
 | `import` | Reads an Audiobookshelf backup and matches its people and books to those here |
 | `jobs` | Durable queue, cancel, pause, resume, crash recovery |
 | `api` | Native `/api/v1` handlers. Thin: parse, authorize, call a module |

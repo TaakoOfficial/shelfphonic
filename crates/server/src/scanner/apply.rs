@@ -7,7 +7,7 @@ use shelfphonic_media::{BookTags, text};
 use sqlx::{Row, SqliteConnection};
 
 use super::Known;
-use super::group::FoundBook;
+use super::group::{FoundBook, FoundEdition};
 use super::read::{ReadBook, ReadEdition};
 use crate::catalog::{EditionKind, parse_locks, write};
 use crate::db::{Db, new_id, now_ms};
@@ -33,9 +33,11 @@ pub async fn store_book(
     let mut outcome = Outcome::default();
     let mut tx = db.write.begin().await?;
 
+    let ReadBook { editions, cover, record, sidecar } = read;
+
     // Match what was read to existing records: same place first, then same content.
     let mut matched: Vec<(ReadEdition, Option<&Known>)> = Vec::new();
-    for edition in read.editions {
+    for edition in editions {
         let found = &book.editions[edition.index];
         let existing = match by_root.get(&(location_id, found.root.as_str())) {
             Some(known) => Some(*known),
@@ -69,16 +71,23 @@ pub async fn store_book(
     };
 
     let mut touched = Vec::new();
+    let mut stored = Vec::new();
     for (edition, existing) in &matched {
         let found = &book.editions[edition.index];
         let existing_work = match existing {
             Some(k) => edition_work(&mut tx, &k.id).await?,
             None => None,
         };
+        // A Calibre record describes the book; the files describe only themselves.
+        let described = record.as_ref().map(|record| {
+            let subtitle = record.subtitle.clone().or_else(|| edition.tags.subtitle.clone());
+            BookTags { subtitle, ..record.clone() }
+        });
+        let described = described.as_ref().unwrap_or(&edition.tags);
         let (work_id, created) = match existing_work.or_else(|| shared_work.clone()) {
             Some(id) => (id, false),
             None => {
-                let id = create_work(&mut tx, library_id, &edition.tags, &book.name_path).await?;
+                let id = create_work(&mut tx, library_id, described, &book.name_path).await?;
                 shared_work = Some(id.clone());
                 (id, true)
             }
@@ -87,15 +96,25 @@ pub async fn store_book(
         outcome.updated |= !created;
         let id = store_edition(&mut tx, location_id, &work_id, &found.root, found.kind, edition, *existing)
             .await?;
+        sqlx::query("UPDATE editions SET sidecar = ? WHERE id = ?")
+            .bind(&sidecar)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+        stored.push(id.clone());
         store_files(&mut tx, location_id, &id, edition).await?;
-        update_work(&mut tx, library_id, &work_id, &id, &edition.tags).await?;
+        // A record decides the book's details unless another one also describes the work.
+        let others =
+            if record.is_some() { Others::Records(&stored, &book.editions) } else { Others::Editions(&id) };
+        let only = decides(&mut tx, &work_id, location_id, others).await?;
+        update_work(&mut tx, library_id, &work_id, only, described).await?;
         if !touched.contains(&work_id) {
             touched.push(work_id);
         }
     }
     for work_id in &touched {
-        if let Some(cover) = &read.cover {
-            set_cover(&mut tx, work_id, cover).await?;
+        if let Some(cover) = &cover {
+            set_cover(&mut tx, work_id, cover, record.is_some()).await?;
         }
         write::reindex(&mut tx, work_id).await?;
     }
@@ -301,28 +320,61 @@ async fn release_path(conn: &mut SqliteConnection, location_id: &str, path: &str
     Ok(())
 }
 
-/// The only edition of a work decides its details. Further editions just fill gaps.
+/// What would stop the source being read from deciding a work's details.
+enum Others<'a> {
+    /// Any edition but this one.
+    Editions(&'a str),
+    /// Another Calibre record: the ids stored so far, and every place this record covers.
+    Records(&'a [String], &'a [FoundEdition]),
+}
+
+async fn decides(
+    conn: &mut SqliteConnection,
+    work_id: &str,
+    location_id: &str,
+    others: Others<'_>,
+) -> sqlx::Result<bool> {
+    let query = match others {
+        Others::Editions(id) => {
+            sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM editions WHERE work_id = ?1 AND id <> ?2)")
+                .bind(work_id)
+                .bind(id)
+        }
+        Others::Records(ids, found) => {
+            let roots: Vec<&str> = found.iter().map(|e| e.root.as_str()).collect();
+            sqlx::query_scalar(
+                "SELECT NOT EXISTS (SELECT 1 FROM editions WHERE work_id = ?1 AND sidecar IS NOT NULL
+                   AND id NOT IN (SELECT value FROM json_each(?2))
+                   AND NOT (location_id = ?3 AND root_path IN (SELECT value FROM json_each(?4))))",
+            )
+            .bind(work_id)
+            .bind(serde_json::to_string(ids).unwrap_or_default())
+            .bind(location_id)
+            .bind(serde_json::to_string(&roots).unwrap_or_default())
+        }
+    };
+    query.fetch_one(conn).await
+}
+
+/// The only source of a work's details decides them. Further ones just fill gaps.
 /// Locked fields are never touched.
 async fn update_work(
     conn: &mut SqliteConnection,
     library_id: &str,
     work_id: &str,
-    edition_id: &str,
+    only: bool,
     tags: &BookTags,
 ) -> sqlx::Result<()> {
-    let (locks, only, has_authors, has_series, has_genres): (String, bool, bool, bool, bool) =
-        sqlx::query_as(
-            "SELECT locked_fields,
-               NOT EXISTS (SELECT 1 FROM editions WHERE work_id = ?1 AND id <> ?2),
+    let (locks, has_authors, has_series, has_genres): (String, bool, bool, bool) = sqlx::query_as(
+        "SELECT locked_fields,
                EXISTS (SELECT 1 FROM work_authors WHERE work_id = ?1),
                EXISTS (SELECT 1 FROM work_series WHERE work_id = ?1),
                EXISTS (SELECT 1 FROM work_genres WHERE work_id = ?1)
              FROM works WHERE id = ?1",
-        )
-        .bind(work_id)
-        .bind(edition_id)
-        .fetch_one(&mut *conn)
-        .await?;
+    )
+    .bind(work_id)
+    .fetch_one(&mut *conn)
+    .await?;
     let locks = parse_locks(&locks);
     let open = |field: &str| !locks.iter().any(|l| l == field);
 
@@ -370,16 +422,23 @@ async fn update_work(
     Ok(())
 }
 
-async fn set_cover(conn: &mut SqliteConnection, work_id: &str, cover: &StoredCover) -> sqlx::Result<()> {
+/// `replace`: the cover belongs to the book as a whole, not to one of its files.
+async fn set_cover(
+    conn: &mut SqliteConnection,
+    work_id: &str,
+    cover: &StoredCover,
+    replace: bool,
+) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE works SET cover_hash = ?2, cover_width = ?3, cover_height = ?4
-         WHERE id = ?1 AND (cover_hash IS NULL
+         WHERE id = ?1 AND instr(locked_fields, '\"cover\"') = 0 AND (cover_hash IS NULL OR ?5
            OR (SELECT COUNT(*) FROM editions WHERE work_id = ?1) = 1)",
     )
     .bind(work_id)
     .bind(&cover.hash)
     .bind(i64::from(cover.width))
     .bind(i64::from(cover.height))
+    .bind(replace)
     .execute(conn)
     .await
     .map(drop)

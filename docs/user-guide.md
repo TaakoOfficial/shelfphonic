@@ -24,6 +24,19 @@ Mary Shelley/
 - An ebook beside an audiobook's tracks becomes a second edition of that book.
 - A book keeps its place in Shelfphonic when you move or rename its files.
 
+### Calibre libraries
+
+Point a library at your Calibre library folder, the one holding `metadata.db`. Titles, authors,
+series, tags, descriptions, publishers, ISBN and Amazon identifiers and covers come from the
+`metadata.opf` and `cover.jpg` that Calibre keeps beside each book. Every format of a book is one
+book here. Shelfphonic never writes to the folder.
+
+- A change made in Calibre arrives with the next scan. Calibre writes `metadata.opf` a little
+  after the change, so a scan straight away may not see it yet.
+- Fields you edit in Shelfphonic stay as you edited them.
+- Columns you added to Calibre yourself, ratings, the extra files in `data` folders and
+  Calibre's bin are not read.
+
 ## Files in an S3 bucket
 
 A library's folder can be in a bucket of Amazon S3 or a server that speaks the same protocol.
@@ -52,6 +65,18 @@ To bring together an audiobook and ebook that landed apart, use **Combine with a
 on the same page. Editions that were grouped by mistake can be separated there.
 
 You need the *Edit book details* permission.
+
+### Looking up details
+
+Shelfphonic can search [Open Library](https://openlibrary.org) for a book. This is off until an
+administrator turns it on under **Settings, Libraries**, because a search sends the book's title
+and author to an outside service.
+
+On **Edit details**, under **Look up details**, adjust the title and author if needed and search.
+Choose **Compare** on a result to see what differs: title, subtitle, authors, year first
+published, genres, description and cover. Empty fields are ticked for you; tick others to replace
+them. Fields you edited by hand are marked and never ticked for you. What you take is kept
+through later scans, as if you had typed it.
 
 ## Listening
 
@@ -100,6 +125,36 @@ layout are left out, and books can't run code or fetch anything from the interne
 by their seller can't be opened. CBR comics aren't supported. Reading needs a connection, and like
 listening it doesn't need the *Download files* permission.
 
+## Podcasts
+
+**Podcasts** lists what the server is subscribed to. Everyone with an account sees all of them.
+Adding and looking after them needs the *Add podcasts and download episodes* permission, which an
+administrator always has and can give to others under **Settings, People**.
+
+Choose **Add a podcast** and paste the feed address, the one that usually ends in `.xml`, `.rss` or
+`/feed`. To bring many at once, choose **Import OPML** with a file exported from another podcast
+app; their episodes appear as each feed is read. **Export OPML** gives you the list back. That file
+holds the feed addresses, and some are private.
+
+Open a podcast to see its episodes and their notes, and play one. It is passed through your server,
+so the podcast's host sees the server, not you. Your place and what you have played are your own,
+follow the same rule as for books, and show under **Continue listening** and in the listening
+history. Mark an episode played or not played with its button. Playing needs a connection.
+
+**Download to server** keeps a copy in the data folder, so it plays even if the publisher removes
+it. Each podcast can also download new episodes by itself, and keep only the newest few of those;
+copies you asked for are not removed. All downloads together are limited to 10 GB and one episode to
+500 MB unless you [change that](configuration/README.md). A failed download says why, and you can
+ask again.
+
+Feeds are read again every hour. **Refresh now** reads one at once, and a podcast that can't be read
+says why on its page. A feed on your own network needs its address in
+[`SHELFPHONIC_PODCAST_ALLOW`](configuration/README.md).
+
+**Remove podcast** deletes its episodes, downloads, and everyone's places and history in them.
+Downloaded episodes are not in database backups. Video podcasts aren't supported, and phone apps
+don't show podcasts.
+
 ## Without a connection
 
 Once you have opened it, the web app still opens when the server can't be reached, says so, and
@@ -118,6 +173,44 @@ starts the first audiobook you haven't finished and carries on down the list. A 
 the end of the chapter stops at the end of the book. Deleting a list leaves the books.
 
 A list holds books from one library.
+
+## Smart collections
+
+A smart collection is a set of rules instead of a list of books: whatever matches when you look is
+in it. Under **Lists**, choose **New smart collection**, pick a library and add conditions on the
+author, narrator, series, genre, format, language, year published, date added or your progress.
+Books must match all of them, or any of them, as you choose. A group counts as one condition, so
+you can ask for “not finished, and either Gothic or added in the last 30 days”. **Show matches**
+tries the rules before you save.
+
+Names are matched whole, ignoring capitals and punctuation. A language is compared with what the
+book's details say, such as `en`.
+
+It is yours alone unless you tick **Show to everyone with the library**, which needs the *Edit
+book details* permission. Rules about progress use the progress of whoever is looking, so people
+can see different books in the same collection. Phone apps don't show smart collections.
+
+## Searching
+
+Search looks in titles, subtitles, people, series, publishers, genres, ISBNs and ASINs, ignores
+accents, and accepts the start of a word. When that finds fewer than five books, words that look
+misspelled are also matched against close spellings, and the page says so. Books matching what you
+typed come first. Words of three letters or fewer and numbers are never corrected, and neither is
+a half-typed word with a mistake in it.
+
+## Statistics
+
+The chart button at the top opens your own numbers; nobody else can see them.
+
+- **Time listened**, by day, week (from Monday) or month, from audiobooks played here or in apps.
+  Reading time isn't recorded.
+- **Streaks**: days in a row with at least a minute of listening. The current one isn't broken
+  until a whole day passes without any.
+- **Books finished**, listened to or read. A book counts once. Marking it unfinished takes it off.
+- **Top authors and narrators** by time listened. A book with two of them counts for both.
+
+Removing a book's record for good, such as when clearing missing books, removes its time from
+these numbers.
 
 ## Moving from Audiobookshelf
 

@@ -135,7 +135,7 @@ impl Auth {
             }
             sqlx::query_as::<_, Row>(
                 "SELECT u.id AS user_id, u.username, u.role, '' AS session_id, u.created_at,
-                        u.can_download, u.can_edit, u.all_libraries, 0 AS last_used_at,
+                        u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts, 0 AS last_used_at,
                         0 AS rotated_at, 1 AS rotation_seen,
                         p.id AS password_id, p.last_used_at AS password_used_at
                  FROM app_passwords p JOIN users u ON u.id = p.user_id

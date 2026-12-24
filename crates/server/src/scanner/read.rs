@@ -6,7 +6,7 @@ use futures::StreamExt;
 use shelfphonic_media::audio::{AudioInfo, AudioTools, Chapter, Input};
 use shelfphonic_media::cover::{self, StoredCover};
 use shelfphonic_media::text::natural_cmp;
-use shelfphonic_media::{BookTags, MediaError, comic, epub, fingerprint, naming};
+use shelfphonic_media::{BookTags, MediaError, calibre, comic, epub, fingerprint, naming};
 use shelfphonic_storage::{ByteRange, ObjectMeta, StorageError, StorageProvider};
 
 use super::Task;
@@ -38,6 +38,10 @@ pub struct ReadEdition {
 pub struct ReadBook {
     pub editions: Vec<ReadEdition>,
     pub cover: Option<StoredCover>,
+    /// What Calibre says about the book, which counts for more than what its files say.
+    pub record: Option<BookTags>,
+    /// Kept with each edition, to notice when the record changes.
+    pub sidecar: Option<String>,
 }
 
 impl ReadBook {
@@ -58,6 +62,7 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
     let storage = task.storage.as_ref();
     let copies = storage.capabilities().copies;
     let guessed = naming::from_path(&task.book.name_path);
+    let (calibre, sidecar) = read_sidecar(task).await?;
     let mut editions = Vec::new();
     let mut artwork: Option<Vec<u8>> = None;
     for &index in &task.changed {
@@ -163,14 +168,62 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
         editions.push(ReadEdition {
             index,
             fingerprint: fingerprint::combine(files.iter().map(|f| f.fingerprint.as_str())),
-            tags: tags.or(guessed.clone()),
+            tags: calibre.clone().unwrap_or_default().or(tags).or(guessed.clone()),
             files,
             chapters,
             page_count,
         });
     }
     let cover = find_cover(task, artwork, covers).await?;
-    Ok(ReadBook { editions, cover })
+    let record = calibre.map(|record| record.or(guessed));
+    Ok(ReadBook { editions, cover, record, sidecar })
+}
+
+/// Stored for a record that couldn't be fetched, so that the next scan tries again.
+const TRY_AGAIN: &str = "retry";
+
+/// Calibre's record of the book, and what to remember it by. A record that can't be used
+/// leaves the book to be described by its files.
+async fn read_sidecar(task: &Task) -> Result<(Option<BookTags>, Option<String>), ReadFailure> {
+    let Some(sidecar) = &task.book.sidecar else { return Ok((None, None)) };
+    let stamp = Some(sidecar.stamp.clone());
+    let storage = task.storage.as_ref();
+    let key = &sidecar.opf.key;
+    if sidecar.opf.size > calibre::MAX_OPF_BYTES {
+        tracing::warn!(file = %key, "a Calibre record is too large to read");
+        return Ok((None, stamp));
+    }
+    let bytes = async {
+        let mut stream = storage.read(key, None).await?;
+        let mut bytes = Vec::new();
+        while let Some(piece) = stream.next().await {
+            bytes.extend_from_slice(&piece?);
+            // It may have grown since it was listed.
+            if bytes.len() as u64 > calibre::MAX_OPF_BYTES {
+                break;
+            }
+        }
+        Ok::<_, StorageError>(bytes)
+    };
+    let bytes = match bytes.await {
+        Ok(bytes) => bytes,
+        Err(error) if storage.capabilities().copies => return Err(fetch_failure(storage, error).await),
+        Err(error @ StorageError::Unavailable(_)) => return Err(ReadFailure::Offline(error.to_string())),
+        Err(error) => {
+            tracing::warn!(file = %key, %error, "cannot read a Calibre record");
+            return Ok((None, Some(TRY_AGAIN.to_owned())));
+        }
+    };
+    let parsed = tokio::task::spawn_blocking(move || calibre::read_opf(&bytes))
+        .await
+        .unwrap_or_else(|_| Err(MediaError::Corrupt("the record could not be parsed".into())));
+    match parsed {
+        Ok(tags) => Ok((Some(tags), stamp)),
+        Err(error) => {
+            tracing::warn!(file = %key, %error, "cannot use a Calibre record");
+            Ok((None, stamp))
+        }
+    }
 }
 
 fn record(file: &mut ReadFile, error: &MediaError) {

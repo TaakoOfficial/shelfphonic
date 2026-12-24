@@ -28,7 +28,26 @@ pub enum OutboundError {
     NotAllowed(String),
     #[error("cannot set up connections: {0}")]
     Client(#[from] reqwest::Error),
+    #[error("the other server answered with status {0}")]
+    Status(u16),
+    #[error("the other server sent more than expected")]
+    TooLarge,
+    #[error("the other server took too long")]
+    Slow,
 }
+
+/// How much to accept from the other side of a [`Outbound::download`].
+pub struct Limits<'a> {
+    /// Sent as `User-Agent`. Names the application and nothing about who runs it.
+    pub agent: &'a str,
+    pub max_bytes: u64,
+    /// For the whole exchange, redirects included.
+    pub time: Duration,
+    /// Which redirects to go along with. Each is also checked like the first address.
+    pub follow: &'a (dyn Fn(&Url) -> bool + Send + Sync),
+}
+
+const MAX_REDIRECTS: usize = 3;
 
 impl Outbound {
     pub fn new(allowed: impl Into<Arc<[IpNet]>>) -> Self {
@@ -71,14 +90,69 @@ impl Outbound {
         {
             return Err(OutboundError::BadAddress);
         }
+        self.reachable(&url)?;
+        Ok(url)
+    }
+
+    /// Fetches a whole answer, within limits. A redirect is followed only where `follow`
+    /// allows, never from https to http, and only to where the server may connect.
+    pub async fn download(&self, url: Url, limits: &Limits<'_>) -> Result<Vec<u8>, OutboundError> {
+        let exchange = async {
+            let mut url = url;
+            for _ in 0..=MAX_REDIRECTS {
+                self.reachable(&url)?;
+                // The address may say what someone searched for, so errors leave it out.
+                let mut response = self
+                    .client(&url)?
+                    .get(url.clone())
+                    .header(reqwest::header::USER_AGENT, limits.agent)
+                    .send()
+                    .await
+                    .map_err(reqwest::Error::without_url)?;
+                let status = response.status();
+                if status.is_redirection() {
+                    let next = response
+                        .headers()
+                        .get(reqwest::header::LOCATION)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| url.join(v).ok())
+                        .ok_or(OutboundError::BadAddress)?;
+                    let downgrade = url.scheme() == "https" && next.scheme() != "https";
+                    if downgrade || !(limits.follow)(&next) {
+                        return Err(OutboundError::NotAllowed(next.host_str().unwrap_or("there").to_owned()));
+                    }
+                    url = next;
+                    continue;
+                }
+                if !status.is_success() {
+                    return Err(OutboundError::Status(status.as_u16()));
+                }
+                let mut body = Vec::new();
+                while let Some(piece) = response.chunk().await.map_err(reqwest::Error::without_url)? {
+                    if body.len() as u64 + piece.len() as u64 > limits.max_bytes {
+                        return Err(OutboundError::TooLarge);
+                    }
+                    body.extend_from_slice(&piece);
+                }
+                return Ok(body);
+            }
+            Err(OutboundError::NotAllowed("another redirect".into()))
+        };
+        tokio::time::timeout(limits.time, exchange).await.map_err(|_| OutboundError::Slow)?
+    }
+
+    /// What can be judged of an address before connecting. Names are judged on connecting.
+    fn reachable(&self, url: &Url) -> Result<(), OutboundError> {
+        if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some()
+        {
+            return Err(OutboundError::BadAddress);
+        }
         let host = url.host_str().ok_or(OutboundError::BadAddress)?;
         // A literal address is never looked up, so it has to be checked here.
-        if let Ok(literal) = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>()
-            && !self.permits(literal)
-        {
-            return Err(OutboundError::NotAllowed(host.to_owned()));
+        match host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>() {
+            Ok(literal) if !self.permits(literal) => Err(OutboundError::NotAllowed(host.to_owned())),
+            _ => Ok(()),
         }
-        Ok(url)
     }
 
     /// A client for one checked address. It follows no redirects and uses no proxy, so it

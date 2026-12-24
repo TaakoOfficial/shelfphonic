@@ -23,6 +23,7 @@
 			is_active: user?.is_active ?? true,
 			can_download: user?.can_download ?? true,
 			can_edit: user?.can_edit ?? false,
+			can_manage_podcasts: user?.can_manage_podcasts ?? false,
 			all_libraries: user?.all_libraries ?? true,
 			library_ids: user?.library_ids ?? []
 		}))
@@ -65,7 +66,7 @@
 
 {#snippet option(
 	label: string,
-	key: 'admin' | 'is_active' | 'can_download' | 'can_edit' | 'all_libraries'
+	key: 'admin' | 'is_active' | 'can_download' | 'can_edit' | 'can_manage_podcasts' | 'all_libraries'
 )}
 	<label class="flex min-h-9 items-center gap-3">
 		<input type="checkbox" class="size-5 accent-accent" bind:checked={form[key]} />
@@ -99,6 +100,7 @@
 		{#if !form.admin}
 			{@render option('Download files', 'can_download')}
 			{@render option('Edit book details', 'can_edit')}
+			{@render option('Add podcasts and download episodes', 'can_manage_podcasts')}
 			{@render option('See every library, including new ones', 'all_libraries')}
 		{/if}
 	</fieldset>

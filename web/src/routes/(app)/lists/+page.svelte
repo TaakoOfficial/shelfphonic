@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { ListMusic } from '@lucide/svelte';
+	import { ListFilter, ListMusic } from '@lucide/svelte';
 	import { count } from '#lib/format.ts';
+	import { summary } from '#lib/smart.ts';
 	import { session } from '#lib/session.svelte.ts';
 
 	let { data } = $props();
@@ -55,3 +56,32 @@
 		{/if}
 	</section>
 {/each}
+
+<section class="mb-10" aria-labelledby="smart-heading">
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<h2 id="smart-heading" class="title-section">Smart collections</h2>
+		<a class="button" href="/lists/smart/new">New smart collection</a>
+	</div>
+	{#if data.smart.length === 0}
+		<p class="mt-2 max-w-lg text-soft">
+			Save rules such as “unfinished audiobooks by one author”, and the books that match appear by
+			themselves.
+		</p>
+	{:else}
+		<ul class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-x-8">
+			{#each data.smart as smart (smart.id)}
+				<li class="border-b border-line">
+					<a href="/lists/smart/{smart.id}" class="group flex items-center gap-4 py-4">
+						<ListFilter size={20} class="shrink-0 text-soft" aria-hidden="true" />
+						<span class="min-w-0">
+							<span class="font-serif font-semibold break-words group-hover:underline">
+								{smart.name}
+							</span>
+							<span class="line-clamp-2 text-sm break-words text-soft">{summary(smart.rules)}</span>
+						</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+</section>

@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
+use shelfphonic_media::cover::StoredCover;
 use shelfphonic_media::text;
 use sqlx::SqliteConnection;
 use utoipa::ToSchema;
@@ -270,6 +271,30 @@ pub async fn edit_edition(db: &Db, viewer: &Viewer, id: &str, patch: EditionPatc
     write::delete_orphans(&mut tx).await?;
     tx.commit().await?;
     Ok(work_id)
+}
+
+/// Gives a work a cover that a person chose, which scans then leave alone.
+pub async fn set_cover(db: &Db, viewer: &Viewer, id: &str, cover: &StoredCover) -> Result<()> {
+    let mut tx = db.write.begin().await?;
+    library_of(&mut tx, viewer, id).await?;
+    let locks: String = sqlx::query_scalar("SELECT locked_fields FROM works WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE works SET cover_hash = ?, cover_width = ?, cover_height = ?, locked_fields = ?, updated_at = ?
+         WHERE id = ?",
+    )
+    .bind(&cover.hash)
+    .bind(i64::from(cover.width))
+    .bind(i64::from(cover.height))
+    .bind(update_locks(&locks, &["cover"], &[]))
+    .bind(now_ms())
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Moves every edition of `sources` into `target`. The target's own details win.

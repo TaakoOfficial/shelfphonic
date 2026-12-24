@@ -7,9 +7,13 @@ mod imports;
 mod libraries;
 mod listening;
 mod lists;
+mod metadata;
+mod podcasts;
 mod progress;
 mod reading;
 mod session;
+mod smart;
+mod statistics;
 mod system;
 mod two_factor;
 mod users;
@@ -107,7 +111,11 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(works::narrators))
         .routes(routes!(works::series))
         .routes(routes!(works::genres))
-        .routes(routes!(files::cover))
+        .routes(routes!(files::cover, metadata::use_cover))
+        .routes(routes!(metadata::settings, metadata::save_settings))
+        .routes(routes!(metadata::matches))
+        .routes(routes!(metadata::match_detail))
+        .routes(routes!(metadata::preview))
         .routes(routes!(files::content))
         .routes(routes!(files::stream))
         .routes(routes!(files::converted))
@@ -129,6 +137,23 @@ fn routes() -> OpenApiRouter<Shared> {
         .routes(routes!(listening::report))
         .routes(routes!(bookmarks::all))
         .routes(routes!(bookmarks::save, bookmarks::remove))
+        .routes(routes!(podcasts::list, podcasts::add))
+        .routes(routes!(podcasts::export, podcasts::import))
+        .routes(routes!(podcasts::started))
+        .routes(routes!(podcasts::get, podcasts::update, podcasts::remove))
+        .routes(routes!(podcasts::refresh))
+        .routes(routes!(podcasts::cover))
+        .routes(routes!(podcasts::episode))
+        .routes(routes!(podcasts::stream))
+        .routes(routes!(podcasts::download, podcasts::discard))
+        .routes(routes!(podcasts::progress, podcasts::report, podcasts::forget))
+        .routes(routes!(podcasts::heard))
+        .routes(routes!(statistics::get))
+        .routes(routes!(smart::all, smart::create))
+        .routes(routes!(smart::get, smart::update, smart::delete))
+        .routes(routes!(smart::works))
+        .routes(routes!(smart::preview))
+        .routes(routes!(smart::languages))
 }
 
 pub fn openapi() -> utoipa::openapi::OpenApi {

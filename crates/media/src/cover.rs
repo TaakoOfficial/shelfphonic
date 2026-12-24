@@ -53,22 +53,34 @@ pub fn store(dir: &Path, bytes: &[u8]) -> Result<StoredCover, MediaError> {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let width = size.width();
-        let resized = if image.width() > width {
-            image.resize(width, u32::MAX, FilterType::Lanczos3)
-        } else {
-            image.clone()
-        };
-        let mut out = Vec::new();
-        JpegEncoder::new_with_quality(&mut out, 85)
-            .encode_image(&DynamicImage::ImageRgb8(resized.into_rgb8()))
-            .map_err(corrupt)?;
+        let out = jpeg(&image, size)?;
         // Rename, so a crash cannot leave half an image under the final name.
         let partial = target.with_extension(format!("{:?}.part", std::thread::current().id()));
         std::fs::write(&partial, out)?;
         std::fs::rename(&partial, &target)?;
     }
     Ok(cover)
+}
+
+/// An untrusted image as a small JPEG of our own making, to be shown without being kept.
+/// Blocking and CPU-heavy.
+pub fn preview(bytes: &[u8]) -> Result<Vec<u8>, MediaError> {
+    let image = decode(bytes)?;
+    jpeg(&image, CoverSize::Small)
+}
+
+fn jpeg(image: &DynamicImage, size: CoverSize) -> Result<Vec<u8>, MediaError> {
+    let width = size.width();
+    let resized = if image.width() > width {
+        image.resize(width, u32::MAX, FilterType::Lanczos3)
+    } else {
+        image.clone()
+    };
+    let mut out = Vec::new();
+    JpegEncoder::new_with_quality(&mut out, 85)
+        .encode_image(&DynamicImage::ImageRgb8(resized.into_rgb8()))
+        .map_err(corrupt)?;
+    Ok(out)
 }
 
 fn decode(bytes: &[u8]) -> Result<DynamicImage, MediaError> {

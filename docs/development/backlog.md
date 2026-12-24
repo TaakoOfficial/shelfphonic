@@ -36,15 +36,18 @@ Ordered by priority within each phase.
 4. ~~Disk cache with single-flight and eviction~~; circuit breaker
 5. ~~Ranged probing of remote media~~
 6. Content-provider interface; Gutenberg, Standard Ebooks and LibriVox connectors
-7. Metadata providers with field priorities
+7. ~~Looking up details on Open Library, choosing field by field~~ (done, [ADR 0015](../decisions/0015-metadata.md)); more providers, matching many books at once
 8. PostgreSQL at full parity
 
 ## Phase 4: reading
 
 ~~OPDS 1.2 catalogue~~ (done, [ADR 0011](../decisions/0011-opds.md)); try it with reading apps.
 ~~EPUB, PDF and CBZ readers~~ (done, [ADR 0010](../decisions/0010-reading.md)); try them in Safari
-and on real phones; report reading places to apps; CBR, podcasts, KOReader and Kobo sync, smart
-collections, requests, statistics, typo-tolerant search, Calibre import.
+and on real phones; report reading places to apps; CBR, ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
+feeds, then video, conversion and the app API), KOReader and Kobo sync, requests,
+~~smart collections, statistics, typo-tolerant search~~ (done,
+[ADR 0014](../decisions/0014-statistics-and-smart-collections.md); show smart collections to apps), ~~Calibre libraries~~ (done,
+[ADR 0015](../decisions/0015-metadata.md)); try one that Calibre itself made.
 
 ## Phase 5: hosting
 

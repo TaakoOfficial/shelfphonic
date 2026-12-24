@@ -43,9 +43,46 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_OUTBOUND_ALLOW", value_delimiter = ',', global = true)]
     pub outbound_allow: Vec<String>,
 
+    /// Where details of books are looked up, once an administrator has turned that on.
+    /// Changed only to use a stand-in for testing.
+    #[arg(
+        long,
+        env = "SHELFPHONIC_OPENLIBRARY_URL",
+        default_value = "https://openlibrary.org",
+        global = true
+    )]
+    pub openlibrary_url: String,
+
+    /// Where the covers for those details come from.
+    #[arg(
+        long,
+        env = "SHELFPHONIC_OPENLIBRARY_COVERS_URL",
+        default_value = "https://covers.openlibrary.org",
+        global = true
+    )]
+    pub openlibrary_covers_url: String,
+
     /// Megabytes of local copies to keep of files that are in a bucket.
     #[arg(long, env = "SHELFPHONIC_CACHE_MB", default_value_t = 10240, global = true)]
     pub cache_mb: u64,
+
+    /// Private addresses that podcast feeds and their files may be at. Public addresses are
+    /// always allowed. Kept apart from the addresses of storage servers, because a feed
+    /// decides by itself where the server is sent.
+    #[arg(long, env = "SHELFPHONIC_PODCAST_ALLOW", value_delimiter = ',', global = true)]
+    pub podcast_allow: Vec<String>,
+
+    /// Megabytes that downloaded podcast episodes may take in all.
+    #[arg(long, env = "SHELFPHONIC_PODCAST_MAX_MB", default_value_t = 10240, global = true)]
+    pub podcast_max_mb: u64,
+
+    /// Megabytes that one podcast episode may take.
+    #[arg(long, env = "SHELFPHONIC_PODCAST_MAX_EPISODE_MB", default_value_t = 500, global = true)]
+    pub podcast_max_episode_mb: u64,
+
+    /// Minutes between readings of each podcast feed. 0 turns scheduled reading off.
+    #[arg(long, env = "SHELFPHONIC_PODCAST_REFRESH_MINUTES", default_value_t = 60, global = true)]
+    pub podcast_refresh_minutes: u64,
 
     /// How many books are read at once during a scan.
     #[arg(long, env = "SHELFPHONIC_SCAN_WORKERS", default_value_t = 2, global = true)]
@@ -86,6 +123,11 @@ impl Config {
         ensure!(self.max_transcodes <= 64, "SHELFPHONIC_MAX_TRANSCODES must be 64 or less");
         ensure!(self.watch_delay <= 3600, "SHELFPHONIC_WATCH_DELAY must be 3600 or less");
         self.outbound_networks()?;
+        self.podcast_networks()?;
+        ensure!(
+            self.podcast_refresh_minutes == 0 || (5..=10080).contains(&self.podcast_refresh_minutes),
+            "SHELFPHONIC_PODCAST_REFRESH_MINUTES must be 0, or between 5 and 10080"
+        );
         self.setup_token = self.setup_token.take().filter(|t| !t.is_empty());
         self.metrics_token = self.metrics_token.take().filter(|t| !t.is_empty());
         ensure!(
@@ -106,16 +148,16 @@ impl Config {
 
     /// Read from text so that an empty value, as Compose files pass on, means none.
     pub fn outbound_networks(&self) -> anyhow::Result<Vec<IpNet>> {
-        self.outbound_allow
-            .iter()
-            .map(|entry| entry.trim())
-            .filter(|entry| !entry.is_empty())
-            .map(|entry| {
-                entry.parse().or_else(|_| entry.parse::<IpAddr>().map(IpNet::from)).with_context(|| {
-                    format!("SHELFPHONIC_OUTBOUND_ALLOW: {entry} is not an address or a network")
-                })
-            })
-            .collect()
+        networks("SHELFPHONIC_OUTBOUND_ALLOW", &self.outbound_allow)
+    }
+
+    pub fn podcast_networks(&self) -> anyhow::Result<Vec<IpNet>> {
+        networks("SHELFPHONIC_PODCAST_ALLOW", &self.podcast_allow)
+    }
+
+    /// Downloaded podcast episodes.
+    pub fn podcasts_dir(&self) -> PathBuf {
+        self.data_dir.join("podcasts")
     }
 
     pub fn covers_dir(&self) -> PathBuf {
@@ -140,4 +182,18 @@ impl Config {
     pub fn cache_dir(&self) -> PathBuf {
         self.data_dir.join("cache")
     }
+}
+
+fn networks(name: &str, entries: &[String]) -> anyhow::Result<Vec<IpNet>> {
+    entries
+        .iter()
+        .map(|entry| entry.trim())
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            entry
+                .parse()
+                .or_else(|_| entry.parse::<IpAddr>().map(IpNet::from))
+                .with_context(|| format!("{name}: {entry} is not an address or a network"))
+        })
+        .collect()
 }

@@ -30,7 +30,11 @@
 <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
 	<div>
 		<h1 class="title-page">{data.heading}</h1>
-		<p class="mt-1 text-soft" role="status">{count(data.works.total, 'book')}</p>
+		<p class="mt-1 text-soft" role="status">
+			{count(data.works.total, 'book')}{data.works.close_matches
+				? ', including similar spellings'
+				: ''}
+		</p>
 	</div>
 	<div class="flex flex-wrap gap-3">
 		{#if data.libraries.length > 1}

@@ -2,14 +2,16 @@ import {
 	api,
 	messageOf,
 	ok,
+	toError,
 	type Chapter,
 	type Edition,
+	type EpisodeDetail,
 	type ListDetail,
 	type Progress,
 	type WorkDetail
 } from '#lib/api/client.ts';
 import { localDay, names } from '#lib/format.ts';
-import { outbox, type Stretch } from '#lib/outbox.ts';
+import { outbox } from '#lib/outbox.ts';
 import { session } from '#lib/session.svelte.ts';
 
 const SAVE_EVERY = 10_000;
@@ -74,10 +76,32 @@ function setting(name: string, fallback: number): number {
 	return Number(localStorage.getItem(name)) || fallback;
 }
 
+/** Asks for one byte, to learn what the server says is wrong. */
+async function whyNotStreaming(episodeId: string): Promise<string> {
+	const stop = new AbortController();
+	try {
+		const response = await fetch(`/api/v1/episodes/${episodeId}/stream`, {
+			headers: { range: 'bytes=0-0' },
+			signal: stop.signal
+		});
+		if (response.ok) return "This browser can't play this episode.";
+		return toError(await response.json().catch(() => undefined), response.status).message;
+	} catch {
+		return "The server can't be reached. Check your connection and try again.";
+	} finally {
+		// The whole episode may be on its way; none of it is wanted.
+		stop.abort();
+	}
+}
+
 /** The one thing playing in this tab. All times are milliseconds in the whole recording. */
 class Player {
 	work = $state.raw<WorkDetail | null>(null);
 	edition = $state.raw<Edition | null>(null);
+	/** The podcast episode playing, instead of a book. */
+	episode = $state.raw<EpisodeDetail | null>(null);
+	/** An episode's length as the browser finds it, or 0 until it does. */
+	#measured = $state(0);
 	position = $state(0);
 	playing = $state(false);
 	loading = $state(false);
@@ -104,13 +128,29 @@ class Player {
 	#from = 0;
 	#opening = 0;
 	/** The entry in the listening history that playing now adds to. */
-	#stretch: (Stretch & { id: string }) | null = null;
+	#stretch: {
+		id: string;
+		/** The edition or episode. */
+		of: string;
+		day: string;
+		start_ms: number;
+		position_ms: number;
+		listened_ms: number;
+		began_at: number;
+		at: number;
+	} | null = null;
 	/** When time spent listening was last counted. 0 while nothing is heard. */
 	#countedAt = 0;
 	/** What plays after this book. */
 	#queue: Queued[] = [];
 
-	duration = $derived(this.edition?.duration_ms ?? 0);
+	/** A book or an episode is in the player. */
+	loaded = $derived(this.edition !== null || this.episode !== null);
+	duration = $derived(
+		this.episode
+			? this.#measured || (this.episode.episode.duration_ms ?? 0)
+			: (this.edition?.duration_ms ?? 0)
+	);
 	chapters = $derived<Chapter[]>(this.edition?.chapters ?? []);
 	chapterIndex = $derived(
 		indexAt(
@@ -129,6 +169,7 @@ class Player {
 			if (this.#pending !== null) audio.currentTime = this.#pending;
 			this.#pending = null;
 		});
+		audio.addEventListener('durationchange', () => this.#measure());
 		audio.addEventListener('timeupdate', () => this.#tick());
 		audio.addEventListener('waiting', () => {
 			this.loading = true;
@@ -147,7 +188,7 @@ class Player {
 		audio.addEventListener('error', () => void this.#recover());
 
 		outbox.onSaved = (id, progress) => {
-			if (id === this.edition?.id) this.#known = progress.updated_at;
+			if (id === this.#current()) this.#known = progress.updated_at;
 		};
 		addEventListener('online', () => void outbox.flush());
 		addEventListener('pagehide', () => this.playing && this.#save());
@@ -162,7 +203,7 @@ class Player {
 	 * after it play when it ends.
 	 */
 	async open(workId: string, editionId?: string, at?: number, queue: Queued[] = []) {
-		if (this.edition && this.playing) this.pause();
+		if (this.loaded && this.playing) this.pause();
 		const turn = ++this.#opening;
 		this.#queue = queue;
 		this.error = '';
@@ -178,6 +219,7 @@ class Player {
 			);
 			const edition = playable.find((e) => e.id === wanted) ?? playable[0];
 			if (!edition) throw new Error('This book has no audio that can be played.');
+			this.episode = null;
 			this.work = work;
 			this.edition = edition;
 			this.#stretch = null;
@@ -199,11 +241,60 @@ class Player {
 		}
 	}
 
-	play() {
-		if (!this.edition) return;
+	/** Starts a podcast episode where the person left it. */
+	async openEpisode(id: string) {
+		if (this.loaded && this.playing) this.pause();
+		const turn = ++this.#opening;
+		this.#queue = [];
 		this.error = '';
 		this.unplayable = null;
-		const ended = this.position >= this.duration;
+		this.loading = true;
+		try {
+			await outbox.flush();
+			const found = await ok(api.GET('/api/v1/episodes/{id}', { params: { path: { id } } }));
+			if (turn !== this.#opening) return;
+			const { progress, audio_type: format, title } = found.episode;
+			this.work = this.edition = null;
+			this.episode = found;
+			this.#measured = 0;
+			this.#stretch = null;
+			// The length is unknown until the browser has seen the audio.
+			this.#tracks = [{ id, name: title, format, start: 0, duration: Infinity }];
+			this.#track = -1;
+			this.#converting = false;
+			this.#retried = false;
+			this.sleep = null;
+			this.#known = progress?.updated_at ?? 0;
+			this.#pausedAt = 0;
+			this.#describe();
+			this.#go(progress && !progress.finished ? progress.position_ms : 0);
+			this.play();
+		} catch (error) {
+			if (turn !== this.#opening) return;
+			this.loading = false;
+			this.error = messageOf(error);
+		}
+	}
+
+	#current(): string | undefined {
+		return this.episode?.episode.id ?? this.edition?.id;
+	}
+
+	#measure() {
+		const seconds = this.#audio.duration;
+		const track = this.#tracks[0];
+		if (!this.episode || !track || !Number.isFinite(seconds) || seconds <= 0) return;
+		this.#measured = track.duration = Math.round(seconds * 1000);
+		this.#tellPosition();
+	}
+
+	play() {
+		if (!this.loaded) return;
+		this.error = '';
+		this.unplayable = null;
+		// A feed's word for how long an episode is can't be trusted with this.
+		const end = this.episode ? this.#measured : this.duration;
+		const ended = end > 0 && this.position >= end;
 		if (ended || this.#track < 0) this.#go(ended ? 0 : this.position);
 		if (this.#pausedAt && Date.now() - this.#pausedAt > RECHECK_AFTER) void this.#catchUp();
 		this.playing = true;
@@ -267,6 +358,7 @@ class Player {
 		this.#audio.load();
 		this.#queue = [];
 		this.work = this.edition = this.unplayable = null;
+		this.episode = null;
 		this.#stretch = null;
 		this.#track = -1;
 		this.error = '';
@@ -274,7 +366,8 @@ class Player {
 	}
 
 	#go(position: number) {
-		const target = Math.min(Math.max(position, 0), this.duration);
+		const end = this.episode ? this.#measured || Infinity : this.duration;
+		const target = Math.min(Math.max(position, 0), end);
 		const index = indexAt(
 			this.#tracks.map((t) => t.start),
 			target
@@ -303,7 +396,9 @@ class Player {
 		} else {
 			this.#from = 0;
 			this.#pending = offset;
-			this.#audio.src = `/api/v1/files/${track.id}/stream`;
+			this.#audio.src = this.episode
+				? `/api/v1/episodes/${track.id}/stream`
+				: `/api/v1/files/${track.id}/stream`;
 		}
 	}
 
@@ -360,8 +455,14 @@ class Player {
 			} else this.#start();
 			return;
 		}
+		// An episode that stops well short of its length was cut off on the way.
+		if (this.episode && this.#measured && this.position < this.#measured - 5000) {
+			this.#save();
+			this.#stop('The episode stopped before its end. Press play to try again.');
+			return;
+		}
 		this.playing = false;
-		this.position = this.duration;
+		if (this.duration) this.position = this.episode ? this.#measured : this.duration;
 		this.#save(true);
 		void this.#nextBook();
 	}
@@ -384,14 +485,14 @@ class Player {
 		// A long gap means the device slept, not that someone listened.
 		const spent = this.#countedAt ? Math.min(now - this.#countedAt, 5000) : 0;
 		this.#countedAt = now;
-		const edition = this.edition?.id;
-		if (!edition || spent <= 0) return;
+		const of = this.#current();
+		if (!of || spent <= 0) return;
 		const day = localDay(new Date(now));
 		let stretch = this.#stretch;
 		if (!stretch || stretch.day !== day || now - stretch.at > NEW_STRETCH_AFTER) {
 			stretch = this.#stretch = {
 				id: uuid(),
-				edition_id: edition,
+				of,
 				day,
 				start_ms: Math.round(this.position),
 				position_ms: 0,
@@ -406,26 +507,34 @@ class Player {
 	}
 
 	#save(finished?: boolean) {
-		if (!this.edition) return;
+		const current = this.#current();
+		if (!current) return;
 		this.#savedAt = Date.now();
-		void outbox.report(this.edition.id, this.position, finished);
+		if (this.episode) void outbox.played(current, this.position, this.#measured, finished);
+		else void outbox.report(current, this.position, finished);
 		if (this.#stretch && this.#stretch.listened_ms >= 1000) {
-			const { id, ...stretch } = this.#stretch;
-			void outbox.heard(id, stretch);
+			const { id, of, ...stretch } = this.#stretch;
+			if (this.episode) void outbox.heardEpisode(id, { ...stretch, episode_id: of });
+			else void outbox.heard(id, { ...stretch, edition_id: of });
 		}
 	}
 
 	/** Moves on if this person listened further, or went back, somewhere else. */
 	async #catchUp() {
-		const id = this.edition?.id;
-		if (!id || outbox.has(id)) return;
+		const id = this.#current();
+		if (!id || (this.episode ? outbox.hasEpisode(id) : outbox.has(id))) return;
+		const params = { path: { id } };
 		let latest: Progress | null;
 		try {
-			latest = await ok(api.GET('/api/v1/editions/{id}/progress', { params: { path: { id } } }));
+			latest = await ok(
+				this.episode
+					? api.GET('/api/v1/episodes/{id}/progress', { params })
+					: api.GET('/api/v1/editions/{id}/progress', { params })
+			);
 		} catch {
 			return; // Offline: carry on from here.
 		}
-		if (id === this.edition?.id && latest && latest.updated_at > this.#known) {
+		if (id === this.#current() && latest && latest.updated_at > this.#known) {
 			this.#known = latest.updated_at;
 			this.#go(latest.position_ms);
 			if (this.playing) this.#start();
@@ -435,7 +544,7 @@ class Player {
 	/** Playback uses a cookie that may have expired. Renew it once, then say what is wrong. */
 	async #recover() {
 		const track = this.#tracks[this.#track];
-		if (!track || !this.edition) return;
+		if (!track || !this.loaded) return;
 		// Waiting below, the person may close the book, open another or jump elsewhere.
 		const opening = this.#opening;
 		const src = this.#audio.src;
@@ -452,6 +561,11 @@ class Player {
 			return;
 		}
 		this.#retried = false;
+		if (this.episode) {
+			const why = await whyNotStreaming(track.id);
+			if (!moved()) this.#stop(why);
+			return;
+		}
 		try {
 			await ok(
 				api.GET('/api/v1/files/{id}/stream', {
@@ -509,7 +623,18 @@ class Player {
 	}
 
 	#describe() {
-		if (!('mediaSession' in navigator) || !this.work) return;
+		if (!('mediaSession' in navigator)) return;
+		if (this.episode) {
+			const { episode, podcast_title: artist, cover } = this.episode;
+			const src = `/api/v1/podcasts/${episode.podcast_id}/cover?size=large&v=${cover?.version}`;
+			navigator.mediaSession.metadata = new MediaMetadata({
+				title: episode.title,
+				artist,
+				artwork: cover ? [{ src, type: 'image/jpeg' }] : []
+			});
+			return;
+		}
+		if (!this.work) return;
 		const { id, title, authors, cover } = this.work;
 		const src = `/api/v1/works/${id}/cover?size=large&v=${cover?.version}`;
 		navigator.mediaSession.metadata = new MediaMetadata({

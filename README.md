@@ -23,13 +23,18 @@ account to run.
 - A reader for EPUB, PDF and CBZ books: contents, text size, light, sepia and dark pages, two-page
   and right-to-left comics, and your place on every device. Books can't run code or call out
 - One entry per book, holding its audiobook and ebook editions together
-- Search across titles, people, series, publishers and ISBNs that ignores accents
+- Search across titles, people, series, publishers and ISBNs that ignores accents and forgives
+  misspellings
+- Smart collections that fill themselves from rules you save
+- Your own statistics: time listened, streaks, books finished, favourite authors and narrators
 - Corrections that scans never undo, and that survive moving or renaming files
 - Accounts for the people you live with, each limited to the libraries you choose
 - Scans that can be paused or cancelled, carry on after a restart, and never empty your
   library because a network drive was offline
 - Two-step sign-in with an authenticator app, for those who want it
 - Metrics for Prometheus, off unless you turn them on
+- [Podcasts](docs/user-guide.md#podcasts) from RSS feeds, played through your server or downloaded
+  to it, with OPML import and export
 - A private history of what you listened to and for how long
 - Bookmarks you can name, shared with phone apps
 - Playlists of your own and collections for everyone, played through in order
@@ -67,12 +72,14 @@ Before letting other computers reach it, read
 - Converting audio for phone apps. Only the web player gets a converted stream, when the browser
   can't play a file. Converting has only been tried in Chromium; Safari may refuse the stream.
 - Tested support for Audiobookshelf apps
+- Smart collections in phone apps
 - Tested support for OPDS reading apps, and OPDS 2.0
-- Podcasts, and CBR comics
+- CBR comics
+- Video podcasts, and podcasts in phone apps
 - MOBI, AZW3 and FB2 can't be read in the browser, only downloaded
 - WebDAV and other remote storage besides S3. Folders your system has mounted do work.
 - Passkeys and security keys, and requiring two-step sign-in of administrators
-- Looking up details online
+- Looking up details from providers other than Open Library, and matching many books at once
 - PostgreSQL. SQLite is the only database.
 - Downloading books into the browser to read or play without a connection
 

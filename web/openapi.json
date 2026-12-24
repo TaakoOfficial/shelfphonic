@@ -1369,6 +1369,322 @@
         }
       }
     },
+    "/api/v1/episodes/{id}": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "An episode with its show notes",
+        "operationId": "podcasts_episode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/episodes/{id}/download": {
+      "post": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Keep a copy of an episode on the server",
+        "operationId": "podcasts_download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Remove the server's copy of an episode, or stop downloading it",
+        "operationId": "podcasts_discard",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/episodes/{id}/progress": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Your position in an episode, or null if you have not started it",
+        "operationId": "podcasts_progress",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Progress"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Save your position. The answer is a newer position if the server already has one.",
+        "operationId": "podcasts_report",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EpisodeReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Progress"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Forget your position, so the episode counts as not played",
+        "operationId": "podcasts_forget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/episodes/{id}/stream": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Play an episode, from the server's copy or passed on from the podcast's server.",
+        "operationId": "podcasts_stream",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "206": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {},
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/{id}/content": {
       "get": {
         "tags": [
@@ -1942,6 +2258,39 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/languages": {
+      "get": {
+        "tags": [
+          "books"
+        ],
+        "summary": "The languages a library's books are in, to suggest in rules",
+        "operationId": "books_languages",
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -2893,6 +3242,136 @@
         }
       }
     },
+    "/api/v1/metadata": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Whether details of books may be looked up online",
+        "operationId": "metadata_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Turn looking up details online on or off",
+        "operationId": "metadata_save_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metadata/covers/{cover_id}": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "A match's cover, to look at before choosing it. Fetched by the server, so that the\nperson's own device never contacts Open Library.",
+        "operationId": "metadata_preview",
+        "parameters": [
+          {
+            "name": "cover_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/narrators": {
       "get": {
         "tags": [
@@ -2909,6 +3388,490 @@
                   "items": {
                     "$ref": "#/components/schemas/PersonSummary"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/podcast-listening/{id}": {
+      "put": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Report a stretch of listening to an episode, for your history.",
+        "operationId": "podcasts_heard",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EpisodeListening"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/podcasts": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "All podcasts",
+        "operationId": "podcasts_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Podcast"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Subscribe to a feed",
+        "operationId": "podcasts_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPodcast"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Podcast"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/podcasts/continue": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Episodes you have begun and not finished",
+        "operationId": "podcasts_started",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EpisodeDetail"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/podcasts/opml": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "The subscriptions as an OPML file. It holds feed addresses, which may be private.",
+        "operationId": "podcasts_export",
+        "responses": {
+          "200": {
+            "content": {
+              "text/x-opml": {}
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Subscribe to the feeds in an OPML file",
+        "operationId": "podcasts_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpmlFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Imported"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/podcasts/{id}": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "A podcast and its episodes",
+        "operationId": "podcasts_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 0.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PodcastDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Unsubscribe. Downloads and everyone's places in its episodes are removed.",
+        "operationId": "podcasts_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Change how a podcast is downloaded",
+        "operationId": "podcasts_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PodcastPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/podcasts/{id}/cover": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "A podcast's artwork",
+        "operationId": "podcasts_cover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "small",
+                    "large"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The cover's `version`. With it, the response can be cached for good.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/podcasts/{id}/refresh": {
+      "post": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Read the feed again now",
+        "operationId": "podcasts_refresh",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -3000,6 +3963,398 @@
         "security": [
           {}
         ]
+      }
+    },
+    "/api/v1/smart-collections": {
+      "get": {
+        "tags": [
+          "smart-collections"
+        ],
+        "summary": "Smart collections you can see",
+        "operationId": "smart-collections_all",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SmartCollection"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "smart-collections"
+        ],
+        "summary": "Save rules as a smart collection",
+        "operationId": "smart-collections_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSmartCollection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartCollection"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/smart-collections/preview": {
+      "post": {
+        "tags": [
+          "smart-collections"
+        ],
+        "summary": "Try rules before saving them",
+        "operationId": "smart-collections_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/smart-collections/{id}": {
+      "get": {
+        "tags": [
+          "smart-collections"
+        ],
+        "summary": "One smart collection and its rules",
+        "operationId": "smart-collections_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartCollection"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "smart-collections"
+        ],
+        "summary": "Delete a smart collection. The books stay.",
+        "operationId": "smart-collections_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "smart-collections"
+        ],
+        "summary": "Rename a smart collection or change its rules",
+        "operationId": "smart-collections_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSmartCollection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartCollection"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/smart-collections/{id}/works": {
+      "get": {
+        "tags": [
+          "smart-collections"
+        ],
+        "summary": "The books that match now",
+        "operationId": "smart-collections_works",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "title",
+                    "author",
+                    "added",
+                    "year",
+                    "sequence",
+                    "relevance",
+                    "listened"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 1.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "description": "1 to 200. Defaults to 48.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/statistics": {
+      "get": {
+        "tags": [
+          "statistics"
+        ],
+        "summary": "Your own listening and finished books",
+        "operationId": "statistics_get",
+        "parameters": [
+          {
+            "name": "today",
+            "in": "query",
+            "description": "Your calendar day, `YYYY-MM-DD`, for the current streak.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Statistics"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/system": {
@@ -3599,6 +4954,253 @@
             }
           }
         }
+      },
+      "put": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Give a book the cover of a match. Scans then leave the cover alone.",
+        "operationId": "metadata_use_cover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoverChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/works/{id}/matches": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Search Open Library for a book, to copy details from",
+        "operationId": "metadata_matches",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "description": "Sent to Open Library.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "description": "Sent to Open Library.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Match"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/works/{id}/matches/{match_id}": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "What a search leaves out about one match",
+        "operationId": "metadata_match_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/works/{id}/merge": {
@@ -3672,6 +5274,7 @@
           "can_download",
           "can_edit",
           "all_libraries",
+          "can_manage_podcasts",
           "two_factor",
           "created_at"
         ],
@@ -3684,6 +5287,10 @@
           },
           "can_edit": {
             "type": "boolean"
+          },
+          "can_manage_podcasts": {
+            "type": "boolean",
+            "description": "Whether they may add podcasts and download episodes."
           },
           "created_at": {
             "type": "integer",
@@ -3947,6 +5554,36 @@
         },
         "additionalProperties": false
       },
+      "ChangeSmartCollection": {
+        "type": "object",
+        "description": "Fields left out stay as they are.",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty text removes it."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rules": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Rules"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "Chapter": {
         "type": "object",
         "required": [
@@ -3967,6 +5604,26 @@
             "type": "string"
           }
         }
+      },
+      "Condition": {
+        "type": "object",
+        "required": [
+          "field",
+          "op",
+          "value"
+        ],
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/Field"
+          },
+          "op": {
+            "$ref": "#/components/schemas/Op"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Cover": {
         "type": "object",
@@ -3989,6 +5646,21 @@
             "format": "int64"
           }
         }
+      },
+      "CoverChoice": {
+        "type": "object",
+        "required": [
+          "cover_id"
+        ],
+        "properties": {
+          "cover_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A match's `cover_id`.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "CreateList": {
         "type": "object",
@@ -4018,6 +5690,36 @@
           },
           "name": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateSmartCollection": {
+        "type": "object",
+        "required": [
+          "library_id",
+          "name",
+          "rules"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "library_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/Rules"
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "For everyone with the library. Needs permission to edit book details."
           }
         },
         "additionalProperties": false
@@ -4057,6 +5759,16 @@
             "format": "int64"
           }
         }
+      },
+      "Download": {
+        "type": "string",
+        "enum": [
+          "none",
+          "queued",
+          "downloading",
+          "done",
+          "failed"
+        ]
       },
       "Edition": {
         "type": "object",
@@ -4253,6 +5965,198 @@
           "missing"
         ]
       },
+      "Episode": {
+        "type": "object",
+        "required": [
+          "id",
+          "podcast_id",
+          "title",
+          "published_at",
+          "audio_type",
+          "download"
+        ],
+        "properties": {
+          "audio_type": {
+            "type": "string",
+            "description": "The kind of audio, such as `audio/mpeg`."
+          },
+          "download": {
+            "$ref": "#/components/schemas/Download",
+            "description": "Whether the server keeps a copy."
+          },
+          "download_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why downloading failed. Only for those who manage podcasts."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "podcast_id": {
+            "type": "string"
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Progress",
+                "description": "Your own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, or 0 if the feed does not say."
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Size of the server's copy, or else what the feed says."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "EpisodeDetail": {
+        "type": "object",
+        "required": [
+          "episode",
+          "podcast_title",
+          "notes"
+        ],
+        "properties": {
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cover"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "episode": {
+            "$ref": "#/components/schemas/Episode"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteBlock"
+            }
+          },
+          "podcast_title": {
+            "type": "string"
+          }
+        }
+      },
+      "EpisodeListening": {
+        "type": "object",
+        "required": [
+          "episode_id",
+          "day",
+          "start_ms",
+          "position_ms",
+          "listened_ms",
+          "began_age_ms",
+          "age_ms"
+        ],
+        "properties": {
+          "age_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "began_age_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long ago it began and was last heard."
+          },
+          "day": {
+            "type": "string",
+            "description": "The listener's calendar day, `YYYY-MM-DD`."
+          },
+          "episode_id": {
+            "type": "string"
+          },
+          "listened_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time spent listening in the whole stretch so far."
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EpisodeReport": {
+        "type": "object",
+        "required": [
+          "position_ms"
+        ],
+        "properties": {
+          "age_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long ago the person was at this position.",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The length as the player measured it, which feeds often get wrong."
+          },
+          "finished": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Leave out to let the server decide: the last moments count as finished."
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -4278,6 +6182,36 @@
           "message": {
             "type": "string",
             "description": "Explanation for people."
+          }
+        }
+      },
+      "Field": {
+        "type": "string",
+        "enum": [
+          "author",
+          "narrator",
+          "series",
+          "genre",
+          "format",
+          "language",
+          "year",
+          "added",
+          "progress"
+        ]
+      },
+      "FinishedBook": {
+        "type": "object",
+        "required": [
+          "finished_at",
+          "work"
+        ],
+        "properties": {
+          "finished_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkSummary"
           }
         }
       },
@@ -4330,6 +6264,25 @@
           }
         }
       },
+      "Group": {
+        "type": "object",
+        "required": [
+          "match",
+          "conditions"
+        ],
+        "properties": {
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            }
+          },
+          "match": {
+            "$ref": "#/components/schemas/MatchMode"
+          }
+        },
+        "additionalProperties": false
+      },
       "History": {
         "type": "object",
         "required": [
@@ -4355,6 +6308,37 @@
               "$ref": "#/components/schemas/Stretch"
             },
             "description": "Newest first, 50 to a page."
+          }
+        }
+      },
+      "HistoryEpisode": {
+        "type": "object",
+        "description": "The episode behind an entry of the listening history.",
+        "required": [
+          "id",
+          "podcast_id",
+          "title",
+          "podcast_title"
+        ],
+        "properties": {
+          "cover_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The artwork's version, if the podcast has any."
+          },
+          "id": {
+            "type": "string"
+          },
+          "podcast_id": {
+            "type": "string"
+          },
+          "podcast_title": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -4435,6 +6419,31 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "Imported": {
+        "type": "object",
+        "required": [
+          "added",
+          "already",
+          "refused"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "description": "Feeds added. Their episodes appear as each is read.",
+            "minimum": 0
+          },
+          "already": {
+            "type": "integer",
+            "description": "Already subscribed to.",
+            "minimum": 0
+          },
+          "refused": {
+            "type": "integer",
+            "description": "Addresses that may not be connected to.",
+            "minimum": 0
           }
         }
       },
@@ -4699,6 +6708,49 @@
           "playlist"
         ]
       },
+      "Listened": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "listened_ms",
+          "books"
+        ],
+        "properties": {
+          "books": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "listened_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time spent on their books. A book by two people counts for both."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ListenedDay": {
+        "type": "object",
+        "required": [
+          "day",
+          "listened_ms"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, where the listener was."
+          },
+          "listened_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ListeningReport": {
         "type": "object",
         "required": [
@@ -4801,6 +6853,102 @@
         },
         "additionalProperties": false
       },
+      "LookupChange": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LookupSettings": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether searches may be sent to Open Library."
+          }
+        }
+      },
+      "Match": {
+        "type": "object",
+        "description": "One book that might be the one searched for.",
+        "required": [
+          "id",
+          "title",
+          "authors",
+          "genres"
+        ],
+        "properties": {
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cover_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Ask `/metadata/covers/{cover_id}` to see it.",
+            "minimum": 0
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "Its Open Library work key, such as `OL45883W`."
+          },
+          "published_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was first published."
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "MatchDetail": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MatchMode": {
+        "type": "string",
+        "enum": [
+          "all",
+          "any"
+        ]
+      },
       "Me": {
         "type": "object",
         "required": [
@@ -4808,13 +6956,17 @@
           "username",
           "role",
           "can_download",
-          "can_edit"
+          "can_edit",
+          "can_manage_podcasts"
         ],
         "properties": {
           "can_download": {
             "type": "boolean"
           },
           "can_edit": {
+            "type": "boolean"
+          },
+          "can_manage_podcasts": {
             "type": "boolean"
           },
           "id": {
@@ -4971,6 +7123,27 @@
         },
         "additionalProperties": false
       },
+      "NewPodcast": {
+        "type": "object",
+        "required": [
+          "feed_url"
+        ],
+        "properties": {
+          "auto_download": {
+            "type": "boolean",
+            "description": "Download new episodes to the server."
+          },
+          "feed_url": {
+            "type": "string"
+          },
+          "keep": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of those to keep; 0 keeps all."
+          }
+        },
+        "additionalProperties": false
+      },
       "NewS3": {
         "type": "object",
         "required": [
@@ -5024,6 +7197,9 @@
           "can_edit": {
             "type": "boolean"
           },
+          "can_manage_podcasts": {
+            "type": "boolean"
+          },
           "library_ids": {
             "type": "array",
             "items": {
@@ -5039,6 +7215,74 @@
           },
           "username": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NoteBlock": {
+        "type": "object",
+        "description": "A paragraph of show notes.",
+        "required": [
+          "kind",
+          "runs"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NoteKind"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteRun"
+            }
+          }
+        }
+      },
+      "NoteKind": {
+        "type": "string",
+        "enum": [
+          "paragraph",
+          "item",
+          "heading"
+        ]
+      },
+      "NoteRun": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An `http` or `https` address."
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "Op": {
+        "type": "string",
+        "enum": [
+          "is",
+          "is_not",
+          "before",
+          "after",
+          "within_days"
+        ]
+      },
+      "OpmlFile": {
+        "type": "object",
+        "required": [
+          "opml"
+        ],
+        "properties": {
+          "opml": {
+            "type": "string",
+            "description": "The file's text, at most 1 MB."
           }
         },
         "additionalProperties": false
@@ -5194,6 +7438,152 @@
             "format": "int64"
           }
         }
+      },
+      "Podcast": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "author",
+          "episode_count"
+        ],
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cover"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "episode_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last refresh failed. Only for those who manage podcasts."
+          },
+          "latest_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the newest episode was published."
+          },
+          "refreshed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the feed was last read successfully. None until the first time."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PodcastDetail": {
+        "type": "object",
+        "required": [
+          "podcast",
+          "description",
+          "auto_download",
+          "keep",
+          "episodes",
+          "more"
+        ],
+        "properties": {
+          "auto_download": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteBlock"
+            }
+          },
+          "episodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Episode"
+            },
+            "description": "Newest first, 50 to a page."
+          },
+          "feed_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for those who manage podcasts, as it may hold a secret."
+          },
+          "keep": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many automatically downloaded episodes are kept; 0 keeps all."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether there is an older page."
+          },
+          "podcast": {
+            "$ref": "#/components/schemas/Podcast"
+          },
+          "site_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PodcastPatch": {
+        "type": "object",
+        "properties": {
+          "auto_download": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "keep": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PreviewRules": {
+        "type": "object",
+        "required": [
+          "library_id",
+          "rules"
+        ],
+        "properties": {
+          "library_id": {
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/Rules"
+          }
+        },
+        "additionalProperties": false
       },
       "ProblemReason": {
         "type": "string",
@@ -5361,6 +7751,31 @@
           "admin",
           "user"
         ]
+      },
+      "Rules": {
+        "type": "object",
+        "description": "Conditions, and groups of conditions that each count as one.",
+        "required": [
+          "match"
+        ],
+        "properties": {
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            }
+          },
+          "match": {
+            "$ref": "#/components/schemas/MatchMode"
+          }
+        },
+        "additionalProperties": false
       },
       "S3Keys": {
         "type": "object",
@@ -5652,6 +8067,119 @@
           }
         }
       },
+      "SmartCollection": {
+        "type": "object",
+        "required": [
+          "id",
+          "library_id",
+          "name",
+          "shared",
+          "rules",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "library_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/Rules"
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "Everyone with the library sees it. Otherwise only you."
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Statistics": {
+        "type": "object",
+        "required": [
+          "days",
+          "streaks",
+          "finished_at",
+          "finished",
+          "authors",
+          "narrators"
+        ],
+        "properties": {
+          "authors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Listened"
+            },
+            "description": "Most listened to first."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListenedDay"
+            },
+            "description": "Every day with listening, oldest first."
+          },
+          "finished": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinishedBook"
+            },
+            "description": "The books finished most recently."
+          },
+          "finished_at": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "When each finished book was first finished, newest first."
+          },
+          "narrators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Listened"
+            }
+          },
+          "streaks": {
+            "$ref": "#/components/schemas/Streaks"
+          }
+        }
+      },
+      "Streaks": {
+        "type": "object",
+        "required": [
+          "current",
+          "longest"
+        ],
+        "properties": {
+          "current": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Days in a row up to today. Today not having any yet doesn't end it."
+          },
+          "longest": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Stretch": {
         "type": "object",
         "required": [
@@ -5660,8 +8188,7 @@
           "listened_ms",
           "updated_at",
           "client",
-          "device",
-          "work"
+          "device"
         ],
         "properties": {
           "client": {
@@ -5674,6 +8201,17 @@
           "device": {
             "type": "string",
             "description": "The device, as that program described it."
+          },
+          "episode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HistoryEpisode",
+                "description": "The episode, if this was a podcast."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string"
@@ -5688,7 +8226,15 @@
             "description": "When it was last heard."
           },
           "work": {
-            "$ref": "#/components/schemas/WorkSummary"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkSummary",
+                "description": "The book, unless this was a podcast."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -5856,6 +8402,12 @@
               "null"
             ]
           },
+          "can_manage_podcasts": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "is_active": {
             "type": [
               "boolean",
@@ -5945,9 +8497,14 @@
           "items",
           "total",
           "page",
-          "page_size"
+          "page_size",
+          "close_matches"
         ],
         "properties": {
+          "close_matches": {
+            "type": "boolean",
+            "description": "The search found little as typed, so close spellings are included, exact matches first."
+          },
           "items": {
             "type": "array",
             "items": {

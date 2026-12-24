@@ -73,20 +73,38 @@
 			</h2>
 			<ul>
 				{#each group.sessions as item (item.id)}
+					{const { work, episode } = $derived(item)}
 					<li class="border-b border-line">
-						<a href="/book/{item.work.id}" class="group flex items-center gap-3 py-3">
+						<a
+							href={work ? `/book/${work.id}` : `/podcasts/${episode?.podcast_id}`}
+							class="group flex items-center gap-3 py-3"
+						>
 							<span class="h-14 w-11 shrink-0 overflow-hidden rounded-[3px] text-[0.4rem]">
-								<Cover
-									id={item.work.id}
-									title={item.work.title}
-									author={names(item.work.authors)}
-									cover={item.work.cover}
-								/>
+								{#if work}
+									<Cover
+										id={work.id}
+										title={work.title}
+										author={names(work.authors)}
+										cover={work.cover}
+									/>
+								{:else if episode}
+									<Cover
+										id={episode.podcast_id}
+										title={episode.podcast_title}
+										cover={episode.cover_version
+											? { version: episode.cover_version, width: 1, height: 1 }
+											: null}
+										src="/api/v1/podcasts/{episode.podcast_id}/cover?v={episode.cover_version}"
+									/>
+								{/if}
 							</span>
 							<span class="min-w-0">
 								<span class="font-medium break-words group-hover:underline">
-									{item.work.title}
+									{work?.title ?? episode?.title}
 								</span>
+								{#if episode}
+									<span class="block text-sm break-words text-soft">{episode.podcast_title}</span>
+								{/if}
 								<span class="block text-sm break-words text-soft">
 									{duration(item.listened_ms)}, {where(item.client, item.device)}
 								</span>

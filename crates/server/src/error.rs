@@ -45,6 +45,15 @@ impl AppError {
         Self::new(StatusCode::NOT_FOUND, code, message)
     }
 
+    /// Another service that was asked for something didn't give a usable answer.
+    pub fn upstream(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_GATEWAY, code, message)
+    }
+
+    pub fn unavailable(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, code, message)
+    }
+
     pub fn unauthorized() -> Self {
         Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "Sign in to continue.")
     }

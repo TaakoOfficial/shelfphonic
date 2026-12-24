@@ -82,6 +82,8 @@ struct Known {
     fingerprint: String,
     present: bool,
     pinned: bool,
+    /// What its Calibre record looked like when it was read.
+    sidecar: Option<String>,
     /// path -> (size, modified)
     files: HashMap<String, (i64, i64)>,
 }
@@ -214,7 +216,12 @@ async fn scan(
                     match by_root.get(&(source.location.id.as_str(), edition.root.as_str())) {
                         // Files may be hidden by the gap; don't record them as removed.
                         Some(_) if source.uncertain(&edition.root) => false,
-                        Some(known) => request.full || !known.present || !same_files(known, edition),
+                        Some(known) => {
+                            request.full
+                                || !known.present
+                                || !same_files(known, edition)
+                                || known.sidecar.as_deref() != book.sidecar.as_ref().map(|s| &*s.stamp)
+                        }
                         None => true,
                     }
                 })
@@ -327,9 +334,9 @@ fn same_files(known: &Known, found: &FoundEdition) -> bool {
 }
 
 async fn load_known(app: &App, library_id: &str) -> Result<Vec<Known>, sqlx::Error> {
-    type Row = (String, String, String, String, String, EditionStatus, bool);
+    type Row = (String, String, String, String, String, EditionStatus, bool, Option<String>);
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT e.id, e.work_id, e.location_id, e.root_path, e.fingerprint, e.status, e.work_pinned
+        "SELECT e.id, e.work_id, e.location_id, e.root_path, e.fingerprint, e.status, e.work_pinned, e.sidecar
          FROM editions e JOIN storage_locations l ON l.id = e.location_id WHERE l.library_id = ?",
     )
     .bind(library_id)
@@ -348,7 +355,7 @@ async fn load_known(app: &App, library_id: &str) -> Result<Vec<Known>, sqlx::Err
     }
     Ok(rows
         .into_iter()
-        .map(|(id, work_id, location_id, root, fingerprint, status, pinned)| Known {
+        .map(|(id, work_id, location_id, root, fingerprint, status, pinned, sidecar)| Known {
             files: by_edition.remove(&id).unwrap_or_default(),
             present: status == EditionStatus::Present,
             id,
@@ -357,6 +364,7 @@ async fn load_known(app: &App, library_id: &str) -> Result<Vec<Known>, sqlx::Err
             root,
             fingerprint,
             pinned,
+            sidecar,
         })
         .collect())
 }
