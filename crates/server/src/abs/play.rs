@@ -66,20 +66,20 @@ async fn conversion(app: &Shared, viewer: &Viewer, id: &str, request: &StartRequ
     if !request.wants_conversion(audio.iter().map(|f| delivery::content_type(&f.format))) {
         return Ok(false);
     }
-    // Only files on this machine with known lengths can be cut into segments.
-    let possible = app.config.max_transcodes > 0
-        && match audio.first() {
-            Some(file) => {
-                catalog::file_location(&app.db.read, viewer, &file.id).await?.provider == "local"
-                    && audio.iter().all(|f| f.duration_ms.is_some_and(|d| d > 0))
-                    && super::hls::fits(audio.iter().filter_map(|f| f.duration_ms))
-            }
-            None => false,
-        };
+    // Only files with known lengths can be cut into segments.
+    let mut possible = app.config.max_transcodes > 0
+        && !audio.is_empty()
+        && audio.iter().all(|f| f.duration_ms.is_some_and(|d| d > 0))
+        && super::hls::fits(audio.iter().filter_map(|f| f.duration_ms));
+    // One in a bucket or on a WebDAV server is converted from a copy, which has to fit in the cache.
+    let room = app.config.cache_mb.saturating_mul(1024 * 1024);
+    for file in audio.iter().filter(|f| u64::try_from(f.size).is_ok_and(|size| size > room)) {
+        possible &= catalog::file_location(&app.db.read, viewer, &file.id).await?.provider == "local";
+    }
     if !possible && request.force_transcode {
         return Err(AppError::invalid(
             "cannot_convert",
-            "This book can't be converted: conversion is off, its files are not on this server's disk, or it is too long.",
+            "This book can't be converted: conversion is off, a file is larger than the server's cache, or it is too long.",
         ));
     }
     Ok(possible)

@@ -10,6 +10,7 @@ use axum::http::{Method, Request};
 use serde_json::{Value, json};
 
 use crate::podcasts::{Host, episodes, server_with, subscribe, wait_for_download};
+use crate::s3;
 use crate::support::{PASSWORD, Reply, Server, audio, epub, png};
 
 fn text(value: &Value) -> &str {
@@ -285,19 +286,24 @@ async fn playable(server: &Server, session: &Value, wanted: usize, seconds: f64)
     address
 }
 
+/// A second or more of Apple Lossless.
+fn apple_lossless(path: &std::path::Path, seconds: u32) {
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i"])
+        .arg(format!("sine=frequency=300:sample_rate=22050:duration={seconds}"))
+        .args(["-c:a", "alac"])
+        .arg(path)
+        .status()
+        .expect("these tests need FFmpeg");
+    assert!(status.success());
+}
+
 /// Two files of Apple Lossless, which many players can't play.
 async fn lossless(server: &Server) -> String {
     for (name, seconds) in [("1", 14), ("2", 3)] {
         let path = server.media(&format!("lib/Ann Lee/Loss/{name}.m4a"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let status = std::process::Command::new("ffmpeg")
-            .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i"])
-            .arg(format!("sine=frequency=300:sample_rate=22050:duration={seconds}"))
-            .args(["-c:a", "alac"])
-            .arg(&path)
-            .status()
-            .expect("these tests need FFmpeg");
-        assert!(status.success());
+        apple_lossless(&path, seconds);
     }
     let library = server.library("Books", "lib").await;
     let items = get(server, &format!("/api/libraries/{library}/items")).await;
@@ -334,6 +340,43 @@ async fn a_player_that_cannot_play_a_file_gets_it_converted() {
     assert_eq!(bare(&server, &address, None).await.status, 404);
     assert_eq!(bare(&server, &address.replace("output.m3u8", "seg-0.ts"), None).await.status, 404);
     assert_eq!(bare(&server, "/public/session/nothing/hls/output.m3u8", None).await.status, 404);
+}
+
+#[tokio::test]
+async fn a_book_in_a_bucket_is_converted_from_a_copy() {
+    let (bucket, endpoint) = s3::Bucket::start().await;
+    for (name, seconds) in [("1", 14), ("2", 3)] {
+        bucket.put(&format!("audio/Ann Lee/Loss/{name}.m4a"), |path| apple_lossless(path, seconds));
+    }
+    let server = s3::server().await;
+    let body = json!({ "name": "Remote", "s3": s3::settings(&endpoint) });
+    let library = text(&server.post("/libraries", body).await.ok()["id"]).to_owned();
+    s3::scanned(&server).await;
+    let items = get(&server, &format!("/api/libraries/{library}/items")).await;
+    let start = format!("/api/items/{}/play", text(&items["results"][0]["id"]));
+
+    let forced = play_request(json!({ "forceTranscode": true }));
+    let session = server.app(Method::POST, &start, &server.admin, Some(forced.clone())).await.ok();
+    playable(&server, &session, 3, 17.0).await;
+
+    // The web player's conversion takes the same copy, so each file was fetched once in all.
+    let work = server.only_work().await;
+    let file = text(&work["editions"][0]["files"][0]["id"]).to_owned();
+    let whole = server.get(&format!("/files/{file}/converted")).await;
+    assert_eq!(whole.headers["content-type"], "audio/mpeg");
+    let mut fetched = bucket.whole_reads();
+    fetched.sort();
+    fetched.dedup();
+    assert_eq!((bucket.whole_reads().len(), fetched.len()), (2, 2), "{fetched:?}");
+
+    // A copy that could never fit is not promised.
+    let server = server
+        .restart(|c| {
+            c.outbound_allow = vec!["127.0.0.1".into(), String::new()];
+            c.cache_mb = 0;
+        })
+        .await;
+    assert_eq!(status(&server, Method::POST, &start, &server.admin, Some(forced)).await, 400);
 }
 
 #[tokio::test]

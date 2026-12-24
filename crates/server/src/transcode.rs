@@ -40,7 +40,7 @@ async fn next_piece(output: &mut (impl AsyncReadExt + Unpin)) -> Option<Bytes> {
     (read > 0).then(|| piece.into())
 }
 
-/// Where a file is on this machine, if it is. Files in buckets are not converted.
+/// The file on this machine to convert: the original, or a copy of one that is elsewhere.
 async fn on_this_machine(app: &App, file: &FileLocation) -> Result<std::path::PathBuf> {
     let storage = app
         .storage

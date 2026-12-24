@@ -75,8 +75,10 @@ the browser.
 A file is sent as it is unless the app asks otherwise: after it failed to play
 (`forceTranscode`), or because its type is not among those the app names
 (`supportedMimeTypes`). Then it is sent as HLS with MP3 sound, converted as it is played. This
-needs `SHELFPHONIC_MAX_TRANSCODES` above 0 and the file on the server's disk. Books in an S3
-bucket and episodes the server has not downloaded are not converted. An app that fetches files
+needs `SHELFPHONIC_MAX_TRANSCODES` above 0. A file in an S3 bucket or on a WebDAV server is first
+copied to the server's cache, so the first part of each file can take a while, and one larger than
+the whole cache (`SHELFPHONIC_CACHE_MB`) is not converted. Episodes the server has not downloaded
+are not converted. An app that fetches files
 itself instead of playing the session's tracks (Lissen appears to) gets the original.
 
 ## Reading places
@@ -140,7 +142,7 @@ can see it hears. An import, and deleting a library or an account, send nothing.
 | Cover pictures chosen for a collection or playlist | Ignored |
 | Podcast episodes in playlists | Refused |
 | Saving a reading place in other formats, or combining it with a nonzero listening position | Refused with 400 |
-| Converting books in a bucket, or episodes not downloaded to the server | The file is sent as it is |
+| Converting episodes not downloaded to the server, or files larger than the cache | The file is sent as it is |
 | Tags, publishers, decades as filters | Not offered; asking for one gives an empty list |
 | Author pictures | 404 |
 | Home page | Books: continue listening, recently added and listen again. Podcasts: continue listening, newest episodes and recently added |

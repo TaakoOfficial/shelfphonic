@@ -4,6 +4,7 @@
 
 First working version.
 
+- Apps can play books in an S3 bucket or on a WebDAV server converted, as the web player can.
 - The Requests button shows when your book request has been answered.
 - A server can be set to ask administrators for two-step sign-in or a passkey before they can
   administer, with `SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR=true`.

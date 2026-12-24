@@ -99,8 +99,7 @@ Before letting other computers reach it, read
   reading places are offered to them, but no real app has been tried with any of it.
 - Exact EPUB position translation between an app and the browser. Apps can save a place,
   but the browser estimates it from the percentage read.
-- Converting has only been tried in Chromium; Safari may refuse the web player's stream. Files in
-  an S3 bucket or on a WebDAV server are never converted.
+- Converting has only been tried in Chromium; Safari may refuse the web player's stream
 - Tested support for OPDS reading apps
 - Kobo's built-in sync ([why](docs/decisions/0021-koreader-sync.md#kobo)), and KOReader sync tried on
   a real device

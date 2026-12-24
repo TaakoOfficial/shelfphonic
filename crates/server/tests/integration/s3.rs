@@ -25,11 +25,11 @@ struct Stored {
 }
 
 #[derive(Clone)]
-struct Bucket(Arc<Mutex<Stored>>);
+pub(crate) struct Bucket(Arc<Mutex<Stored>>);
 
 impl Bucket {
     /// Starts a server holding a bucket named `books`.
-    async fn start() -> (Self, String) {
+    pub(crate) async fn start() -> (Self, String) {
         let bucket = Self(Arc::new(Mutex::new(Stored { access_key: "first".into(), ..Stored::default() })));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
@@ -38,7 +38,12 @@ impl Bucket {
         (bucket, address)
     }
 
-    fn put(&self, name: &str, make: impl FnOnce(&std::path::Path)) {
+    /// The names of the objects fetched whole, once for each time.
+    pub(crate) fn whole_reads(&self) -> Vec<String> {
+        self.0.lock().unwrap().whole_reads.clone()
+    }
+
+    pub(crate) fn put(&self, name: &str, make: impl FnOnce(&std::path::Path)) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(name.rsplit('/').next().unwrap());
         make(&path);
@@ -120,18 +125,18 @@ async fn answer(State(bucket): State<Bucket>, request: HttpRequest) -> Response 
     }
 }
 
-async fn server() -> Server {
+pub(crate) async fn server() -> Server {
     let mut server = Server::new().await;
     server = server.restart(|c| c.outbound_allow = vec!["127.0.0.1".into(), String::new()]).await;
     server
 }
 
-fn settings(endpoint: &str) -> Value {
+pub(crate) fn settings(endpoint: &str) -> Value {
     json!({ "endpoint": endpoint, "bucket": "books", "prefix": "audio/",
             "access_key": "first", "secret_key": "very-secret" })
 }
 
-async fn scanned(server: &Server) -> Value {
+pub(crate) async fn scanned(server: &Server) -> Value {
     let job = server.jobs().await[0].clone();
     server.wait_for_job(job["id"].as_str().unwrap()).await
 }
