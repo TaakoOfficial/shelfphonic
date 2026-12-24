@@ -38,7 +38,18 @@ This is checked again whenever the request is shown: if their access is taken aw
 disappears for them. Merging the linked book into another moves the link; if the book is removed,
 the request stays fulfilled without one.
 
+## Hearing back
+
+The Requests button shows how many answers to your own requests you haven't looked at, and the
+page marks them as new. An answer counts as seen once it has been shown, and the page says which
+ones it showed, so one that arrives meanwhile is still news. Answering your own request is not.
+Answers given before this was added don't count.
+
+The count is asked for as you move between pages, as the administrators' count of waiting requests
+is. There is nothing sent by email or to a phone, which would need addresses and a service to send
+through.
+
 ## Left out
 
-Notifications, reopening or editing an answered request, several people supporting one request,
+Notifications outside the web app, reopening or editing an answered request, several people supporting one request,
 and filling requests automatically.

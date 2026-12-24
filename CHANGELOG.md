@@ -4,6 +4,7 @@
 
 First working version.
 
+- The Requests button shows when your book request has been answered.
 - A server can be set to ask administrators for two-step sign-in or a passkey before they can
   administer, with `SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR=true`.
 - CBR comics are added to libraries and can be read. Ones already in a library folder appear

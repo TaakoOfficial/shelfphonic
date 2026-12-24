@@ -1685,6 +1685,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/requests/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say which answers to your requests you have been shown */
+        post: operations["requests_seen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many of your requests have an answer you haven't been shown */
+        get: operations["requests_unread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/requests/waiting": {
         parameters: {
             query?: never;
@@ -2212,6 +2246,8 @@ export interface components {
             requested_by?: string | null;
             state: components["schemas"]["RequestState"];
             title: string;
+            /** @description Your own request has an answer you haven't been shown yet. */
+            unread: boolean;
         };
         Bookmark: {
             /** Format: int64 */
@@ -3323,6 +3359,9 @@ export interface components {
          * @enum {string}
          */
         SearchBy: "any" | "title" | "author";
+        SeenRequests: {
+            ids: string[];
+        };
         SeriesCover: {
             cover: components["schemas"]["Cover"];
             work_id: string;
@@ -3485,6 +3524,10 @@ export interface components {
              * @description Unused recovery codes.
              */
             recovery_codes_left: number;
+        };
+        UnreadAnswers: {
+            /** Format: int64 */
+            unread: number;
         };
         User: components["schemas"]["Account"] & {
             /** @description Libraries this account may see when `all_libraries` is false. */
@@ -7920,6 +7963,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    requests_seen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenRequests"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    requests_unread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadAnswers"];
                 };
             };
         };

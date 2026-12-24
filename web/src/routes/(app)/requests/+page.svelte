@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ok, type BookRequest } from '#lib/api/client.ts';
@@ -21,8 +21,14 @@
 
 	async function reload() {
 		await invalidateAll();
-		if (admin) await requests.refresh();
+		await requests.refresh(admin);
 	}
+
+	// Answers on screen are no longer news. The mark beside them stays until the next load.
+	$effect(() => {
+		const ids = data.answered.items.filter((r) => r.unread).map((r) => r.id);
+		if (ids.length) untrack(() => void requests.seen(ids, admin));
+	});
 
 	/** The row that was acted on has moved or gone, so the focus needs somewhere to be. */
 	async function moved() {
@@ -139,6 +145,7 @@
 					<div class="min-w-48 flex-1">
 						{@render about(r)}
 						<p class="mt-1 text-sm break-words">
+							{#if r.unread}<span class="new">New</span>{/if}
 							{#if r.state === 'declined'}
 								<span class="font-medium">Declined:</span> {r.reason}
 							{:else}
@@ -172,3 +179,15 @@
 	action="Withdraw"
 	onconfirm={() => withdrawing && remove(withdrawing.id)}
 />
+
+<style>
+	.new {
+		margin-right: 0.375rem;
+		border-radius: 999px;
+		background: var(--accent);
+		padding: 0 0.5rem;
+		color: var(--on-accent);
+		font-size: 0.6875rem;
+		font-weight: 600;
+	}
+</style>

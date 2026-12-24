@@ -202,3 +202,45 @@ async fn a_linked_book_must_be_one_the_requester_can_see() {
     assert!(listed(&server, &server.admin, true).await.is_empty());
     assert!(listed(&server, &server.admin, false).await.is_empty());
 }
+
+async fn unread(server: &Server, token: &str) -> i64 {
+    server.send(Method::GET, "/requests/unread", token, None).await.ok()["unread"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn an_answer_is_news_until_the_person_who_asked_has_seen_it() {
+    let server = Server::new().await;
+    let ada = server.user("ada", &[], false).await;
+    let bob = server.user("bob", &[], false).await;
+    let first = ask(&server, &ada, wanted("Sanditon")).await.ok();
+    let second = ask(&server, &ada, wanted("Persuasion")).await.ok();
+    assert_eq!(first["unread"], false);
+    assert_eq!(unread(&server, &ada).await, 0);
+
+    server.post(&format!("/requests/{}/decline", id(&first)), json!({ "reason": "No" })).await.ok();
+    let answered = server.post(&format!("/requests/{}/fulfil", id(&second)), json!({})).await.ok();
+    // Not news to the administrator who gave it, nor to anyone who didn't ask.
+    assert_eq!(answered["unread"], false);
+    assert_eq!(unread(&server, &server.admin).await, 0);
+    assert_eq!(unread(&server, &bob).await, 0);
+    assert_eq!(unread(&server, &ada).await, 2);
+    assert!(listed(&server, &ada, false).await.iter().all(|r| r["unread"] == true));
+
+    let seen = async |token: &str, ids: Value| {
+        server.send(Method::POST, "/requests/seen", token, Some(json!({ "ids": ids }))).await
+    };
+    // Someone else can't mark them.
+    assert_eq!(seen(&bob, json!([id(&first)])).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(unread(&server, &ada).await, 2);
+    // Only those named are marked.
+    assert_eq!(seen(&ada, json!([id(&first), "nothing"])).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(unread(&server, &ada).await, 1);
+    assert_eq!(seen(&ada, json!([])).await.status, StatusCode::NO_CONTENT);
+    seen(&ada, json!(vec!["x"; 51])).await.fails(422, "too_many_requests_named");
+    server.send(Method::GET, "/requests/unread", "", None).await.fails(401, "unauthorized");
+
+    // Answering one's own request is not news either.
+    let own = ask(&server, &server.admin, wanted("Emma")).await.ok();
+    server.post(&format!("/requests/{}/fulfil", id(&own)), json!({})).await.ok();
+    assert_eq!(unread(&server, &server.admin).await, 0);
+}

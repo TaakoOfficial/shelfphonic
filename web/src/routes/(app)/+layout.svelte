@@ -77,13 +77,20 @@
 		void goto(q ? `/library?q=${encodeURIComponent(q)}` : '/library');
 	}
 
-	// Asked again on each page, so that the number keeps up without a timer.
+	// Asked again on each page, so that the numbers keep up without a timer.
 	const admin = $derived(session.user?.role === 'admin');
 	const route = $derived(page.url.pathname);
 	$effect(() => {
-		if (admin && route) void requests.refresh();
+		if (session.user && route) void requests.refresh(admin);
 	});
 	const waiting = $derived(admin ? requests.waiting : 0);
+	const unread = $derived(requests.unread);
+	const news = $derived(waiting + unread);
+	const newsLabel = $derived(
+		['Requests', waiting && `${waiting} waiting`, unread && `${unread} answered`]
+			.filter(Boolean)
+			.join(', ')
+	);
 
 	let connected = $state(navigator.onLine);
 
@@ -95,6 +102,7 @@
 		else {
 			player.close();
 			picked.clear();
+			requests.unread = 0;
 			void goto(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
 		}
 	});
@@ -210,13 +218,13 @@
 					{/if}
 					<a
 						href="/requests"
-						class={['icon relative', { add: !waiting }]}
-						aria-label={waiting ? `Requests, ${waiting} waiting` : 'Requests'}
+						class={['icon relative', { add: !news }]}
+						aria-label={newsLabel}
 						title="Requests"
 					>
 						<Inbox size={19} />
-						{#if waiting}
-							<span class="badge" aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>
+						{#if news}
+							<span class="badge" aria-hidden="true">{news > 99 ? '99+' : news}</span>
 						{/if}
 					</a>
 					<a href="/downloads" class="icon" aria-label="On this device" title="On this device">
@@ -306,7 +314,7 @@
 		.add {
 			display: none;
 		}
-		/* Home is in the tabs below, so the mark makes way for the requests that are waiting. */
+		/* Home is in the tabs below, so the mark makes way for the requests that need looking at. */
 		.spare {
 			display: none;
 		}

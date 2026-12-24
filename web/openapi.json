@@ -5570,6 +5570,57 @@
         }
       }
     },
+    "/api/v1/requests/seen": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Say which answers to your requests you have been shown",
+        "operationId": "requests_seen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeenRequests"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/unread": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "How many of your requests have an answer you haven't been shown",
+        "operationId": "requests_unread",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadAnswers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/requests/waiting": {
       "get": {
         "tags": [
@@ -7575,6 +7626,7 @@
           "kind",
           "state",
           "mine",
+          "unread",
           "created_at"
         ],
         "properties": {
@@ -7638,6 +7690,10 @@
           },
           "title": {
             "type": "string"
+          },
+          "unread": {
+            "type": "boolean",
+            "description": "Your own request has an answer you haven't been shown yet."
           }
         }
       },
@@ -11135,6 +11191,22 @@
           "author"
         ]
       },
+      "SeenRequests": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50
+          }
+        },
+        "additionalProperties": false
+      },
       "SeriesCover": {
         "type": "object",
         "required": [
@@ -11662,6 +11734,18 @@
             "type": "integer",
             "format": "int64",
             "description": "Unused recovery codes."
+          }
+        }
+      },
+      "UnreadAnswers": {
+        "type": "object",
+        "required": [
+          "unread"
+        ],
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

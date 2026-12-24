@@ -59,6 +59,18 @@ pub struct WaitingRequests {
     open: i64,
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct UnreadAnswers {
+    unread: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeenRequests {
+    #[schema(max_items = 50)]
+    ids: Vec<String>,
+}
+
 async fn record(app: &Shared, admin: &Viewer, action: &str, target: &str, client: &ClientInfo) {
     let actor = Some((admin.user_id.as_str(), admin.username.as_str()));
     audit::record(&app.db, actor, action, Some(target), Some(client)).await;
@@ -103,6 +115,25 @@ pub async fn remove(State(app): State<Shared>, viewer: Viewer, Path(id): Path<St
     responses((status = 200, body = WaitingRequests), (status = 403, body = ErrorBody)))]
 pub async fn waiting(State(app): State<Shared>, _: Admin) -> Result<Private<WaitingRequests>> {
     Ok(Private(WaitingRequests { open: requests::waiting(&app.db).await? }))
+}
+
+/// How many of your requests have an answer you haven't been shown
+#[utoipa::path(get, path = "/requests/unread", tag = "requests",
+    responses((status = 200, body = UnreadAnswers)))]
+pub async fn unread(State(app): State<Shared>, viewer: Viewer) -> Result<Private<UnreadAnswers>> {
+    Ok(Private(UnreadAnswers { unread: requests::unread(&app.db, &viewer).await? }))
+}
+
+/// Say which answers to your requests you have been shown
+#[utoipa::path(post, path = "/requests/seen", tag = "requests", request_body = SeenRequests,
+    responses((status = 204), (status = 422, body = ErrorBody)))]
+pub async fn seen(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Body(body): Body<SeenRequests>,
+) -> Result<StatusCode> {
+    requests::seen(&app.db, &viewer, &body.ids).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Decline a request, saying why

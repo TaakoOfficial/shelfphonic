@@ -1996,9 +1996,17 @@ test('takes requests for books, and lets an administrator answer', async ({ page
 	await expect(waiting.getByRole('listitem')).toHaveCount(1);
 
 	await page.context().clearCookies();
+	await page.setViewportSize({ width: 1280, height: 720 });
 	await signIn(page, 'asker');
-	await page.goto('/requests');
+	// Told that there are answers, until they have been looked at.
+	await page.getByRole('link', { name: 'Requests, 3 answered' }).click();
 	await expect(answered).toContainText('Declined: No free copy to be had.');
+	await expect(answered.getByText('New', { exact: true })).toHaveCount(3);
+	await expect(page.getByRole('link', { name: 'Requests', exact: true })).toBeVisible();
+	await accessible(page);
+	await page.reload();
+	await expect(answered.getByRole('listitem')).toHaveCount(3);
+	await expect(answered.getByText('New', { exact: true })).toHaveCount(0);
 	await answered.getByRole('button', { name: 'Clear Northanger Abbey' }).click();
 	await expect(answered.getByRole('listitem')).toHaveCount(2);
 	await accessible(page);

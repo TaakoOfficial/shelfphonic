@@ -54,6 +54,8 @@ pub struct BookRequest {
     pub book: Option<RequestedBook>,
     /// Whether you asked for it.
     pub mine: bool,
+    /// Your own request has an answer you haven't been shown yet.
+    pub unread: bool,
     /// Who asked. Only administrators are told.
     pub requested_by: Option<String>,
     pub created_at: i64,
@@ -94,6 +96,7 @@ struct Row {
     reason: Option<String>,
     work_id: Option<String>,
     work_title: Option<String>,
+    seen_at: Option<i64>,
     created_at: i64,
     closed_at: Option<i64>,
 }
@@ -137,7 +140,7 @@ async fn select(
     // A linked book outside the viewer's libraries is not named.
     let mut query = QueryBuilder::new(
         "SELECT r.id, r.user_id, u.username, r.title, r.author, r.kind, r.note, r.state, r.reason,
-                w.id AS work_id, w.title AS work_title, r.created_at, r.closed_at
+                w.id AS work_id, w.title AS work_title, r.seen_at, r.created_at, r.closed_at
          FROM book_requests r JOIN users u ON u.id = r.user_id
          LEFT JOIN works w ON w.id = r.work_id",
     );
@@ -162,6 +165,7 @@ async fn select(
         .into_iter()
         .map(|row| BookRequest {
             mine: row.user_id == viewer.user_id,
+            unread: row.user_id == viewer.user_id && row.state != RequestState::Open && row.seen_at.is_none(),
             requested_by: viewer.is_admin().then_some(row.username),
             book: row.work_id.zip(row.work_title).map(|(id, title)| RequestedBook { id, title }),
             id: row.id,
@@ -191,6 +195,37 @@ pub async fn waiting(db: &Db) -> Result<i64> {
     Ok(sqlx::query_scalar("SELECT COUNT(*) FROM book_requests WHERE state = 'open'")
         .fetch_one(&db.read)
         .await?)
+}
+
+/// How many of the viewer's own requests have an answer they haven't been shown.
+pub async fn unread(db: &Db, viewer: &Viewer) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT COUNT(*) FROM book_requests WHERE user_id = ? AND state <> 'open' AND seen_at IS NULL",
+    )
+    .bind(&viewer.user_id)
+    .fetch_one(&db.read)
+    .await?)
+}
+
+/// Records that the viewer was shown these answers. Only those named, so that one that arrived
+/// meanwhile stays news. Anyone else's are left as they are.
+pub async fn seen(db: &Db, viewer: &Viewer, ids: &[String]) -> Result<()> {
+    if ids.len() > PAGE as usize {
+        return Err(AppError::invalid("too_many_requests_named", format!("Name up to {PAGE} requests.")));
+    }
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut query = QueryBuilder::new("UPDATE book_requests SET seen_at = ");
+    query.push_bind(now_ms()).push(" WHERE state <> 'open' AND seen_at IS NULL AND user_id = ");
+    query.push_bind(viewer.user_id.clone()).push(" AND id IN (");
+    let mut list = query.separated(", ");
+    for id in ids {
+        list.push_bind(id.clone());
+    }
+    query.push(")");
+    query.build().execute(&db.write).await?;
+    Ok(())
 }
 
 pub async fn create(db: &Db, viewer: &Viewer, new: NewRequest) -> Result<BookRequest> {
@@ -249,7 +284,9 @@ async fn close(
     work_id: Option<&str>,
 ) -> Result<BookRequest> {
     let done = sqlx::query(
-        "UPDATE book_requests SET state = ?2, reason = ?3, work_id = ?4, closed_at = ?5
+        // Who answers their own request has seen the answer.
+        "UPDATE book_requests SET state = ?2, reason = ?3, work_id = ?4, closed_at = ?5,
+                seen_at = CASE WHEN user_id = ?6 THEN ?5 END
          WHERE id = ?1 AND state = 'open'",
     )
     .bind(id)
@@ -257,6 +294,7 @@ async fn close(
     .bind(reason)
     .bind(work_id)
     .bind(now_ms())
+    .bind(&viewer.user_id)
     .execute(&db.write)
     .await?;
     if done.rows_affected() == 0 {

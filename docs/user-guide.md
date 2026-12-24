@@ -427,6 +427,9 @@ narrator. The page shows what is still waiting, what was declined and why, and w
 with a link to the book where there is one. **Withdraw** takes a waiting request back; **Clear**
 removes an answered one. You can have 20 waiting.
 
+When a request of yours is answered, the **Requests** button shows a number, and the answer is
+marked **New** the first time you look. Nothing is sent by email or to your phone.
+
 Administrators see everyone's requests, and the number waiting on the **Requests** button.
 
 - **Mark fulfilled** searches the libraries of the person who asked for a book in their format.

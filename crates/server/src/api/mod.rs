@@ -216,6 +216,8 @@ fn discovery(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(content::dismiss))
         .routes(routes!(requests::list, requests::create))
         .routes(routes!(requests::waiting))
+        .routes(routes!(requests::unread))
+        .routes(routes!(requests::seen))
         .routes(routes!(requests::remove))
         .routes(routes!(requests::decline))
         .routes(routes!(requests::fulfil))

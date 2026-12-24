@@ -108,7 +108,7 @@ Before letting other computers reach it, read
 - Searching the whole of Standard Ebooks, which is open to its supporters only. The sources of free
   books have only been tried against stand-ins, not the real services.
 - Video podcasts
-- Telling someone their book request was answered, other than on the Requests page
+- Telling someone their book request was answered outside the web app, by email or on a phone
 - MOBI and AZW3 books using Amazon's HUFF/CDIC compression can't be read in the browser
 - Remote storage besides S3 and WebDAV. Folders your system has mounted do work.
 - WebDAV has been tested with rclone 1.70.3. Nextcloud and NAS servers are still untested.
