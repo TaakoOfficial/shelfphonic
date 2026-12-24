@@ -89,7 +89,7 @@ Before letting other computers reach it, read
 | EPUB, KEPUB | Yes | Title, people, series, cover and more |
 | FB2, also zipped (`.fb2.zip`, `.fbz`) | Yes | Title, people, series, cover and more |
 | MOBI, AZW3 | Yes | Title, authors, cover and more |
-| PDF | Yes | Folder and file name only |
+| PDF | Yes | Title, authors, description and page count; no cover |
 | CBZ, CBR | Yes | Folder and file name, first page as cover, page count |
 | TXT, HTML and others | No | |
 

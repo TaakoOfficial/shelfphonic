@@ -4,6 +4,9 @@
 
 First working version.
 
+- Title, authors, description and page count are read from PDF files. Books already in a
+  library take them at the next scan, unless you edited them. PDFs in a bucket or on a WebDAV
+  server are downloaded once for this.
 - FB2 books in a ZIP (`.fb2.zip`, `.fbz`) are added to libraries and can be read. Ones already
   in a library folder appear at the next scan.
 - A book in several files can be downloaded as one ZIP.

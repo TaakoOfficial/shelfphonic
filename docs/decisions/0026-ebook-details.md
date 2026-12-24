@@ -1,4 +1,4 @@
-# 0026: Details from FB2, MOBI and AZW3 books
+# 0026: Details from FB2, MOBI, AZW3 and PDF books
 
 **Decision.** Read what these files say about themselves with two small parsers of our own, beside
 the EPUB one. No existing library was needed: only the details and the cover are wanted, not the
@@ -31,7 +31,20 @@ archive must hold exactly one `.fb2` entry, which is read into memory under the 
 whatever size the archive gives for it, and nothing is unpacked to disk. Downloads and apps get the
 file as it is kept.
 
-**Not covered.** PDF details, which are often left over from whatever program made the file.
+**PDF** (added December 2026). Title, author, subject and page count come from the file's
+information dictionary, with a small reader of our own. `lopdf` 0.48 was tried first and left out:
+a crafted file of 1.6 MB, in which each stream's length is given as the next stream, overflows its
+stack, which ends the whole server. Ours follows a reference one step and no further.
 
-**Checked with.** Books converted by Calibre 9.21 to all three formats, by hand (December 2026). CI
-tests use files written by the tests.
+PDF titles are often left over from whatever program made the file, so titles that are a file name
+or a placeholder are dropped, and so are authors such as `admin`. A PDF only names a book that
+holds nothing but PDFs: one beside an audiobook or EPUB is as likely a booklet or maps.
+
+**Not covered.** PDF covers, which would need a renderer on the server. XMP metadata. The details
+of encrypted PDFs, including those anyone may open, and sometimes their page count. Broken files
+are not repaired: they are left to their names and not reported as damaged, since viewers open
+many of them.
+
+**Checked with.** Books converted by Calibre 9.21 to FB2, MOBI and AZW3, and PDFs made by
+Chromium, pdfTeX, qpdf and Ghostscript, by hand (December 2026). CI tests use files written by the
+tests.

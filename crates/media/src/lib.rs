@@ -14,6 +14,7 @@ pub mod launcher;
 pub mod mobi;
 pub mod mobi_pages;
 pub mod naming;
+pub mod pdf;
 pub mod reading;
 pub mod text;
 

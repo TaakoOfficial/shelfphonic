@@ -7,7 +7,7 @@ use shelfphonic_media::audio::{AudioInfo, AudioTools, Chapter, Input};
 use shelfphonic_media::cover::{self, StoredCover};
 use shelfphonic_media::text::natural_cmp;
 use shelfphonic_media::{
-    BookTags, EbookInfo, MediaError, calibre, comic, epub, fb2, fingerprint, mobi, naming,
+    BookTags, EbookInfo, MediaError, calibre, comic, epub, fb2, fingerprint, mobi, naming, pdf,
 };
 use shelfphonic_storage::{ByteRange, ObjectMeta, StorageError, StorageProvider};
 
@@ -34,7 +34,7 @@ pub struct ReadEdition {
     pub fingerprint: String,
     pub tags: BookTags,
     pub chapters: Vec<(i64, i64, String)>,
-    /// Pages of a comic.
+    /// Pages of a comic or a PDF.
     pub page_count: Option<i64>,
 }
 
@@ -66,6 +66,12 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
     let copies = storage.capabilities().copies;
     let guessed = naming::from_path(&task.book.name_path);
     let (calibre, sidecar) = read_sidecar(task).await?;
+    // A PDF beside other editions is as likely a booklet or some maps, whose own title would
+    // rename the book. It only describes a book that is nothing but PDFs.
+    let only_pdfs = task.book.editions.iter().all(|edition| {
+        edition.kind == EditionKind::Ebook
+            && edition.files.iter().all(|f| group::format_of(&f.key).as_deref() == Some("pdf"))
+    });
     let mut editions = Vec::new();
     let mut artwork: Option<Vec<u8>> = None;
     for &index in &task.changed {
@@ -89,9 +95,10 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                 _ => None,
             };
             let comic = matches!(extension.as_deref(), Some("cbz" | "cbr"));
+            let pdf = extension.as_deref() == Some("pdf");
             // Only the parts needed are read of a file that is elsewhere. Ebooks that say
             // something about themselves, and comics, are read all over.
-            let path = if copies && details.is_none() && !comic {
+            let path = if copies && details.is_none() && !comic && !pdf {
                 None
             } else {
                 match local_path(storage, meta).await? {
@@ -148,6 +155,15 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                         Ok(info) => {
                             page_count = i64::try_from(info.pages).ok();
                             artwork = artwork.or(info.cover);
+                        }
+                        Err(error) => record(&mut file, &error),
+                    },
+                    (EditionKind::Ebook, Some(path)) if pdf => match read_pdf(path.clone()).await {
+                        Ok(info) => {
+                            page_count = info.pages.and_then(|pages| i64::try_from(pages).ok());
+                            if only_pdfs {
+                                tags = info.tags;
+                            }
                         }
                         Err(error) => record(&mut file, &error),
                     },
@@ -313,6 +329,12 @@ async fn read_comic(path: PathBuf) -> Result<comic::ComicInfo, MediaError> {
     tokio::task::spawn_blocking(move || comic::read(&path))
         .await
         .map_err(|_| MediaError::Corrupt("the comic could not be read".into()))?
+}
+
+async fn read_pdf(path: PathBuf) -> Result<pdf::PdfInfo, MediaError> {
+    tokio::task::spawn_blocking(move || pdf::read(&path))
+        .await
+        .map_err(|_| MediaError::Corrupt("the PDF could not be read".into()))?
 }
 
 async fn find_cover(

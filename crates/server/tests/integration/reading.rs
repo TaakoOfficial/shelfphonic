@@ -337,3 +337,43 @@ async fn an_fb2_in_a_zip_is_a_book() {
         assert!(download.bytes.starts_with(b"PK"));
     }
 }
+
+/// A PDF with a title, an author and a number of pages.
+fn titled_pdf(path: &Path, title: &str) {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [] /Count 7 >>".to_owned(),
+        format!("<< /Title ({title}) /Author (Ada Quill) >>"),
+    ];
+    let mut pdf = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf += &format!("{} 0 obj\n{object}\nendobj\n", index + 1);
+    }
+    let table = pdf.len();
+    pdf += "xref\n0 4\n0000000000 65535 f \n";
+    for offset in offsets {
+        pdf += &format!("{offset:010} 00000 n \n");
+    }
+    pdf += &format!("trailer\n<< /Root 1 0 R /Info 3 0 R >>\nstartxref\n{table}\n%%EOF\n");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, pdf).unwrap();
+}
+
+#[tokio::test]
+async fn a_pdf_says_what_it_is_unless_it_only_comes_with_a_book() {
+    let server = Server::new().await;
+    titled_pdf(&server.media("lib/scan0001/scan0001.pdf"), "The Long Tide");
+    audio(&server.media("lib/Harbour/Harbour.mp3"), 2, &[]);
+    titled_pdf(&server.media("lib/Harbour/maps.pdf"), "Map of the harbour");
+    server.library("Books", "lib").await;
+
+    let works = server.works("sort=title").await;
+    let titles: Vec<_> = works.iter().map(|w| w["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Harbour", "The Long Tide"]);
+    let tide = edition(&server, "Tide").await;
+    assert_eq!(tide["page_count"], 7);
+    let full = server.get(&format!("/works/{}", works[1]["id"].as_str().unwrap())).await.ok();
+    assert_eq!(full["authors"][0]["name"], "Ada Quill", "{full}");
+}

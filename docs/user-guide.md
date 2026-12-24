@@ -2,7 +2,9 @@
 
 ## Organising your files
 
-Tags inside audiobooks and details inside EPUBs come first. Shelfphonic uses folder names
+Tags inside audiobooks and details inside EPUBs come first. A PDF that is a book by itself is
+described by its title and author too, though PDFs often lack good ones; correct them with
+**Edit details**. Shelfphonic uses folder names
 for whatever they leave out:
 
 ```text
