@@ -157,7 +157,7 @@
 	{#if data.episodes.length === 0}
 		<p class="mt-3 text-soft">
 			{podcast.refreshed_at
-				? 'This feed has no audio episodes.'
+				? 'This feed has no episodes that can be played here.'
 				: 'The feed has not been read yet. Episodes appear here once it has.'}
 		</p>
 	{:else}

@@ -81,6 +81,7 @@
 			<h3 class="font-medium break-words">{episode.title}</h3>
 			<p class="flex flex-wrap items-center gap-x-3 text-sm text-soft">
 				{#if date}<span>{date}</span>{/if}
+				{#if episode.audio_type.startsWith('video/')}<span>Video</span>{/if}
 				{#if begun && episode.duration_ms && progress}
 					<span>{duration(Math.max(episode.duration_ms - progress.position_ms, 0))} left</span>
 				{:else if episode.duration_ms}

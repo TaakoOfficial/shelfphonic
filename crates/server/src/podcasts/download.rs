@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Weak;
 use std::time::Duration;
 
-use shelfphonic_media::feed::AUDIO_TYPES;
+use shelfphonic_media::feed::MEDIA_TYPES;
 use sqlx::FromRow;
 use tokio::io::AsyncWriteExt;
 
@@ -22,7 +22,7 @@ const MAX_QUEUED: i64 = 500;
 
 /// The file an episode is kept in.
 pub(super) fn file_name(episode_id: &str, audio_type: &str) -> String {
-    let ending = AUDIO_TYPES.iter().find(|(kind, _)| *kind == audio_type).map_or("mp3", |(_, e)| e);
+    let ending = MEDIA_TYPES.iter().find(|(kind, _)| *kind == audio_type).map_or("mp3", |(_, e)| e);
     format!("{episode_id}.{ending}")
 }
 
@@ -191,7 +191,7 @@ async fn fetch(app: &App, episode: &Waiting, partial: &Path) -> std::result::Res
         return Err(Failure::Because(format!("The server answered with error {}.", found.status())));
     }
     if found.header("content-type").is_some_and(|kind| kind.starts_with("text/html")) {
-        return Err(Failure::Because("The server sent a web page instead of audio.".into()));
+        return Err(Failure::Because("The server sent a web page instead of the episode.".into()));
     }
     let promised: Option<u64> = found.header("content-length").and_then(|v| v.parse().ok());
     if promised.is_some_and(|length| length > limit) {

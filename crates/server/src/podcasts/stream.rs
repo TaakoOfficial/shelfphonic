@@ -131,7 +131,7 @@ pub async fn stream(app: &App, viewer: &Viewer, episode_id: &str, request: &Head
     if found.header("content-type").is_some_and(|kind| kind.starts_with("text/html")) {
         return Err(AppError::upstream(
             "feed_unavailable",
-            "The podcast's server sent a web page instead of audio.",
+            "The podcast's server sent a web page instead of the episode.",
         ));
     }
 

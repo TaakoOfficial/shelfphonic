@@ -42,7 +42,7 @@ pub struct FeedEpisode {
     pub title: String,
     pub notes: Vec<Block>,
     pub audio: String,
-    /// One of [`AUDIO_TYPES`].
+    /// One of [`MEDIA_TYPES`]. An episode that comes only as video has a `video/` type.
     pub audio_type: &'static str,
     pub size: Option<i64>,
     pub duration_ms: Option<i64>,
@@ -75,19 +75,21 @@ pub struct Run {
     pub href: Option<String>,
 }
 
-/// The kinds of audio that are played, with the file ending each is kept under.
-pub const AUDIO_TYPES: [(&str, &str); 6] = [
+/// The kinds of sound and video that are played, with the file ending each is kept under.
+pub const MEDIA_TYPES: [(&str, &str); 8] = [
     ("audio/mpeg", "mp3"),
     ("audio/mp4", "m4a"),
     ("audio/aac", "aac"),
     ("audio/ogg", "ogg"),
     ("audio/flac", "flac"),
     ("audio/wav", "wav"),
+    ("video/mp4", "mp4"),
+    ("video/webm", "webm"),
 ];
 
-/// Which kind of audio an enclosure is, from what the feed calls it or else from its name.
-/// `None` for video and anything else.
-fn audio_type(declared: &str, address: &str) -> Option<&'static str> {
+/// What an enclosure is, from what the feed calls it or else from its name. `None` for what
+/// no browser plays.
+fn media_type(declared: &str, address: &str) -> Option<&'static str> {
     let declared = declared.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
     let named = match declared.as_str() {
         "audio/mpeg" | "audio/mp3" | "audio/mpeg3" | "audio/x-mpeg" | "audio/x-mp3" => Some("audio/mpeg"),
@@ -96,17 +98,26 @@ fn audio_type(declared: &str, address: &str) -> Option<&'static str> {
         "audio/ogg" | "audio/opus" | "application/ogg" => Some("audio/ogg"),
         "audio/flac" | "audio/x-flac" => Some("audio/flac"),
         "audio/wav" | "audio/x-wav" | "audio/wave" => Some("audio/wav"),
+        "video/mp4" | "video/x-m4v" | "video/m4v" => Some("video/mp4"),
+        "video/webm" => Some("video/webm"),
         _ => None,
     };
+    // A video of another kind is not taken for one of these because of its name.
     if named.is_some() || declared.starts_with("video/") {
         return named;
     }
     let path = address.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase();
     let ending = path.rsplit_once('.')?.1;
-    AUDIO_TYPES
-        .iter()
-        .find(|(_, e)| *e == ending || (ending == "m4b" && *e == "m4a") || (ending == "opus" && *e == "ogg"))
-        .map(|(kind, _)| *kind)
+    let ending = match ending {
+        "m4b" => "m4a",
+        "opus" => "ogg",
+        "m4v" => "mp4",
+        // Feeds that call a file audio mean the sound, whatever its name suggests.
+        "mp4" if declared.starts_with("audio/") => "m4a",
+        "webm" if declared.starts_with("audio/") => return None,
+        other => other,
+    };
+    MEDIA_TYPES.iter().find(|(_, e)| *e == ending).map(|(kind, _)| *kind)
 }
 
 fn bad(message: &str) -> MediaError {
@@ -297,11 +308,17 @@ pub fn parse(bytes: &[u8]) -> Result<Feed, MediaError> {
 
 fn attributes(name: &str, tag: &BytesStart, channel: &mut Channel, item: Option<&mut Item>) {
     match (name, item) {
-        ("enclosure", Some(item)) if item.audio.is_empty() => {
+        ("enclosure", Some(item)) => {
             let url = attribute(tag, "url").unwrap_or_default();
             let kind = attribute(tag, "type").unwrap_or_default();
-            // A feed may give video and audio; only audio is taken.
-            if audio_type(&kind, &url).is_some() {
+            // A feed may give video and audio. The first audio is taken, and video only
+            // where there is none.
+            let held = media_type(&item.kind, &item.audio);
+            let better = media_type(&kind, &url).is_some_and(|new| match held {
+                None => true,
+                Some(held) => held.starts_with("video/") && !new.starts_with("video/"),
+            });
+            if better {
                 item.size = attribute(tag, "length").and_then(|v| v.trim().parse().ok()).filter(|n| *n > 0);
                 item.audio = url;
                 item.kind = kind;
@@ -347,7 +364,7 @@ fn channel_field(channel: &mut Channel, name: &str, value: &str) {
 /// The episode, and the text its notes are still to be made from.
 fn episode(item: Item) -> Option<(FeedEpisode, String)> {
     let audio = address(&item.audio)?;
-    let audio_type = audio_type(&item.kind, &audio)?;
+    let audio_type = media_type(&item.kind, &audio)?;
     let guid = if item.guid.is_empty() { audio.clone() } else { item.guid.chars().take(1000).collect() };
     let body = [item.content, item.description, item.summary]
         .into_iter()
@@ -778,6 +795,29 @@ mod tests {
         push(&mut field, &"é".repeat(MAX_FIELD));
         push(&mut field, "more");
         assert!(field.len() <= MAX_FIELD);
+    }
+
+    #[test]
+    fn takes_video_only_where_there_is_no_audio() {
+        let item = |enclosures: &str| {
+            let feed = format!(
+                "<rss><channel><title>Show</title><item><title>One</title>{enclosures}</item></channel></rss>"
+            );
+            let feed = parse(feed.as_bytes()).unwrap();
+            feed.episodes.first().map(|e| (e.audio.rsplit('/').next().unwrap().to_owned(), e.audio_type))
+        };
+        let tag = |name: &str, kind: &str| {
+            format!("<enclosure url=\"https://example.com/{name}\" type=\"{kind}\"/>")
+        };
+        let video = tag("v.mp4", "video/mp4");
+        assert_eq!(item(&video), Some(("v.mp4".into(), "video/mp4")));
+        assert_eq!(item(&tag("v.m4v", "")), Some(("v.m4v".into(), "video/mp4")));
+        assert_eq!(item(&tag("v.webm", "video/webm")), Some(("v.webm".into(), "video/webm")));
+        let both = video.clone() + &tag("a.mp3", "audio/mpeg") + &tag("b.mp3", "audio/mpeg");
+        assert_eq!(item(&both), Some(("a.mp3".into(), "audio/mpeg")));
+        assert_eq!(item(&tag("a.mp4", "audio/x-mp4")), Some(("a.mp4".into(), "audio/mp4")));
+        assert_eq!(item(&tag("v.mov", "video/quicktime")), None);
+        assert_eq!(item(&tag("v.mp4", "video/quicktime")), None);
     }
 
     #[test]

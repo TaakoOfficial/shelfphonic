@@ -2435,7 +2435,7 @@ export interface components {
         /** @enum {string} */
         EditionStatus: "present" | "missing";
         Episode: {
-            /** @description The kind of audio, such as `audio/mpeg`. */
+            /** @description What the episode is, such as `audio/mpeg`, or `video/mp4` for one that is only video. */
             audio_type: string;
             /** @description Whether the server keeps a copy. */
             download: components["schemas"]["Download"];

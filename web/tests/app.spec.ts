@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const PASSWORD = 'correct horse battery';
@@ -1080,6 +1081,97 @@ async function podcastHost() {
 	base = `http://127.0.0.1:${typeof address === 'object' ? address?.port : 0}`;
 	return { feed: `${base}/feed`, close: () => server.close() };
 }
+
+/** A feed whose one episode is only video. */
+async function videoHost() {
+	const folder = mkdtempSync(join(tmpdir(), 'shelfphonic-video-'));
+	const path = join(folder, 'video.webm');
+	execFileSync('ffmpeg', [
+		...['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=10:duration=40'],
+		...['-f', 'lavfi', '-i', 'sine=duration=40', '-c:v', 'libvpx', '-b:v', '100k'],
+		...['-c:a', 'libopus', '-shortest', path]
+	]);
+	const video = readFileSync(path);
+	rmSync(folder, { recursive: true });
+	let base = '';
+	const server = createServer((request, response) => {
+		if (request.url === '/feed') {
+			response.writeHead(200, { 'content-type': 'application/rss+xml' });
+			response.end(`<?xml version="1.0"?><rss version="2.0"><channel>
+				<title>The Picture Show</title><description>To watch.</description>
+				<item><title>In colour</title><guid>colour</guid>
+				<enclosure url="${base}/video.webm" type="video/webm" length="${video.length}"/></item>
+				</channel></rss>`);
+			return;
+		}
+		const asked = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
+		const start = asked ? Number(asked[1]) : 0;
+		const end = asked?.[2] ? Math.min(Number(asked[2]) + 1, video.length) : video.length;
+		response.writeHead(asked ? 206 : 200, {
+			'content-type': 'video/webm',
+			'content-length': end - start,
+			'accept-ranges': 'bytes',
+			...(asked && { 'content-range': `bytes ${start}-${end - 1}/${video.length}` })
+		});
+		response.end(video.subarray(start, end));
+	});
+	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+	const address = server.address();
+	base = `http://127.0.0.1:${typeof address === 'object' ? address?.port : 0}`;
+	return { feed: `${base}/feed`, close: () => server.close() };
+}
+
+test('shows a podcast episode that is video', async ({ page }) => {
+	const host = await videoHost();
+	try {
+		await signIn(page, 'admin');
+		await page.goto('/podcasts');
+		await page.getByRole('button', { name: 'Add a podcast' }).click();
+		await page.getByLabel('Feed address').fill(host.feed);
+		await page.getByRole('button', { name: 'Subscribe' }).click();
+		const episode = page.getByRole('listitem').filter({ hasText: 'In colour' });
+		await expect(episode.getByText('Video', { exact: true })).toBeVisible({ timeout: 20_000 });
+		const screen = page.getByLabel('Episode video');
+		await expect(screen).toBeHidden();
+
+		await episode.getByRole('button', { name: 'Play In colour' }).click();
+		await expect(screen).toBeVisible();
+		const bar = page.getByRole('region', { name: 'Player' });
+		const position = bar.getByLabel('Position');
+		const seconds = async () => Number(await position.inputValue()) / 1000;
+		await expect.poll(seconds).toBeGreaterThanOrEqual(1);
+		expect(await screen.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(320);
+		await position.fill('20000');
+		await expect.poll(seconds).toBeGreaterThanOrEqual(21);
+		await accessible(page);
+
+		// A click on the picture pauses, and the sound goes on when it is put away.
+		await screen.click();
+		await expect(bar.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+		await screen.click();
+		await page.getByRole('button', { name: 'Hide video' }).click();
+		await expect(screen).toBeHidden();
+		const before = await seconds();
+		await expect.poll(seconds).toBeGreaterThan(before + 1);
+		await page.getByRole('button', { name: 'Show video' }).click();
+		await expect(screen).toBeVisible();
+
+		await page.setViewportSize({ width: 320, height: 700 });
+		const box = await screen.boundingBox();
+		const under = await bar.boundingBox();
+		expect(box!.y + box!.height).toBeLessThanOrEqual(under!.y);
+		await accessible(page);
+		await page.setViewportSize({ width: 1280, height: 720 });
+
+		await bar.getByRole('button', { name: 'Close player' }).click();
+		await expect(screen).toBeHidden();
+		await page.getByRole('button', { name: 'Remove podcast' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Remove podcast' }).click();
+		await expect(page).toHaveURL('/podcasts');
+	} finally {
+		host.close();
+	}
+});
 
 test('subscribes to a podcast, plays it and keeps the place', async ({ page }) => {
 	const host = await podcastHost();

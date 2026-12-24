@@ -187,7 +187,7 @@ pub struct Episode {
     pub duration_ms: Option<i64>,
     pub season: Option<i64>,
     pub number: Option<i64>,
-    /// The kind of audio, such as `audio/mpeg`.
+    /// What the episode is, such as `audio/mpeg`, or `video/mp4` for one that is only video.
     pub audio_type: String,
     /// Whether the server keeps a copy.
     pub download: Download,

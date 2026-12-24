@@ -4,6 +4,7 @@
 		ChevronUp,
 		List,
 		LoaderCircle,
+		Maximize,
 		Moon,
 		Pause,
 		Play,
@@ -21,6 +22,33 @@
 	import { session } from '#lib/session.svelte.ts';
 	import Bookmarks from './Bookmarks.svelte';
 	import Cover from './Cover.svelte';
+
+	/** Puts the video on the page. It stays there, shown or not, so that it is never cut off. */
+	function screen(node: HTMLElement) {
+		const video = player.screen;
+		video.setAttribute('aria-label', 'Episode video');
+		node.append(video);
+		// In full screen its own controls take over, and a click is theirs.
+		const clicked = () => document.fullscreenElement !== video && player.toggle();
+		const changed = () => (video.controls = document.fullscreenElement === video);
+		video.addEventListener('click', clicked);
+		document.addEventListener('fullscreenchange', changed);
+		return () => {
+			video.removeEventListener('click', clicked);
+			document.removeEventListener('fullscreenchange', changed);
+		};
+	}
+
+	function fullScreen() {
+		// An iPhone only offers this to the video itself, under another name.
+		const video: HTMLVideoElement & { webkitEnterFullscreen?: () => void } = player.screen;
+		if (video.requestFullscreen) void video.requestFullscreen();
+		else video.webkitEnterFullscreen?.();
+	}
+
+	let hidden = $state(false);
+	/** How tall the player is, which the video sits above. */
+	let height = $state(0);
 
 	const RATES = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 	/** What is in the player, book or episode, and where it has its page. */
@@ -76,8 +104,26 @@
 	}
 </script>
 
+<section
+	class={['panel screen', { away: !player.watching || !now }]}
+	style:--player="{height}px"
+	aria-label="Video"
+>
+	<div class="flex justify-end gap-1">
+		<button class="button small" onclick={() => (hidden = !hidden)}>
+			{hidden ? 'Show video' : 'Hide video'}
+		</button>
+		{#if !hidden}
+			<button class="button small" onclick={fullScreen}>
+				<Maximize size={14} aria-hidden="true" />Full screen
+			</button>
+		{/if}
+	</div>
+	<div class={['picture', { away: hidden }]} {@attach screen}></div>
+</section>
+
 {#if now || player.error}
-	<section class="panel player" aria-label="Player">
+	<section class="panel player" aria-label="Player" bind:offsetHeight={height}>
 		{#if player.error}
 			<p class="flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 text-danger" role="alert">
 				{player.error}
@@ -282,6 +328,30 @@
 		padding: 0.5rem 0.75rem;
 		box-shadow: 0 8px 30px rgb(0 0 0 / 0.4);
 	}
+	.screen {
+		position: fixed;
+		z-index: 11;
+		right: 0.5rem;
+		bottom: calc(4.75rem + env(safe-area-inset-bottom) + var(--player));
+		width: min(24rem, calc(100% - 1rem));
+		padding: 0.375rem;
+		box-shadow: 0 8px 30px rgb(0 0 0 / 0.4);
+	}
+	.picture {
+		margin-top: 0.375rem;
+		cursor: pointer;
+	}
+	.picture :global(video) {
+		display: block;
+		width: 100%;
+		max-height: 40dvh;
+		border-radius: 0.5rem;
+		background: black;
+	}
+	.screen.away,
+	.picture.away {
+		display: none;
+	}
 	.row {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
@@ -371,6 +441,9 @@
 	@media (min-width: 48rem) {
 		.player {
 			bottom: 0.5rem;
+		}
+		.screen {
+			bottom: calc(1rem + var(--player));
 		}
 	}
 	@media (min-width: 64rem) {

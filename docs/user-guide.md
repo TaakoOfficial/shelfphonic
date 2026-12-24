@@ -203,7 +203,12 @@ says why on its page. A feed on your own network needs its address in
 [`SHELFPHONIC_PODCAST_ALLOW`](configuration/README.md).
 
 **Remove podcast** deletes its episodes, downloads, and everyone's places and history in them.
-Downloaded episodes are not in database backups. Video podcasts aren't supported. Phone apps are
+Downloaded episodes are not in database backups.
+
+An episode that comes only as video (MP4 or WebM) is marked **Video** and plays with its picture
+above the player. **Hide video** keeps the sound going, and **Full screen** fills the screen. Where
+a feed offers both, the audio is taken. Video files are large: the download limits apply to them
+too. A browser that can't decode a video can't play it, because video is not converted. Phone apps are
 offered podcasts as a library of their own, but this has not been tried with any app.
 
 ## Without a connection

@@ -47,6 +47,17 @@ the one for books.
   is played from the podcast's server.
 - A feed that moves and only says so inside itself (`itunes:new-feed-url`) is not followed. HTTP
   redirects are, at every reading, but the stored address stays.
-- Video episodes are ignored, episodes have no artwork of their own, and an episode the browser
-  can't decode is not converted.
+- Episodes have no artwork of their own, and an episode the browser can't decode is not converted.
 - The API for Audiobookshelf apps does not include podcasts.
+
+## Video (added December 2026)
+
+An episode with no audio enclosure but an MP4 or WebM video one was left out; it is now taken.
+Audio is still preferred where a feed gives both, since it is what most people want and a fraction
+of the size. The web player keeps its audio element for everything that is sound and uses a second,
+video, element only for these, so that books play exactly as before. Phone apps are given the
+episode with its video type, and converting it for them yields the sound alone.
+
+Video is never converted for a browser that can't decode it: re-encoding video takes far more of a
+machine than audio does. A migration has every feed read in full once, so that episodes left out
+before appear. A podcast that downloads by itself may then fetch up to three of them.

@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
 vi.stubGlobal('Audio', class extends EventTarget {});
-vi.stubGlobal('document', new EventTarget());
+vi.stubGlobal(
+	'document',
+	Object.assign(new EventTarget(), { createElement: () => new EventTarget() })
+);
 vi.stubGlobal('addEventListener', () => {});
 const { indexAt, tracksOf } = await import('./player.svelte.ts');
 

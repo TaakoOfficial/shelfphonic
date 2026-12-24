@@ -115,7 +115,12 @@ class Player {
 	/** A time to stop at, or the end of the chapter. */
 	sleep = $state<number | 'chapter' | null>(null);
 
-	#audio = new Audio();
+	#speaker = new Audio();
+	#screen = document.createElement('video');
+	/** The element in use: the speaker for sound, the screen for an episode that is video. */
+	#audio: HTMLMediaElement = this.#speaker;
+	/** A video is in the player. */
+	watching = $state(false);
 	#tracks: Track[] = [];
 	#track = -1;
 	/** Where to go once the browser knows the file, in seconds. */
@@ -162,32 +167,61 @@ class Player {
 	);
 	chapter = $derived(this.chapters[this.chapterIndex]);
 
-	constructor() {
-		const audio = this.#audio;
+	/** For showing the video on the page. */
+	get screen(): HTMLVideoElement {
+		return this.#screen;
+	}
+
+	#use(video: boolean) {
+		const next = video ? this.#screen : this.#speaker;
+		const last = this.#audio;
+		this.#audio = next;
+		this.watching = video;
+		// Put away only once it is no longer listened to.
+		if (last !== next && last.hasAttribute('src')) {
+			last.removeAttribute('src');
+			last.load();
+		}
+	}
+
+	#listen(audio: HTMLMediaElement) {
+		// Only the element in use is listened to.
+		const on = (name: keyof HTMLMediaElementEventMap, then: () => void) =>
+			audio.addEventListener(name, () => audio === this.#audio && then());
 		audio.preload = 'auto';
 		audio.volume = this.volume;
 		audio.defaultPlaybackRate = this.rate;
-		audio.addEventListener('loadedmetadata', () => {
+		on('loadedmetadata', () => {
 			if (this.#pending !== null) audio.currentTime = this.#pending;
 			this.#pending = null;
 		});
-		audio.addEventListener('durationchange', () => this.#measure());
-		audio.addEventListener('timeupdate', () => this.#tick());
-		audio.addEventListener('waiting', () => {
+		on('durationchange', () => this.#measure());
+		on('timeupdate', () => this.#tick());
+		on('waiting', () => {
 			this.loading = true;
 			this.#countedAt = 0;
 		});
-		audio.addEventListener('playing', () => {
+		on('playing', () => {
 			this.loading = false;
 			this.#retried = false;
 			this.#countedAt = Date.now();
 		});
-		audio.addEventListener('ended', () => this.#next());
+		on('ended', () => this.#next());
 		// Also when a headset or another app pauses it.
-		audio.addEventListener('pause', () => {
+		on('pause', () => {
 			if (!audio.ended && this.playing) this.pause();
 		});
-		audio.addEventListener('error', () => void this.#recover());
+		on('error', () => void this.#recover());
+	}
+
+	constructor() {
+		this.#screen.playsInline = true;
+		this.#listen(this.#speaker);
+		this.#listen(this.#screen);
+		// Its own controls, which it has in full screen, can start it again.
+		this.#screen.addEventListener('play', () => {
+			if (this.#audio === this.#screen && !this.#screen.paused && !this.playing) this.play();
+		});
 
 		outbox.onSaved = (id, progress) => {
 			if (id === this.#current()) this.#known = progress.updated_at;
@@ -228,6 +262,7 @@ class Player {
 			);
 			const edition = playable.find((e) => e.id === wanted) ?? playable[0];
 			if (!edition) throw new Error('This book has no audio that can be played.');
+			this.#use(false);
 			this.episode = null;
 			this.work = work;
 			this.edition = edition;
@@ -269,6 +304,7 @@ class Player {
 			);
 			if (turn !== this.#opening) return;
 			const { progress, audio_type: format, title } = found.episode;
+			this.#use(format.startsWith('video/'));
 			this.work = this.edition = null;
 			this.episode = found;
 			this.#measured = 0;
@@ -355,13 +391,15 @@ class Player {
 
 	setRate(rate: number) {
 		this.rate = rate;
-		this.#audio.defaultPlaybackRate = this.#audio.playbackRate = rate;
+		for (const element of [this.#speaker, this.#screen]) {
+			element.defaultPlaybackRate = element.playbackRate = rate;
+		}
 		localStorage.setItem('rate', String(rate));
 		this.#tellPosition();
 	}
 
 	setVolume(volume: number) {
-		this.volume = this.#audio.volume = volume;
+		this.volume = this.#speaker.volume = this.#screen.volume = volume;
 		localStorage.setItem('volume', String(volume));
 	}
 
@@ -371,6 +409,7 @@ class Player {
 		this.#opening++;
 		this.#audio.removeAttribute('src');
 		this.#audio.load();
+		this.#use(false);
 		this.#queue = [];
 		this.work = this.edition = this.unplayable = null;
 		this.episode = null;

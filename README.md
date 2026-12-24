@@ -106,7 +106,7 @@ Before letting other computers reach it, read
 - Pages after the first in "solid" CBR comics of the older RAR 4 kind, and comics split over several files
 - Searching the whole of Standard Ebooks, which is open to its supporters only. The sources of free
   books have only been tried against stand-ins, not the real services.
-- Video podcasts
+- Converting video podcast episodes a browser can't play
 - Telling someone their book request was answered outside the web app, by email or on a phone
 - MOBI and AZW3 books using Amazon's HUFF/CDIC compression can't be read in the browser
 - Remote storage besides S3 and WebDAV. Folders your system has mounted do work.
