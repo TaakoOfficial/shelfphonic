@@ -297,3 +297,43 @@ async fn a_cbr_is_a_comic_like_any_other() {
     let path = format!("/editions/{}/book/pages/1", locked["id"].as_str().unwrap());
     server.get(&path).await.fails(422, "protected_book");
 }
+
+#[tokio::test]
+async fn an_fb2_in_a_zip_is_a_book() {
+    let server = Server::new().await;
+    let book = r#"<?xml version="1.0" encoding="utf-8"?><FictionBook><description><title-info>
+        <book-title>Tinder</book-title></title-info></description>
+        <body><section><title><p>One</p></title><p>Text</p></section></body></FictionBook>"#;
+    std::fs::create_dir_all(server.media("lib/Kindling")).unwrap();
+    let zip = |name: &str, entry: &str| {
+        let file = std::fs::File::create(server.media(&format!("lib/Kindling/{name}"))).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        zip.start_file(entry, zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zip, book.as_bytes()).unwrap();
+        zip.finish().unwrap();
+    };
+    zip("first.FB2.zip", "first.fb2");
+    zip("second.fbz", "any name.fb2");
+    // Any other ZIP is left alone, whatever it holds.
+    zip("third.zip", "third.fb2");
+    server.library("Books", "lib").await;
+
+    let works = server.works("sort=title").await;
+    assert_eq!(works.len(), 2, "{works:?}");
+    for work in &works {
+        assert_eq!(work["title"], "Tinder");
+        let full = server.get(&format!("/works/{}", work["id"].as_str().unwrap())).await.ok();
+        let edition = &full["editions"][0];
+        let id = edition["id"].as_str().unwrap();
+        assert_eq!(edition["files"][0]["format"], "fbz");
+        let outline = server.get(&format!("/editions/{id}/book")).await.ok();
+        assert_eq!(outline["contents"][0]["title"], "One");
+        let chapter = server.get(&format!("/editions/{id}/book/resource?path=section-0.xhtml")).await;
+        assert!(String::from_utf8_lossy(&chapter.bytes).contains("Text"));
+        // Downloaded as it is kept.
+        let file = edition["files"][0]["id"].as_str().unwrap();
+        let download = server.get(&format!("/files/{file}/content")).await;
+        assert_eq!(download.headers["content-type"], "application/x-zip-compressed-fb2");
+        assert!(download.bytes.starts_with(b"PK"));
+    }
+}

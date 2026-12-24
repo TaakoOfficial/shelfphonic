@@ -7,7 +7,7 @@ use shelfphonic_media::{BookTags, text};
 use sqlx::{Row, SqliteConnection};
 
 use super::Known;
-use super::group::{FoundBook, FoundEdition};
+use super::group::{self, FoundBook, FoundEdition};
 use super::read::{ReadBook, ReadEdition};
 use crate::catalog::{EditionKind, parse_locks, write};
 use crate::db::{Db, new_id, now_ms};
@@ -266,7 +266,7 @@ async fn store_files(
         .bind(location_id)
         .bind(path)
         .bind(position as i64)
-        .bind(file.meta.key.extension().unwrap_or_default())
+        .bind(group::format_of(&file.meta.key).unwrap_or_default())
         .bind(file.meta.size as i64)
         .bind(file.modified_ms)
         .bind(&file.fingerprint)

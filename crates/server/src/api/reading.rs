@@ -82,7 +82,7 @@ fn format_of(kind: EditionKind, file: &FileLocation) -> Result<BookFormat> {
     match (kind, file.format.as_str()) {
         // The others are served in the same shape as an EPUB, so the reader needs to know no
         // difference.
-        (EditionKind::Ebook, "epub" | "kepub" | "fb2" | "mobi" | "azw3") => Ok(BookFormat::Epub),
+        (EditionKind::Ebook, "epub" | "kepub" | "fb2" | "fbz" | "mobi" | "azw3") => Ok(BookFormat::Epub),
         (EditionKind::Ebook, "pdf") => Ok(BookFormat::Pdf),
         (EditionKind::Ebook, "cbz" | "cbr") => Ok(BookFormat::Comic),
         _ => Err(AppError::invalid(
@@ -98,7 +98,7 @@ type Entry = fn(&FsPath, &str) -> std::result::Result<Option<Resource>, MediaErr
 /// How a book served as chapters is taken apart.
 fn parts_of(format: &str) -> (Outliner, Entry) {
     match format {
-        "fb2" => (fb2_pages::outline, fb2_pages::resource),
+        "fb2" | "fbz" => (fb2_pages::outline, fb2_pages::resource),
         "mobi" | "azw3" => (mobi_pages::outline, mobi_pages::resource),
         _ => (epub::outline, epub::resource),
     }

@@ -1,5 +1,5 @@
 //! Reads FictionBook 2 metadata. An FB2 book is one XML document, often not in UTF-8, with its
-//! pictures written into it as base64.
+//! pictures written into it as base64. It is often passed around as the one file in a ZIP.
 
 use std::fs::File;
 use std::io::Read;
@@ -12,7 +12,7 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::epub::attribute;
 use crate::text::{self, clean};
-use crate::{BookTags, EbookInfo, MediaError, SeriesTag, cover};
+use crate::{BookTags, EbookInfo, MediaError, SeriesTag, archive, cover};
 
 /// Real books with their pictures are a few megabytes. A larger one is left undescribed.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -37,8 +37,34 @@ pub fn read(path: &Path) -> Result<EbookInfo, MediaError> {
 /// The whole file as text, or None if it is too large to take into memory.
 pub(crate) fn text_of(path: &Path) -> Result<Option<String>, MediaError> {
     let mut bytes = Vec::new();
-    File::open(path)?.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
+    let mut file = File::open(path)?;
+    file.by_ref().take(4).read_to_end(&mut bytes)?;
+    // Told by how it starts, whatever it is called.
+    if bytes == b"PK\x03\x04" {
+        bytes = zipped(path)?;
+    } else {
+        file.take(MAX_FILE + 1 - bytes.len() as u64).read_to_end(&mut bytes)?;
+    }
     Ok((bytes.len() as u64 <= MAX_FILE).then(|| decode(&bytes).into_owned()))
+}
+
+/// The one FictionBook in a ZIP, or one byte more of it than is read. Never more, whatever
+/// size the archive gives for it.
+fn zipped(path: &Path) -> Result<Vec<u8>, MediaError> {
+    let mut archive = archive::open(path)?;
+    let mut books = archive
+        .file_names()
+        .filter(|name| name.as_ref().is_ok_and(|name| name.to_ascii_lowercase().ends_with(".fb2")));
+    // Several books in one archive can't be shown as one.
+    let (Some(Ok(name)), None) = (books.next(), books.next()) else {
+        return Err(MediaError::Corrupt("the archive does not hold one FictionBook".into()));
+    };
+    let name = name.into_owned();
+    drop(books);
+    let entry = archive.by_name(&name).map_err(|e| MediaError::Corrupt(e.to_string()))?;
+    let mut bytes = Vec::new();
+    entry.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// By its byte order mark, else by what the XML declaration says, else as UTF-8.
@@ -261,6 +287,27 @@ mod tests {
 <binary id="cover.png" content-type="image/png">UE
 5H</binary>
 </FictionBook>"##;
+
+    #[test]
+    fn a_book_in_a_zip_is_read_as_one_outside() {
+        let dir = tempfile::tempdir().unwrap();
+        let zip = |names: &[&str]| {
+            let path = dir.path().join("book.fb2.zip");
+            let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+            for name in names {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                std::io::Write::write_all(&mut zip, BOOK.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+            path
+        };
+        let info = read(&zip(&["Ash.FB2", "about.txt"])).unwrap();
+        assert_eq!(info.tags.title.as_deref(), Some("Ash & Ember"));
+        assert!(matches!(read(&zip(&["one.fb2", "two.fb2"])), Err(MediaError::Corrupt(_))));
+        assert!(matches!(read(&zip(&["about.txt"])), Err(MediaError::Corrupt(_))));
+        std::fs::write(dir.path().join("cut.fbz"), b"PK\x03\x04 and no more").unwrap();
+        assert!(matches!(read(&dir.path().join("cut.fbz")), Err(MediaError::Corrupt(_))));
+    }
 
     #[test]
     fn the_description_and_cover() {

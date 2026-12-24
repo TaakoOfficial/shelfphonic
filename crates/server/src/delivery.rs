@@ -55,6 +55,7 @@ pub fn content_type(format: &str) -> &'static str {
         "mobi" => "application/x-mobipocket-ebook",
         "azw3" => "application/vnd.amazon.mobi8-ebook",
         "fb2" => "application/x-fictionbook+xml",
+        "fbz" => "application/x-zip-compressed-fb2",
         _ => "application/octet-stream",
     }
 }

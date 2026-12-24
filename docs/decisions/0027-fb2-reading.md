@@ -16,7 +16,8 @@ cheap for the usual book of a few megabytes, and the number read at once is alre
 nothing about these chapters, so only how far through the book carries over. Audiobookshelf apps
 can't exchange FB2 places.
 
-**Not covered.** FB2 books kept inside a ZIP, and the book's own stylesheet. A book without sections
+**Not covered.** The book's own stylesheet. (FB2 books kept in a ZIP are read since December 2026, see
+[ADR 0026](0026-ebook-details.md).) A book without sections
 is one long chapter.
 
 **Checked with.** A book converted by Calibre 9.21 and one written by hand, read in Chromium

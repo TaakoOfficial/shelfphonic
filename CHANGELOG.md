@@ -4,6 +4,8 @@
 
 First working version.
 
+- FB2 books in a ZIP (`.fb2.zip`, `.fbz`) are added to libraries and can be read. Ones already
+  in a library folder appear at the next scan.
 - A book in several files can be downloaded as one ZIP.
 - Podcast episodes that come only as video are listed and can be watched in the web app.
 - Apps can play books in an S3 bucket or on a WebDAV server converted, as the web player can.

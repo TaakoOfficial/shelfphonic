@@ -25,8 +25,13 @@ where before only their ends were sampled.
 **Books already there.** A migration forgets when these files were last changed, so the next scan
 reads them again. Fields that were edited or chosen stay locked, as for any scan.
 
-**Not covered.** PDF details, which are often left over from whatever program made the file; and
-FB2 books kept inside a ZIP.
+**Zipped FB2** (added December 2026). FB2 books are commonly passed around zipped, so a file named
+`.fb2.zip` or `.fbz` is a book of its own format, `fbz`. Any other ZIP is still no book. The
+archive must hold exactly one `.fb2` entry, which is read into memory under the same 64 MB cap,
+whatever size the archive gives for it, and nothing is unpacked to disk. Downloads and apps get the
+file as it is kept.
+
+**Not covered.** PDF details, which are often left over from whatever program made the file.
 
 **Checked with.** Books converted by Calibre 9.21 to all three formats, by hand (December 2026). CI
 tests use files written by the tests.

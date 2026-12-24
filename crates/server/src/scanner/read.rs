@@ -12,6 +12,7 @@ use shelfphonic_media::{
 use shelfphonic_storage::{ByteRange, ObjectMeta, StorageError, StorageProvider};
 
 use super::Task;
+use super::group;
 use crate::catalog::EditionKind;
 use crate::relay::Relay;
 
@@ -80,10 +81,10 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                 audio: None,
                 error: None,
             };
-            let extension = meta.key.extension().filter(|_| found.kind == EditionKind::Ebook);
+            let extension = group::format_of(&meta.key).filter(|_| found.kind == EditionKind::Ebook);
             let details: Option<Parser> = match extension.as_deref() {
                 Some("epub" | "kepub") => Some(epub::read),
-                Some("fb2") => Some(fb2::read),
+                Some("fb2" | "fbz") => Some(fb2::read),
                 Some("mobi" | "azw3") => Some(mobi::read),
                 _ => None,
             };

@@ -85,7 +85,7 @@ fn web_location(format: &str, progress: &str, percentage: f64) -> Option<String>
             None => format!("~{percentage:.4}"),
         }),
         // KOReader's way of naming a place in these says nothing about our chapters.
-        "fb2" | "mobi" | "azw3" => Some(format!("~{percentage:.4}")),
+        "fb2" | "fbz" | "mobi" | "azw3" => Some(format!("~{percentage:.4}")),
         _ => None,
     }
 }

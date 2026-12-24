@@ -44,10 +44,17 @@ enum FileKind {
     Image,
 }
 
+/// What a file is, by its name. A FictionBook in a ZIP, `book.fb2.zip` or `book.fbz`, is `fbz`:
+/// any other ZIP is no book.
+pub(crate) fn format_of(key: &ObjectKey) -> Option<String> {
+    let zipped = key.file_name().to_ascii_lowercase().ends_with(".fb2.zip");
+    if zipped { Some("fbz".into()) } else { key.extension() }
+}
+
 fn classify(key: &ObjectKey) -> Option<FileKind> {
-    Some(match key.extension()?.as_str() {
+    Some(match format_of(key)?.as_str() {
         "m4b" | "m4a" | "mp3" | "flac" | "aac" | "ogg" | "opus" | "wav" => FileKind::Audio,
-        "epub" | "kepub" | "pdf" | "mobi" | "azw3" | "fb2" | "cbz" | "cbr" => FileKind::Ebook,
+        "epub" | "kepub" | "pdf" | "mobi" | "azw3" | "fb2" | "fbz" | "cbz" | "cbr" => FileKind::Ebook,
         "jpg" | "jpeg" | "png" | "webp" => FileKind::Image,
         _ => return None,
     })
@@ -64,10 +71,16 @@ struct Folder {
     images: Vec<ObjectKey>,
 }
 
-/// File name without its extension, treating `.kepub.epub` as one.
+/// File name without its extension, treating `.kepub.epub` and `.fb2.zip` as one.
 fn stem(key: &ObjectKey) -> &str {
     let name = key.file_name();
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    if format_of(key).as_deref() == Some("fbz")
+        && let Some((book, inner)) = stem.rsplit_once('.')
+        && inner.eq_ignore_ascii_case("fb2")
+    {
+        return book;
+    }
     stem.strip_suffix(".kepub").unwrap_or(stem)
 }
 

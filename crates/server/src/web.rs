@@ -28,6 +28,7 @@ pub fn with_client(api: Router) -> Router {
         .and(NotForContentType::const_new("application/vnd.amazon"))
         .and(NotForContentType::const_new("application/vnd.comicbook+zip"))
         .and(NotForContentType::const_new("application/zip"))
+        .and(NotForContentType::const_new("application/x-zip-compressed-fb2"))
         .and(NotForContentType::const_new("application/octet-stream"));
     api.fallback(client)
         .layer(CompressionLayer::new().compress_when(compressible))
