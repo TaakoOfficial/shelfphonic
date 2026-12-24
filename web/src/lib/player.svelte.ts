@@ -1,5 +1,6 @@
 import {
 	api,
+	ApiError,
 	messageOf,
 	ok,
 	toError,
@@ -14,6 +15,10 @@ import {
 import { localDay, names } from '#lib/format.ts';
 import { keptEpisode, keptWork } from '#lib/offline/fallback.ts';
 import { outbox } from '#lib/outbox.ts';
+import { preferences } from '#lib/preferences.svelte.ts';
+import { queue } from '#lib/queue.svelte.ts';
+import { rewindFor } from '#lib/rewind.ts';
+import { nextInSeries, type UpNext } from '#lib/series.ts';
 import { session } from '#lib/session.svelte.ts';
 
 const SAVE_EVERY = 10_000;
@@ -23,6 +28,13 @@ const NEW_STRETCH_AFTER = 10 * 60_000;
 const RECHECK_AFTER = 60_000;
 export const BACK = 15_000;
 export const FORWARD = 30_000;
+/** How long the next book of a series is announced before it starts, in seconds. */
+export const COUNTDOWN = 10;
+
+/** `gone` is for good: it was removed, or this account may no longer have it. */
+type Opened = 'opened' | 'gone' | 'failed' | 'superseded';
+
+const isGone = (error: unknown) => error instanceof ApiError && [403, 404].includes(error.status);
 
 /** A random UUID. `crypto.randomUUID` is missing on plain HTTP, as on many home networks. */
 export function uuid(): string {
@@ -148,8 +160,26 @@ class Player {
 	} | null = null;
 	/** When time spent listening was last counted. 0 while nothing is heard. */
 	#countedAt = 0;
-	/** What plays after this book. */
-	#queue: Queued[] = [];
+	/** The books of the list being played that are still to come. */
+	#rest: Queued[] = [];
+	/** Playing through a list, which stops at its end rather than going on to a series. */
+	#listed = false;
+	/** The next book of the series, announced and about to start. */
+	upNext = $state.raw<UpNext | null>(null);
+	/** Seconds until it does. */
+	upNextIn = $state(0);
+	#countdown: ReturnType<typeof setInterval> | undefined;
+	/** Raised to drop a search for what comes next that is no longer wanted. */
+	#continuing = 0;
+	/** Something worth saying that is not about what is playing. */
+	note = $state('');
+	/**
+	 * Where listening had got to before a step back. Until it is passed again, this is what is
+	 * saved, so that stepping back never loses a place, and never adds up.
+	 */
+	#heardTo: number | null = null;
+	/** When playing stopped. 0 if there is nothing to step back for. */
+	#restingSince = 0;
 
 	/** A book or an episode is in the player. */
 	loaded = $derived(this.edition !== null || this.episode !== null);
@@ -238,10 +268,19 @@ class Player {
 	 * Starts a book where the person left it, or at a given position. With a queue, the books
 	 * after it play when it ends.
 	 */
-	async open(workId: string, editionId?: string, at?: number, queue: Queued[] = []) {
+	async open(
+		workId: string,
+		editionId?: string,
+		at?: number,
+		list: Queued[] = []
+	): Promise<Opened> {
 		if (this.loaded && this.playing) this.pause();
+		this.stay();
 		const turn = ++this.#opening;
-		this.#queue = queue;
+		const from = list.findIndex((q) => q.edition === editionId);
+		this.#rest = from < 0 ? [] : list.slice(from + 1);
+		this.#listed = list.length > 0;
+		this.note = '';
 		this.error = '';
 		this.unplayable = null;
 		this.loading = true;
@@ -255,7 +294,7 @@ class Player {
 				// Only what is on this device can be played.
 				return { ...kept.work, editions: kept.work.editions.filter((e) => kept.ids.has(e.id)) };
 			});
-			if (turn !== this.#opening) return;
+			if (turn !== this.#opening) return 'superseded';
 			const wanted = editionId ?? work.progress?.edition_id;
 			const playable = work.editions.filter(
 				(e) => e.kind === 'audiobook' && e.status === 'present' && tracksOf(e.files).length > 0
@@ -275,21 +314,31 @@ class Player {
 			const progress = edition.progress;
 			this.#known = progress?.updated_at ?? 0;
 			this.#pausedAt = 0;
+			this.#restingSince = 0;
+			this.#heardTo = null;
 			this.#describe();
-			this.#go(at ?? (progress && !progress.finished ? progress.position_ms : 0));
+			const left = progress && !progress.finished ? progress : null;
+			this.#go(at ?? left?.position_ms ?? 0);
+			if (at === undefined && left) this.#rewind(left.updated_at);
+			queue.remove(edition.id);
 			this.play();
+			return 'opened';
 		} catch (error) {
-			if (turn !== this.#opening) return;
+			if (turn !== this.#opening) return 'superseded';
 			this.loading = false;
 			this.error = messageOf(error);
+			return isGone(error) ? 'gone' : 'failed';
 		}
 	}
 
 	/** Starts a podcast episode where the person left it. */
-	async openEpisode(id: string) {
+	async openEpisode(id: string): Promise<Opened> {
 		if (this.loaded && this.playing) this.pause();
+		this.stay();
 		const turn = ++this.#opening;
-		this.#queue = [];
+		this.#rest = [];
+		this.#listed = false;
+		this.note = '';
 		this.error = '';
 		this.unplayable = null;
 		this.loading = true;
@@ -302,7 +351,7 @@ class Player {
 					return kept;
 				}
 			);
-			if (turn !== this.#opening) return;
+			if (turn !== this.#opening) return 'superseded';
 			const { progress, audio_type: format, title } = found.episode;
 			this.#use(format.startsWith('video/'));
 			this.work = this.edition = null;
@@ -317,13 +366,20 @@ class Player {
 			this.sleep = null;
 			this.#known = progress?.updated_at ?? 0;
 			this.#pausedAt = 0;
+			this.#restingSince = 0;
+			this.#heardTo = null;
 			this.#describe();
-			this.#go(progress && !progress.finished ? progress.position_ms : 0);
+			const left = progress && !progress.finished ? progress : null;
+			this.#go(left?.position_ms ?? 0);
+			if (left) this.#rewind(left.updated_at);
+			queue.remove(id);
 			this.play();
+			return 'opened';
 		} catch (error) {
-			if (turn !== this.#opening) return;
+			if (turn !== this.#opening) return 'superseded';
 			this.loading = false;
 			this.error = messageOf(error);
+			return isGone(error) ? 'gone' : 'failed';
 		}
 	}
 
@@ -341,22 +397,30 @@ class Player {
 
 	play() {
 		if (!this.loaded) return;
+		this.stay();
 		this.error = '';
 		this.unplayable = null;
 		// A feed's word for how long an episode is can't be trusted with this.
 		const end = this.episode ? this.#measured : this.duration;
 		const ended = end > 0 && this.position >= end;
+		if (ended) this.#heardTo = null;
 		if (ended || this.#track < 0) this.#go(ended ? 0 : this.position);
+		if (!ended) this.#rewind(this.#restingSince);
+		this.#restingSince = 0;
+		// Saving at once would send this device's place before another's newer one is heard of.
+		this.#savedAt = Date.now();
 		if (this.#pausedAt && Date.now() - this.#pausedAt > RECHECK_AFTER) void this.#catchUp();
 		this.playing = true;
 		this.#start();
 	}
 
 	pause() {
+		// A pause key pressed while paused must not save an old place as the newest.
+		if (!this.playing) return;
 		this.playing = false;
 		this.loading = false;
 		this.#countedAt = 0;
-		this.#pausedAt = Date.now();
+		this.#pausedAt = this.#restingSince = Date.now();
 		if (typeof this.sleep === 'number') this.sleep = null;
 		this.#audio.pause();
 		this.#save();
@@ -368,6 +432,10 @@ class Player {
 	}
 
 	seek(position: number) {
+		this.stay();
+		// A place the listener chose is the one to keep, and to play from.
+		this.#heardTo = null;
+		this.#restingSince = 0;
 		this.#go(position);
 		if (this.playing) this.#start();
 		this.#save();
@@ -406,17 +474,33 @@ class Player {
 	/** Puts the player away. */
 	close() {
 		if (this.playing) this.pause();
+		this.stay();
 		this.#opening++;
 		this.#audio.removeAttribute('src');
 		this.#audio.load();
 		this.#use(false);
-		this.#queue = [];
+		this.#rest = [];
+		this.#listed = false;
+		this.#heardTo = null;
+		this.#restingSince = 0;
+		this.note = '';
 		this.work = this.edition = this.unplayable = null;
 		this.episode = null;
 		this.#stretch = null;
 		this.#track = -1;
 		this.error = '';
 		if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+	}
+
+	/** Steps back, by how long it is since `since`. */
+	#rewind(since: number) {
+		if (!preferences.rewind || !since) return;
+		const by = rewindFor(Date.now() - since);
+		const heard = this.#heardTo ?? this.position;
+		const to = Math.max(Math.min(this.position, heard - by), 0);
+		if (!by || to >= this.position) return;
+		this.#go(to);
+		this.#heardTo = heard;
 	}
 
 	#go(position: number) {
@@ -475,8 +559,10 @@ class Player {
 		this.#count();
 		const slept =
 			this.sleep === 'chapter'
-				? this.chapterIndex === chapter + 1
+				? // Not for a chapter's end that is being heard a second time after a step back.
+					this.chapterIndex === chapter + 1 && this.#heardTo === null
 				: this.sleep !== null && Date.now() >= this.sleep;
+		if (this.#heardTo !== null && this.position >= this.#heardTo) this.#heardTo = null;
 		if (slept) {
 			this.sleep = null;
 			this.pause();
@@ -501,7 +587,10 @@ class Player {
 		}
 		const next = this.#tracks[this.#track + 1];
 		if (next) {
-			const stop = this.sleep === 'chapter' && this.chapters.some((c) => c.start_ms === next.start);
+			const stop =
+				this.sleep === 'chapter' &&
+				(this.#heardTo === null || next.start >= this.#heardTo) &&
+				this.chapters.some((c) => c.start_ms === next.start);
 			this.#go(next.start);
 			if (stop) {
 				this.sleep = null;
@@ -515,21 +604,101 @@ class Player {
 			this.#stop('The episode stopped before its end. Press play to try again.');
 			return;
 		}
+		const listening = this.playing;
 		this.playing = false;
 		if (this.duration) this.position = this.episode ? this.#measured : this.duration;
+		this.#heardTo = null;
+		this.#restingSince = 0;
 		this.#save(true);
-		void this.#nextBook();
+		// Reaching the end by moving the slider while paused starts nothing.
+		if (listening) void this.#carryOn();
 	}
 
-	async #nextBook() {
-		const at = this.#queue.findIndex((q) => q.edition === this.edition?.id);
-		const next = at < 0 ? undefined : this.#queue[at + 1];
+	/** After something finishes: the queue, then the rest of a list, then the series. */
+	async #carryOn() {
 		const sleep = this.sleep;
-		if (sleep === 'chapter') this.sleep = null;
-		if (!next || sleep === 'chapter' || (sleep !== null && Date.now() >= sleep)) return;
-		await this.open(next.work, next.edition, undefined, this.#queue);
-		// A timer set for the night carries on into the next book.
-		this.sleep = sleep;
+		if (sleep === 'chapter') {
+			this.sleep = null;
+			return;
+		}
+		if (sleep !== null && Date.now() >= sleep) return;
+		if (queue.items.length > 0) return this.playNext();
+		const next = this.#rest[0];
+		if (next) {
+			const opened = await this.open(next.work, next.edition, undefined, this.#rest);
+			// A timer set for the night carries on into the next book.
+			if (opened === 'opened') this.sleep = sleep;
+			return;
+		}
+		if (!this.#listed && preferences.series) await this.#announce();
+	}
+
+	/** Starts the first thing in the queue, taking off what is no longer there. */
+	async playNext() {
+		const { sleep } = this;
+		const rest = this.#rest;
+		const listed = this.#listed;
+		const gone: string[] = [];
+		for (const item of queue.items) {
+			const opened = await (item.kind === 'episode'
+				? this.openEpisode(item.id)
+				: this.open(item.page, item.id));
+			if (opened === 'superseded') return;
+			// The list being played carries on after what was lined up.
+			this.#rest = rest;
+			this.#listed = listed;
+			if (opened === 'failed') break;
+			queue.remove(item.id);
+			if (opened === 'gone') {
+				gone.push(item.title);
+				continue;
+			}
+			this.sleep = typeof sleep === 'number' && sleep <= Date.now() ? null : sleep;
+			break;
+		}
+		if (gone.length > 0) {
+			this.note = `No longer available, so taken off the queue: ${gone.join(', ')}.`;
+		}
+	}
+
+	async #announce() {
+		const { work, edition } = this;
+		if (!work || !edition) return;
+		const turn = ++this.#continuing;
+		const narrators = edition.narrators.map((n) => n.id);
+		// Nothing to say if it can't be looked up; the book has ended either way.
+		const found = await nextInSeries(work, narrators).catch(() => null);
+		if (turn !== this.#continuing || !found) return;
+		const at = Date.now() + COUNTDOWN * 1000;
+		this.upNext = found;
+		this.upNextIn = COUNTDOWN;
+		this.#countdown = setInterval(() => {
+			const slept = typeof this.sleep === 'number' && Date.now() >= this.sleep;
+			if (slept || !preferences.series) return this.stay();
+			const left = Math.ceil((at - Date.now()) / 1000);
+			if (left > 0) this.upNextIn = left;
+			else void this.playUpNext();
+		}, 250);
+	}
+
+	/** Starts what was announced, or what has been put in the queue since. */
+	async playUpNext() {
+		const next = this.upNext;
+		if (!next) return;
+		this.stay();
+		if (queue.items.length > 0) return this.playNext();
+		const { sleep } = this;
+		const opened = await this.open(next.work, next.edition);
+		if (opened === 'opened') {
+			this.sleep = typeof sleep === 'number' && sleep <= Date.now() ? null : sleep;
+		}
+	}
+
+	/** Calls off what was about to start. */
+	stay() {
+		this.#continuing++;
+		clearInterval(this.#countdown);
+		this.upNext = null;
 	}
 
 	/** Adds the time since the last tick to the history, by the clock and not by the recording,
@@ -564,8 +733,9 @@ class Player {
 		const current = this.#current();
 		if (!current) return;
 		this.#savedAt = Date.now();
-		if (this.episode) void outbox.played(current, this.position, this.#measured, finished);
-		else void outbox.report(current, this.position, finished);
+		const place = this.#heardTo ?? this.position;
+		if (this.episode) void outbox.played(current, place, this.#measured, finished);
+		else void outbox.report(current, place, finished);
 		if (this.#stretch && this.#stretch.listened_ms >= 1000) {
 			const { id, of, ...stretch } = this.#stretch;
 			if (this.episode) void outbox.heardEpisode(id, { ...stretch, episode_id: of });
@@ -590,7 +760,9 @@ class Player {
 		}
 		if (id === this.#current() && latest && latest.updated_at > this.#known) {
 			this.#known = latest.updated_at;
+			this.#heardTo = null;
 			this.#go(latest.position_ms);
+			this.#rewind(latest.updated_at);
 			if (this.playing) this.#start();
 		}
 	}
@@ -658,8 +830,8 @@ class Player {
 	#mediaKeys() {
 		if (!('mediaSession' in navigator)) return;
 		const actions: [MediaSessionAction, MediaSessionActionHandler][] = [
-			['play', () => this.play()],
-			['pause', () => this.pause()],
+			['play', () => (this.upNext ? void this.playUpNext() : this.play())],
+			['pause', () => (this.upNext ? this.stay() : this.pause())],
 			['stop', () => this.close()],
 			['seekbackward', (d) => this.skip(-(d.seekOffset ?? BACK / 1000) * 1000)],
 			['seekforward', (d) => this.skip((d.seekOffset ?? FORWARD / 1000) * 1000)],

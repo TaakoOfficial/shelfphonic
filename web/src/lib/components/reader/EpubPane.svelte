@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
-	import type { Book } from '#lib/api/client.ts';
+	import type { Annotation, Book } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
-	import { EpubView } from '#lib/reader/epub-view.svelte.ts';
+	import { EpubView, type Chosen } from '#lib/reader/epub-view.svelte.ts';
 	import { gestures } from '#lib/reader/gestures.ts';
 	import { epubTarget } from '#lib/reader/position.ts';
 	import { settings, type Theme } from '#lib/reader/settings.svelte.ts';
@@ -15,13 +15,51 @@
 		status = $bindable(),
 		onmove,
 		onkey,
-		onturn
-	}: ViewProps & { book: Book } = $props();
+		onturn,
+		annotations,
+		onchoose,
+		onpick,
+		onpainted
+	}: ViewProps & {
+		book: Book;
+		annotations: Annotation[];
+		/** The selection changed. */
+		onchoose: (chosen: Chosen | null) => void;
+		/** A highlight in the text was pressed. */
+		onpick: (id: string) => void;
+		/** Which of this chapter's annotations are in it, and which can't be found. */
+		onpainted: (result: { found: string[]; missing: string[] }) => void;
+	} = $props();
 
+	// Text and links must stay readable on every highlight colour.
 	const COLOURS: Record<Theme, Record<string, string>> = {
-		light: { '--paper': '#fcfcfa', '--text': '#1f2024', '--link': '#4a35b8' },
-		sepia: { '--paper': '#f3ead6', '--text': '#3d2f1f', '--link': '#6b3d10' },
-		dark: { '--paper': '#12151d', '--text': '#d6d8e2', '--link': '#ada1ff' }
+		light: {
+			'--paper': '#fcfcfa',
+			'--text': '#1f2024',
+			'--link': '#4a35b8',
+			'--mark-yellow': '#ffe58a',
+			'--mark-green': '#c2ecb8',
+			'--mark-blue': '#c6e0ff',
+			'--mark-pink': '#ffcfe0'
+		},
+		sepia: {
+			'--paper': '#f3ead6',
+			'--text': '#3d2f1f',
+			'--link': '#5a3008',
+			'--mark-yellow': '#f5d873',
+			'--mark-green': '#c3dea6',
+			'--mark-blue': '#bfd6e8',
+			'--mark-pink': '#efc3c4'
+		},
+		dark: {
+			'--paper': '#12151d',
+			'--text': '#e4e6ee',
+			'--link': '#c3bbff',
+			'--mark-yellow': '#4a3c00',
+			'--mark-green': '#17401f',
+			'--mark-blue': '#12365a',
+			'--mark-pink': '#4f1c36'
+		}
 	};
 
 	let frame = $state<HTMLIFrameElement>();
@@ -37,6 +75,22 @@
 		void view?.goTo(chapter, target);
 	}
 
+	export const chapter = () => view?.chapter;
+	export const sentences = () => view?.sentences() ?? [];
+	export const choose = (span: { start: number; end: number }) => view?.choose(span) ?? null;
+	export const unchoose = () => view?.unchoose();
+	export const bookmark = () => (view && !view.loading ? view.bookmark() : null);
+	export const showing = (a: Annotation) => !!a.anchor && !!view?.showing(a.anchor);
+	export const goToPlace = async (a: Annotation) =>
+		a.anchor && view ? view.goToPlace(a.id, a.anchor) : 'failed';
+	/** The name of the part of the book a chapter and place belong to. */
+	export function headingAt(at: number): string {
+		const heading = book.contents.findLast(
+			(h) => h.chapter < at || (h.chapter === at && (!h.anchor || view?.reached(h.anchor)))
+		);
+		return (heading?.title ?? `Section ${at + 1}`).slice(0, 200);
+	}
+
 	function ready() {
 		const element = frame!;
 		const inside = element.contentDocument!;
@@ -50,9 +104,13 @@
 		const follow = (link: HTMLElement) =>
 			made.follow(link.dataset.path!, link.dataset.anchor ?? '');
 		inside.addEventListener('click', (event) => {
-			const link = (event.target as Element).closest<HTMLElement>('a[data-path]');
-			if (link) follow(link);
+			const target = event.target as Element;
+			const link = target.closest<HTMLElement>('a[data-path]');
+			if (link) return follow(link);
+			const mark = target.closest<HTMLElement>('reader-mark');
+			if (mark && !inside.getSelection()?.toString()) onpick(mark.dataset.id!);
 		});
+		inside.addEventListener('selectionchange', () => onchoose(made.selection()));
 		const untouch = gestures(inside, onturn);
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const resized = new ResizeObserver(() => {
@@ -77,6 +135,15 @@
 		const size = settings.size;
 		const colours = COLOURS[settings.theme];
 		untrack(() => current.style(size, colours));
+	});
+
+	$effect(() => {
+		const current = view;
+		if (!current || current.loading) return;
+		// Drawn again for another chapter, or another list.
+		void current.chapter;
+		const list = annotations;
+		untrack(() => onpainted(current.paint(list)));
 	});
 
 	$effect(() => {

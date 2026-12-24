@@ -2,6 +2,7 @@
 	import { Play, BookOpen, ChartPie, Headphones, LibraryBig, Sparkles } from '@lucide/svelte';
 	import Cover from '#lib/components/Cover.svelte';
 	import Panel from '#lib/components/Panel.svelte';
+	import QueueLink from '#lib/components/QueueLink.svelte';
 	import Shelf from '#lib/components/Shelf.svelte';
 	import { count, duration, fraction, names } from '#lib/format.ts';
 	import { player } from '#lib/player.svelte.ts';
@@ -38,6 +39,7 @@
 </script>
 
 <svelte:head><title>Home – Shelfphonic</title></svelte:head>
+<QueueLink />
 
 {#if data.libraries.length === 0 && data.episodes.length === 0}
 	<div class="max-w-lg py-16">

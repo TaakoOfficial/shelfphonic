@@ -331,6 +331,13 @@ class Downloads {
 					} else if (!outbox.pending(item.id)) {
 						await store.change(item.id, (held) => void (held.work = work));
 					}
+					if (item.kind === 'ebook') {
+						// What was marked on another device, to be read here without a connection.
+						const annotations = await ok(
+							api.GET('/api/v1/editions/{id}/annotations', { params: { path: { id: item.id } } })
+						);
+						await store.change(item.id, (held) => void (held.annotations = annotations));
+					}
 				}
 			} catch (error) {
 				if (changed()) return;

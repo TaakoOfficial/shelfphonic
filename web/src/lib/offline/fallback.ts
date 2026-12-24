@@ -30,6 +30,14 @@ export async function keptWork(page: string, edition?: string, kind?: Item['kind
 	};
 }
 
+/** The books with audio kept here, one entry each. */
+export async function keptAudiobooks() {
+	const books = (await finished()).flatMap((i) =>
+		i.kind === 'audiobook' && i.work ? [i.work] : []
+	);
+	return [...new Map(books.map((work) => [work.id, work])).values()];
+}
+
 export async function keptEpisode(id: string) {
 	return (await finished()).find((i) => i.id === id)?.episode;
 }

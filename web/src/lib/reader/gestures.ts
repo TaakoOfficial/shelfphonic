@@ -23,6 +23,8 @@ export function gestures(
 		if (!start || !touch) return;
 		const [x, y] = [touch.clientX - start.x, touch.clientY - start.y];
 		start = null;
+		// Dragging the handles of a selection is not a swipe.
+		if (document.getSelection()?.toString()) return;
 		// Dragging across something that scrolls sideways scrolls it.
 		const scrolls = !whole && box.scrollWidth > box.clientWidth;
 		if (!scrolls && Math.abs(x) > 50 && Math.abs(x) > Math.abs(y) * 1.5) {
@@ -33,7 +35,7 @@ export function gestures(
 	function click(event: Event) {
 		const { clientX } = event as MouseEvent;
 		const element = event.target as Element;
-		if (swiped || element.closest('a, button, input, [role="link"]')) return;
+		if (swiped || element.closest('a, button, input, [role="link"], reader-mark')) return;
 		if (document.getSelection()?.toString()) return;
 		const at = (clientX - (whole ? 0 : box.getBoundingClientRect().left)) / box.clientWidth;
 		if (at < 0.25) turn('left');

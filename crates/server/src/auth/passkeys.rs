@@ -216,6 +216,8 @@ impl Auth {
         }
         self.require_a_way_in(&mut tx, &viewer.user_id).await?;
         self.end_sessions_from(&mut tx, viewer, &format!("passkey:{id}")).await?;
+        // A key made while signed in with it would outlive it.
+        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "passkey.removed", Some(id), Some(client)).await;

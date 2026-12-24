@@ -1,5 +1,6 @@
 //! Accounts, sessions and tokens. The only module that reads password hashes.
 
+pub mod api_keys;
 pub mod app_passwords;
 mod ceremonies;
 pub mod extract;
@@ -778,6 +779,7 @@ impl Auth {
             .await?;
         // One may have been made by whoever is being shut out.
         sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         audit::record(&self.db, actor, action, Some(user_id), client).await;
         Ok(true)
@@ -807,6 +809,7 @@ impl Auth {
         .execute(&mut *tx)
         .await?;
         sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }

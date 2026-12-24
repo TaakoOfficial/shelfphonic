@@ -37,6 +37,8 @@ services:
       SHELFPHONIC_PUBLIC_URL: ${SHELFPHONIC_PUBLIC_URL:-}
       # Addresses on your own network that the sign-in provider may be at.
       SHELFPHONIC_OIDC_ALLOW: ${SHELFPHONIC_OIDC_ALLOW:-}
+      # Addresses on your own network that webhooks may be sent to.
+      SHELFPHONIC_WEBHOOK_ALLOW: ${SHELFPHONIC_WEBHOOK_ALLOW:-}
       # Addresses on your own network that a podcast feed may be at.
       SHELFPHONIC_PODCAST_ALLOW: ${SHELFPHONIC_PODCAST_ALLOW:-}
       # Turns on /metrics for Prometheus.

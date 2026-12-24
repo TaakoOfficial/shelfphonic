@@ -7,6 +7,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { device, when } from '#lib/format.ts';
+	import { queue } from '#lib/queue.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 
@@ -34,7 +35,7 @@
 				})
 			);
 			await invalidateAll();
-		}, 'Password saved. Your other devices are signed out and app passwords revoked.');
+		}, 'Password saved. Your other devices are signed out, and app passwords and API keys revoked.');
 		if (changed) current = next = '';
 	}
 
@@ -48,6 +49,8 @@
 		devices.run(async () => {
 			await ok(api.POST('/api/v1/auth/logout', { body: {} }));
 			await session.clearDevice();
+			// The queue names books, so it goes with the copies.
+			queue.clear();
 			// A fresh page, so nothing of this account stays in memory for the next person.
 			location.assign('/login');
 		});

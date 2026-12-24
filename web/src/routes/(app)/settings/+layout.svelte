@@ -6,13 +6,15 @@
 		{ href: '/settings', label: 'Your account' },
 		{ href: '/settings/listening', label: 'Listening history' },
 		{ href: '/settings/apps', label: 'Reading apps' },
+		{ href: '/settings/api-keys', label: 'API keys' },
 		...(session.user?.role === 'admin'
 			? [
 					{ href: '/settings/libraries', label: 'Libraries' },
 					{ href: '/settings/sources', label: 'Content sources' },
 					{ href: '/settings/people', label: 'People' },
 					{ href: '/settings/sign-in', label: 'Sign-in provider' },
-					{ href: '/settings/import', label: 'Import' }
+					{ href: '/settings/import', label: 'Import' },
+					{ href: '/settings/webhooks', label: 'Webhooks' }
 				]
 			: [])
 	]);

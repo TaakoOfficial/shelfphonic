@@ -1,6 +1,17 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
-	import { Check, CircleCheck, Download, Pause, Play, RotateCcw, Trash2, X } from '@lucide/svelte';
+	import {
+		Check,
+		CircleCheck,
+		Download,
+		ListMinus,
+		ListPlus,
+		Pause,
+		Play,
+		RotateCcw,
+		Trash2,
+		X
+	} from '@lucide/svelte';
 	import { api, ok, type Episode, type NoteBlock } from '#lib/api/client.ts';
 	import KeepButton from '#lib/components/KeepButton.svelte';
 	import Notes from '#lib/components/Notes.svelte';
@@ -8,6 +19,7 @@
 	import { bytes, duration, fraction } from '#lib/format.ts';
 	import { outbox } from '#lib/outbox.ts';
 	import { player } from '#lib/player.svelte.ts';
+	import { queue } from '#lib/queue.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 
@@ -37,6 +49,19 @@
 		if (playing) player.pause();
 		else if (current) player.play();
 		else void player.openEpisode(episode.id);
+	}
+
+	const queued = $derived(queue.has(episode.id));
+	let full = $state(false);
+	function enqueue() {
+		if (queued) return queue.remove(episode.id);
+		full = !queue.add({
+			kind: 'episode',
+			id: episode.id,
+			page: episode.podcast_id,
+			title: episode.title,
+			by: podcast
+		});
 	}
 
 	/** Marking goes through the server's rules, so the player must not overwrite it. */
@@ -113,6 +138,13 @@
 			{/if}
 			<div class="mt-2 flex flex-wrap gap-2">
 				<button class="button small" aria-expanded={open} onclick={showNotes}>Show notes</button>
+				<button class="button small" onclick={enqueue}>
+					{#if queued}
+						<ListMinus size={14} aria-hidden="true" />Remove from queue
+					{:else}
+						<ListPlus size={14} aria-hidden="true" />Add to queue
+					{/if}
+				</button>
 				<button class="button small" disabled={task.busy} onclick={() => mark(!progress?.finished)}>
 					{#if progress?.finished}
 						<RotateCcw size={14} aria-hidden="true" />Mark as not played
@@ -148,6 +180,7 @@
 				{/if}
 			</div>
 			{#if task.error}<div class="mt-2"><Notice>{task.error}</Notice></div>{/if}
+			{#if full}<div class="mt-2"><Notice>The play queue is full.</Notice></div>{/if}
 			<div class="mt-2">
 				<KeepButton
 					small

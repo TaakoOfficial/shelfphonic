@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { BookOpen, Download, Pause, Pencil, Play } from '@lucide/svelte';
+	import { BookOpen, Download, ListMinus, ListPlus, Pause, Pencil, Play } from '@lucide/svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok, type Edition } from '#lib/api/client.ts';
 	import AddToList from '#lib/components/AddToList.svelte';
@@ -8,6 +8,7 @@
 	import { bytes, count, duration, fraction, names, timestamp } from '#lib/format.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { player, tracksOf } from '#lib/player.svelte.ts';
+	import { queue } from '#lib/queue.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 
@@ -50,6 +51,22 @@
 	function listen(edition: Edition) {
 		if (player.edition?.id === edition.id) player.toggle();
 		else void player.open(work.id, edition.id);
+	}
+	/** Who reads it, or else who wrote it. */
+	const byOf = (edition: Edition) =>
+		names(
+			edition.kind === 'audiobook' && edition.narrators.length ? edition.narrators : work.authors
+		);
+	let full = $state(false);
+	function enqueue(edition: Edition) {
+		if (queue.has(edition.id)) return queue.remove(edition.id);
+		full = !queue.add({
+			kind: 'audiobook',
+			id: edition.id,
+			page: work.id,
+			title: work.title,
+			by: byOf(edition)
+		});
 	}
 	function listenFrom(edition: Edition, position: number) {
 		if (player.edition?.id !== edition.id) return void player.open(work.id, edition.id, position);
@@ -210,6 +227,13 @@
 								{!progress ? 'Listen' : progress.finished ? 'Listen again' : 'Continue'}
 							{/if}
 						</button>
+						<button class="button" onclick={() => enqueue(edition)}>
+							{#if queue.has(edition.id)}
+								<ListMinus size={16} aria-hidden="true" />Remove from queue
+							{:else}
+								<ListPlus size={16} aria-hidden="true" />Add to queue
+							{/if}
+						</button>
 						{#if !progress?.finished}
 							<button class="button" onclick={() => mark(edition, true)} disabled={task.busy}>
 								Mark as finished
@@ -222,6 +246,7 @@
 						{/if}
 					</div>
 					{#if task.error}<div class="mt-3"><Notice>{task.error}</Notice></div>{/if}
+					{#if full}<div class="mt-3"><Notice>The play queue is full.</Notice></div>{/if}
 				{/if}
 				{#if canRead(edition)}
 					{const place = $derived(edition.reading)}
@@ -265,13 +290,7 @@
 								id: edition.id,
 								page: work.id,
 								title: work.title,
-								by: names(
-									edition.kind === 'ebook'
-										? work.authors
-										: edition.narrators.length
-											? edition.narrators
-											: work.authors
-								)
+								by: byOf(edition)
 							}}
 						/>
 					</div>

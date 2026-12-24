@@ -39,6 +39,12 @@ impl Reply {
         assert_eq!(self.status.as_u16(), status, "{}", String::from_utf8_lossy(&self.bytes));
         assert_eq!(self.json()["error"]["code"], code);
     }
+
+    /// The apps' routes answer with a sentence rather than an error code.
+    #[track_caller]
+    pub fn fails_plain(self, status: u16) {
+        assert_eq!(self.status.as_u16(), status, "{}", String::from_utf8_lossy(&self.bytes));
+    }
 }
 
 pub struct Server {

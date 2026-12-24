@@ -78,7 +78,7 @@ pub struct ResourceQuery {
     path: String,
 }
 
-fn format_of(kind: EditionKind, file: &FileLocation) -> Result<BookFormat> {
+pub(super) fn format_of(kind: EditionKind, file: &FileLocation) -> Result<BookFormat> {
     match (kind, file.format.as_str()) {
         // The others are served in the same shape as an EPUB, so the reader needs to know no
         // difference.

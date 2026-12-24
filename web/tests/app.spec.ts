@@ -1,7 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+	expect,
+	request as requests,
+	test,
+	type APIRequestContext,
+	type Page
+} from '@playwright/test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -21,6 +27,10 @@ async function accessible(page: Page) {
 		expect(violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
 	}
 }
+
+/** How far the page can be scrolled sideways. */
+const sideways = (page: Page) =>
+	page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 async function signIn(page: Page, username: string) {
 	await page.goto('/login');
@@ -324,7 +334,8 @@ test('follows what another device did while this one was paused', async ({ page 
 	await page.clock.fastForward('02:00');
 	await bar.getByRole('button', { name: 'Play', exact: true }).click();
 	const position = bar.getByLabel('Position');
-	await expect.poll(async () => Number(await position.inputValue())).toBeGreaterThanOrEqual(60_000);
+	// There, less the few seconds that are stepped back after a pause.
+	await expect.poll(async () => Number(await position.inputValue())).toBeGreaterThanOrEqual(55_000);
 	await bar.getByRole('button', { name: 'Close player' }).click();
 	await page.getByRole('button', { name: 'Mark as not started' }).click();
 	await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
@@ -784,6 +795,164 @@ test.describe('reading', () => {
 		await expect(canvas).toHaveAttribute('data-page', '1');
 	});
 
+	/** Nothing marked is left behind for the tests that follow. */
+	async function unmarked(page: Page) {
+		const marks = await page.evaluate(() =>
+			location.pathname.split('/').filter(Boolean).slice(-1).join()
+		);
+		const headers = await signedIn(page.request);
+		const path = `/api/v1/editions/${marks}/annotations`;
+		const list = (await (await page.request.get(path, { headers })).json()) as { id: string }[];
+		for (const { id } of list) await page.request.delete(`${path}/${id}`, { headers });
+	}
+
+	async function signedIn(request: APIRequestContext) {
+		const answer = await request.post('/api/v1/auth/login', {
+			data: { username: 'admin', password: PASSWORD, token_delivery: 'body' }
+		});
+		return { authorization: `Bearer ${(await answer.json()).access_token}` };
+	}
+
+	test('highlights words, keeps notes on them and finds them again', async ({ page }) => {
+		await open(page, 'Hostile');
+		const frame = page.frameLocator('iframe[title="Text of the book"]');
+		const mark = frame.locator('reader-mark');
+		const holder = page.locator('iframe[title="Text of the book"]');
+		await expect(holder).toHaveAttribute('data-page', /\d+\/\d+/);
+		await unmarked(page);
+		await page.reload();
+		await expect(holder).toHaveAttribute('data-page', /\d+\/\d+/);
+		await page.keyboard.press('Home');
+		await expect(frame.getByRole('heading', { name: 'The First Part' })).toBeInViewport();
+
+		// With a pointer: select, then pick a colour.
+		await frame.getByText('Styled from within.').selectText();
+		const selected = page.getByRole('group', { name: 'Selected text' });
+		await expect(selected).toBeVisible();
+		await accessible(page);
+		await selected.getByRole('button', { name: 'Highlight green' }).click();
+		await expect(mark).toHaveText('Styled from within.');
+		await expect(mark).toHaveAttribute('data-colour', 'green');
+		await expect(selected).toBeHidden();
+
+		// Pressing the highlight opens it, where a note can be written.
+		await mark.click();
+		const list = page.getByRole('list', { name: 'Notes and highlights' });
+		const item = list.getByRole('listitem').filter({ hasText: 'Styled from within.' });
+		await item.getByRole('button', { name: 'Add note' }).click();
+		await item.getByRole('textbox', { name: 'Note' }).fill('Worth <b>keeping</b>');
+		await item.getByRole('button', { name: 'Save note' }).click();
+		await expect(item.getByText('Worth <b>keeping</b>')).toBeVisible();
+		await item.getByRole('combobox', { name: 'Highlight colour' }).selectOption('pink');
+		await expect(mark).toHaveAttribute('data-colour', 'pink');
+		await accessible(page);
+
+		const exported = page.getByRole('link', { name: 'Markdown' });
+		const file = await page.request.get((await exported.getAttribute('href'))!);
+		expect(await file.text()).toContain('Worth <b>keeping</b>');
+
+		// By keyboard alone: choose a sentence from the page.
+		await page.getByRole('button', { name: 'Highlight a sentence' }).press('Enter');
+		await page
+			.getByRole('list', { name: 'Sentences on this page' })
+			.getByRole('button')
+			.first()
+			.press('Enter');
+		await expect(selected.getByRole('button', { name: 'Highlight yellow' })).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(frame.locator('reader-mark[data-colour="yellow"]').first()).toBeAttached();
+
+		// Kept on the server, and drawn again at another size.
+		await page.reload();
+		await expect(frame.locator('reader-mark[data-colour="pink"]')).toHaveText(
+			'Styled from within.'
+		);
+		await page.getByRole('button', { name: 'Contents' }).click();
+		await page.getByRole('button', { name: 'The Second Part' }).click();
+		await expect(frame.getByRole('heading', { name: 'The Second Part' })).toBeVisible();
+		await page.getByRole('button', { name: 'Notes and highlights' }).click();
+		await item.getByRole('button', { name: 'Go to' }).click();
+		await expect(frame.getByText('Styled from within.')).toBeInViewport();
+
+		// Words that are not in the book are said to be missing, not guessed at.
+		const headers = await signedIn(page.request);
+		const edition = page.url().split('/').at(-1)!;
+		await page.request.post(`/api/v1/editions/${edition}/annotations`, {
+			headers,
+			data: {
+				kind: 'highlight',
+				colour: 'blue',
+				anchor: {
+					chapter: 0,
+					chapter_path: 'one.xhtml',
+					start: 5,
+					end: 40,
+					quote: 'These words were taken out of it.'
+				}
+			}
+		});
+		await page.reload();
+		await page.getByRole('button', { name: 'Notes and highlights' }).click();
+		const gone = list.getByRole('listitem').filter({ hasText: 'taken out of it' });
+		await gone.getByRole('button', { name: 'Go to' }).click();
+		await expect(gone.getByText("can't be found")).toBeVisible();
+
+		// A bookmark, on a narrow phone.
+		await page.setViewportSize({ width: 320, height: 640 });
+		await page.getByRole('button', { name: 'Bookmark this page' }).click();
+		await expect(page.getByText('This page is bookmarked.')).toBeVisible();
+		await accessible(page);
+		// The bookmark quotes the top of the page, which holds the same words.
+		const noted = item.filter({ hasText: 'keeping' });
+		await noted.getByRole('button', { name: 'Remove' }).click();
+		await page.getByRole('button', { name: 'Remove', exact: true }).last().click();
+		await expect(noted).toHaveCount(0);
+		await expect(frame.locator('reader-mark[data-colour="pink"]')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Close notes and highlights' }).click();
+		await frame.getByText('First paragraph 1.').first().selectText();
+		await expect(selected).toBeVisible();
+		await accessible(page);
+		const overflow = await page.evaluate(
+			() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+		);
+		expect(overflow).toBeLessThanOrEqual(0);
+		await selected.getByRole('button', { name: 'Dismiss' }).click();
+		await unmarked(page);
+		await page.setViewportSize({ width: 1280, height: 720 });
+		expect(elsewhere).toEqual([]);
+	});
+
+	test('bookmarks pages of a PDF and a comic, with notes', async ({ page }) => {
+		await signIn(page, 'admin');
+		for (const title of ['Paper', 'Comic']) {
+			await page.goto('/library');
+			await page.getByRole('link', { name: new RegExp(title) }).click();
+			await page.getByRole('link', { name: /^(Read|Continue reading|Read again)$/ }).click();
+			const where = page.getByRole('slider', { name: 'Place in the book' });
+			await expect(where).toHaveAttribute('aria-valuetext', /Page/);
+			await unmarked(page);
+			await page.keyboard.press('Home');
+			await page.keyboard.press('ArrowRight');
+			await expect(where).toHaveValue('2');
+			await page.getByRole('button', { name: 'Bookmarks' }).click();
+			await page.getByRole('button', { name: 'Bookmark this page' }).click();
+			const item = page.getByRole('list', { name: 'Bookmarks' }).getByRole('listitem');
+			await expect(item).toContainText('Page 2');
+			await item.getByRole('button', { name: 'Add note' }).click();
+			await item.getByRole('textbox', { name: 'Note' }).fill('Look again');
+			await item.getByRole('button', { name: 'Save note' }).click();
+			await expect(item).toContainText('Look again');
+			await accessible(page);
+			await page.getByRole('button', { name: 'Close bookmarks' }).click();
+			await page.keyboard.press('Home');
+			await expect(where).toHaveValue('1');
+			await page.getByRole('button', { name: 'Bookmarks' }).click();
+			await item.getByRole('button', { name: 'Go to' }).click();
+			await expect(where).toHaveValue('2');
+			await unmarked(page);
+		}
+	});
+
 	test('turns pages by swiping on a phone', async ({ browser }) => {
 		const context = await browser.newContext({
 			hasTouch: true,
@@ -887,6 +1056,110 @@ test('gives a reading app its own password, and takes it away again', async ({ p
 	await expect(page.getByText('None yet.')).toBeVisible();
 	await expect(heading).toBeHidden();
 	expect((await open()).status()).toBe(401);
+});
+
+test('makes an API key that is shown once, only reads, and can be revoked', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/settings/api-keys');
+	await expect(page.getByText('None yet.')).toBeVisible();
+	await accessible(page);
+
+	await page.getByLabel('Name').fill('Nightly script');
+	await page.getByLabel('Current password').fill('not the password');
+	await page.getByRole('button', { name: 'Create key' }).click();
+	await expect(page.getByRole('alert')).toContainText("isn't right");
+	await page.getByLabel('Current password').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Create key' }).click();
+	const heading = page.getByRole('heading', { name: 'Key for Nightly script' });
+	await expect(heading).toBeFocused();
+	const key = (await heading.locator('~ p').first().innerText()).trim();
+	expect(key).toMatch(/^shp_[0-9a-f]{64}$/);
+	await page.setViewportSize({ width: 320, height: 700 });
+	expect(await sideways(page)).toBeLessThanOrEqual(0);
+	await accessible(page);
+
+	// What a script does, with the cookie of this browser left out of it.
+	const script = await requests.newContext({
+		baseURL: new URL(page.url()).origin,
+		extraHTTPHeaders: { authorization: `Bearer ${key}` }
+	});
+	expect((await script.get('/api/v1/works')).status()).toBe(200);
+	expect((await script.get('/api/v1/users')).status()).toBe(403);
+	const asked = { title: 'Emma', author: 'Jane Austen', kind: 'ebook' };
+	expect((await script.post('/api/v1/requests', { data: asked })).status()).toBe(403);
+
+	await page.reload();
+	await expect(page.getByText(key)).toHaveCount(0);
+	await expect(page.getByRole('list', { name: 'API keys' })).toContainText('Last used');
+	await page.getByRole('button', { name: 'Revoke Nightly script' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
+	await expect(page.getByText('None yet.')).toBeVisible();
+	expect((await script.get('/api/v1/works')).status()).toBe(401);
+	await script.dispose();
+});
+
+test('sends a signed test to a webhook and shows how it went', async ({ page }) => {
+	const received: { signature: string; timestamp: string; body: string }[] = [];
+	let answer = 204;
+	const receiver = createServer((request, response) => {
+		let body = '';
+		request.on('data', (chunk) => (body += chunk));
+		request.on('end', () => {
+			received.push({
+				signature: String(request.headers['x-shelfphonic-signature']),
+				timestamp: String(request.headers['x-shelfphonic-timestamp']),
+				body
+			});
+			response.writeHead(answer).end();
+		});
+	});
+	await new Promise<void>((ready) => receiver.listen(0, '127.0.0.1', ready));
+	const { port } = receiver.address() as { port: number };
+
+	try {
+		await signIn(page, 'admin');
+		await page.goto('/settings/webhooks');
+		await expect(page.getByText('Nothing is sent anywhere.')).toBeVisible();
+		await accessible(page);
+
+		await page.getByLabel('Name').fill('Home automation');
+		await page.getByLabel('Address').fill(`http://127.0.0.1:${port}/hook/private-token`);
+		await page.getByRole('button', { name: 'Add webhook' }).click();
+		await expect(page.getByRole('alert')).toContainText('at least one');
+		await page.getByLabel('Someone asked for a book').check();
+		await page.getByRole('button', { name: 'Add webhook' }).click();
+
+		const heading = page.getByRole('heading', { name: 'Signing secret for Home automation' });
+		await expect(heading).toBeFocused();
+		const secret = (await heading.locator('~ p').first().innerText()).trim();
+		await expect(page.getByText('private-token')).toHaveCount(0);
+
+		await page.getByRole('button', { name: 'Send test to Home automation' }).click();
+		await expect(page.getByRole('list', { name: 'Webhooks' })).toContainText(
+			'delivered (status 204)'
+		);
+		const sent = received[0]!;
+		const digest = createHmac('sha256', secret).update(`${sent.timestamp}.${sent.body}`);
+		expect(sent.signature).toBe(`sha256=${digest.digest('hex')}`);
+
+		answer = 500;
+		await page.getByRole('button', { name: 'Send test to Home automation' }).click();
+		await expect(page.getByRole('alert')).toContainText('status 500');
+		await page.setViewportSize({ width: 320, height: 700 });
+		expect(await sideways(page)).toBeLessThanOrEqual(0);
+		await accessible(page);
+
+		await page.getByRole('button', { name: 'Edit Home automation' }).click();
+		expect(await sideways(page)).toBeLessThanOrEqual(0);
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await page.getByRole('button', { name: 'Turn off Home automation' }).click();
+		await expect(page.getByRole('heading', { name: 'Home automation (off)' })).toBeVisible();
+		await page.getByRole('button', { name: 'Remove Home automation' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+		await expect(page.getByText('Nothing is sent anywhere.')).toBeVisible();
+	} finally {
+		receiver.close();
+	}
 });
 
 /** What an authenticator app would show, `offset` steps of 30 seconds from now. */
@@ -1552,6 +1825,23 @@ test.describe('kept on this device', () => {
 		}
 		const away: string[] = [];
 		page.on('request', (r) => void (r.url().includes('tracker.invalid') && away.push(r.url())));
+		const marks = `/api/v1/editions/${book.edition}/annotations`;
+		const made = await request.post(marks, {
+			headers: other.headers,
+			data: {
+				kind: 'highlight',
+				colour: 'blue',
+				note: 'Read on the train',
+				anchor: {
+					chapter: 1,
+					chapter_path: 'two.xhtml',
+					start: 0,
+					end: 15,
+					quote: 'The Second Part'
+				}
+			}
+		});
+		const { id: marked } = (await made.json()) as { id: string };
 
 		await ready(page);
 		for (const { id } of [book, comic, paper]) await keep(page, `/book/${id}`);
@@ -1571,6 +1861,15 @@ test.describe('kept on this device', () => {
 			.toBe(120);
 		await expect(page).toHaveTitle('Hostile – Shelfphonic');
 		await accessible(page);
+		// What was marked can be read here, and not changed.
+		await page.getByRole('button', { name: 'Notes and highlights' }).click();
+		await expect(page.getByText('Read on the train')).toBeVisible();
+		await expect(page.getByText("You're offline. What was saved")).toBeVisible();
+		await expect(
+			page.getByRole('button', { name: /^(Bookmark this page|Remove|Edit note)$/ })
+		).toHaveCount(0);
+		await accessible(page);
+		await page.getByRole('button', { name: 'Close notes and highlights' }).click();
 		await page.getByRole('link', { name: 'Back to the book' }).click();
 		await expect(page.getByRole('heading', { level: 1, name: 'Hostile' })).toBeVisible();
 
@@ -1602,6 +1901,7 @@ test.describe('kept on this device', () => {
 		await expect.poll(() => place(paper.edition), { timeout: 20_000 }).toBe('2');
 		await expect.poll(() => place(book.edition)).toMatch(/^1:/);
 		await expect.poll(() => place(comic.edition)).toBe('2');
+		await request.delete(`${marks}/${marked}`, { headers: other.headers });
 	});
 
 	test('pauses, resumes and cancels a download, and says when there is no room', async ({
@@ -2114,4 +2414,170 @@ test('takes requests for books, and lets an administrator answer', async ({ page
 	await answered.getByRole('button', { name: 'Clear Northanger Abbey' }).click();
 	await expect(answered.getByRole('listitem')).toHaveCount(2);
 	await accessible(page);
+});
+
+/** Alice and a one-second book as numbers one and two of a series, neither yet started. */
+async function series(request: APIRequestContext) {
+	const answer = await request.post('/api/v1/auth/login', {
+		data: { username: 'admin', password: PASSWORD, token_delivery: 'body' }
+	});
+	const headers = { authorization: `Bearer ${(await answer.json()).access_token}` };
+	const get = async (path: string) =>
+		(await request.get(`/api/v1${path}`, { headers })).json() as Promise<never>;
+	const books: { id: string; edition: string }[] = [];
+	for (const title of ['Alice', 'Around the World in Eighty Days']) {
+		const found: { items: { id: string; title: string }[] } = await get(
+			`/works?q=${encodeURIComponent(title)}`
+		);
+		const { id } = found.items.find((w) => w.title === title)!;
+		const work: { editions: { id: string }[] } = await get(`/works/${id}`);
+		books.push({ id, edition: work.editions[0]!.id });
+	}
+	const [first, second] = books as [(typeof books)[number], (typeof books)[number]];
+	const reset = async (name: string) => {
+		for (const [index, { id, edition }] of books.entries()) {
+			const entry = name ? [{ name, sequence: `${index + 1}` }] : [];
+			await request.patch(`/api/v1/works/${id}`, { headers, data: { series: entry } });
+			await request.delete(`/api/v1/editions/${edition}/progress`, { headers });
+		}
+	};
+	await reset('Long Journeys');
+	return { headers, get, first, second, undo: () => reset('') };
+}
+
+test('steps back after a long pause without losing the place', async ({ page, request }) => {
+	const books = await series(request);
+	await page.clock.install();
+	await signIn(page, 'admin');
+	await page.goto(`/book/${books.first.id}`);
+	await page.getByRole('button', { name: 'Listen', exact: true }).click();
+	const bar = page.getByRole('region', { name: 'Player' });
+	const position = bar.getByLabel('Position');
+	const seconds = async () => Number(await position.inputValue()) / 1000;
+	await expect.poll(seconds).toBeGreaterThanOrEqual(1);
+	await position.fill('30000');
+	await bar.getByRole('button', { name: 'Pause' }).click();
+
+	await page.clock.fastForward('11:00');
+	const saved = page.waitForResponse(
+		(r) => r.request().method() === 'PUT' && r.url().endsWith('/progress') && r.ok()
+	);
+	await bar.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect.poll(seconds).toBeLessThan(26);
+	expect(await seconds()).toBeGreaterThanOrEqual(19);
+	await bar.getByRole('button', { name: 'Pause' }).click();
+	await saved;
+	const kept: { position_ms: number } = await books.get(
+		`/editions/${books.first.edition}/progress`
+	);
+	expect(kept.position_ms).toBeGreaterThanOrEqual(30_000);
+
+	// Switched off, it resumes where it was.
+	await bar.getByRole('link', { name: 'Play queue' }).click();
+	await page.getByRole('checkbox', { name: /Step back after a pause/ }).uncheck();
+	await position.fill('30000');
+	await bar.getByRole('button', { name: 'Play', exact: true }).click();
+	await bar.getByRole('button', { name: 'Pause' }).click();
+	await page.clock.fastForward('11:00');
+	await bar.getByRole('button', { name: 'Play', exact: true }).click();
+	// Read at once: a step back would show as some twenty seconds.
+	expect(await seconds()).toBeGreaterThanOrEqual(30);
+	await page.getByRole('checkbox', { name: /Step back after a pause/ }).check();
+	await bar.getByRole('button', { name: 'Close player' }).click();
+	await books.undo();
+});
+
+test('carries on with a series, and puts the queue first', async ({ page, request }) => {
+	const books = await series(request);
+	const host = await podcastHost();
+	try {
+		await signIn(page, 'admin');
+		await page.goto(`/book/${books.first.id}`);
+		await page.getByRole('button', { name: 'Listen', exact: true }).click();
+		const bar = page.getByRole('region', { name: 'Player' });
+		const position = bar.getByLabel('Position');
+		const seconds = async () => Number(await position.inputValue()) / 1000;
+		const finishAlice = async () => {
+			await expect.poll(seconds).toBeGreaterThanOrEqual(1);
+			await position.fill('80000');
+		};
+
+		// Announced first, and it can be refused.
+		await finishAlice();
+		await expect(bar.getByText('Next, from Long Journeys, number 2')).toBeVisible();
+		await accessible(page);
+		await bar.getByRole('button', { name: "Don't play" }).click();
+		await expect(bar.getByText(/^Next, from/)).toBeHidden();
+		await page.getByRole('button', { name: 'Listen again' }).click();
+		await finishAlice();
+		await bar.getByRole('button', { name: 'Play now' }).click();
+		await expect(bar).toContainText('Around the World');
+		await bar.getByRole('button', { name: 'Close player' }).click();
+
+		// An episode and a book, put in the queue and reordered.
+		await page.goto('/podcasts');
+		await page.getByRole('button', { name: 'Add a podcast' }).click();
+		await page.getByLabel('Feed address').fill(host.feed);
+		await page.getByRole('button', { name: 'Subscribe' }).click();
+		await expect(page.getByRole('heading', { level: 1, name: 'The Night Show' })).toBeVisible();
+		const episode = page.getByRole('listitem').filter({ hasText: 'The first night' });
+		await page.goto(`/book/${books.second.id}`);
+		await page.getByRole('button', { name: 'Add to queue' }).click();
+		await expect(page.getByRole('button', { name: 'Remove from queue' })).toBeVisible();
+		await page.goto('/podcasts');
+		await page.getByRole('link', { name: /The Night Show/ }).click();
+		await episode.getByRole('button', { name: 'Add to queue' }).click();
+
+		await page
+			.getByRole('navigation', { name: 'Main' })
+			.getByRole('link', { name: /^Play queue/ })
+			.click();
+		const waiting = page.getByRole('list', { name: 'Waiting' }).getByRole('listitem');
+		await expect(waiting).toHaveText([/Around the World/, /The first night/]);
+		await page.getByRole('button', { name: 'Move The first night up' }).press('Enter');
+		await expect(waiting).toHaveText([/The first night/, /Around the World/]);
+		await expect(page.getByRole('button', { name: 'Move The first night down' })).toBeFocused();
+		await page.reload();
+		await expect(waiting).toHaveText([/The first night/, /Around the World/]);
+		await accessible(page);
+		await page.setViewportSize({ width: 320, height: 800 });
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+			)
+		).toBeLessThanOrEqual(0);
+		await accessible(page);
+		await page.setViewportSize({ width: 1280, height: 720 });
+
+		// The queue plays through, ahead of the series, with no announcement to wait for.
+		await page.goto(`/book/${books.first.id}`);
+		await page.getByRole('button', { name: /^(Listen|Continue)/ }).click();
+		await finishAlice();
+		await expect(bar).toContainText('The first night', { timeout: 10_000 });
+		await expect.poll(seconds).toBeGreaterThanOrEqual(1);
+		await page.setViewportSize({ width: 320, height: 800 });
+		await bar.getByRole('button', { name: 'More controls' }).click();
+		await expect(bar.getByRole('link', { name: 'Play queue, 1 waiting' })).toBeVisible();
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+			)
+		).toBeLessThanOrEqual(0);
+		await accessible(page);
+		await page.setViewportSize({ width: 1280, height: 720 });
+		// To the episode's very end, however long the browser finds it.
+		await position.press('End');
+		await expect(bar).toContainText('Around the World', { timeout: 10_000 });
+		await expect(bar.getByRole('link', { name: 'Play queue', exact: true })).toBeVisible();
+		await bar.getByRole('button', { name: 'Close player' }).click();
+
+		await page.goto('/podcasts');
+		await page.getByRole('link', { name: /The Night Show/ }).click();
+		await page.getByRole('button', { name: 'Remove podcast' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Remove podcast' }).click();
+		await expect(page).toHaveURL('/podcasts');
+	} finally {
+		host.close();
+		await books.undo();
+	}
 });

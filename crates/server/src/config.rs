@@ -110,6 +110,11 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_OIDC_ALLOW", value_delimiter = ',', global = true)]
     pub oidc_allow: Vec<String>,
 
+    /// Private addresses that webhooks may be sent to. Public addresses are reached without
+    /// being listed, over https. Plain http only reaches listed ones.
+    #[arg(long, env = "SHELFPHONIC_WEBHOOK_ALLOW", value_delimiter = ',', global = true)]
+    pub webhook_allow: Vec<String>,
+
     /// Where details of books are looked up, once an administrator has turned that on.
     /// Changed only to use a stand-in for testing.
     #[arg(
@@ -306,6 +311,7 @@ impl Config {
         self.outbound_networks()?;
         self.podcast_networks()?;
         self.oidc_networks()?;
+        self.webhook_networks()?;
         self.public_url = self.public_url.take().map(|u| u.trim().to_owned()).filter(|u| !u.is_empty());
         if self.public_url.is_some() {
             ensure!(
@@ -343,6 +349,10 @@ impl Config {
 
     pub fn podcast_networks(&self) -> anyhow::Result<Vec<IpNet>> {
         networks("SHELFPHONIC_PODCAST_ALLOW", &self.podcast_allow)
+    }
+
+    pub fn webhook_networks(&self) -> anyhow::Result<Vec<IpNet>> {
+        networks("SHELFPHONIC_WEBHOOK_ALLOW", &self.webhook_allow)
     }
 
     pub fn oidc_networks(&self) -> anyhow::Result<Vec<IpNet>> {

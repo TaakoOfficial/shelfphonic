@@ -12,6 +12,7 @@ use crate::auth::extract::{Admin, ClientInfo};
 use crate::catalog::EditionKind;
 use crate::error::{ErrorBody, Result};
 use crate::requests::{self, BookRequest, NewRequest, RequestCandidate, RequestPage};
+use crate::webhooks::Event;
 
 #[derive(Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +77,23 @@ async fn record(app: &Shared, admin: &Viewer, action: &str, target: &str, client
     audit::record(&app.db, actor, action, Some(target), Some(client)).await;
 }
 
+/// Says nothing about who asked, or what either side wrote beyond the book's name.
+fn announce(app: &Shared, event: Event, request: &BookRequest) {
+    app.webhooks.emit(event, told(request));
+}
+
+/// What a webhook is told about a request.
+fn told(request: &BookRequest) -> serde_json::Value {
+    serde_json::json!({
+            "id": request.id,
+            "title": request.title,
+            "author": request.author,
+            "kind": request.kind,
+            "state": request.state,
+            "book_id": request.book.as_ref().map(|book| &book.id),
+    })
+}
+
 /// Books asked for: your own, or everyone's for administrators
 #[utoipa::path(get, path = "/requests", tag = "requests", params(RequestsQuery),
     responses((status = 200, body = RequestPage)))]
@@ -99,7 +117,9 @@ pub async fn create(
     Body(body): Body<CreateRequest>,
 ) -> Result<Private<BookRequest>> {
     let new = NewRequest { title: body.title, author: body.author, kind: body.kind, note: body.note };
-    requests::create(&app.db, &viewer, new).await.map(Private)
+    let request = requests::create(&app.db, &viewer, new).await?;
+    app.webhooks.emit_for(&viewer.user_id, Event::RequestCreated, told(&request));
+    Ok(Private(request))
 }
 
 /// Withdraw one of your requests, or clear an answered one
@@ -151,6 +171,7 @@ pub async fn decline(
 ) -> Result<Private<BookRequest>> {
     let request = requests::decline(&app.db, &admin, &id, &body.reason).await?;
     record(&app, &admin, "request.declined", &id, &client).await;
+    announce(&app, Event::RequestAnswered, &request);
     Ok(Private(request))
 }
 
@@ -169,6 +190,7 @@ pub async fn fulfil(
 ) -> Result<Private<BookRequest>> {
     let request = requests::fulfil(&app.auth, &app.db, &admin, &id, body.work_id.as_deref()).await?;
     record(&app, &admin, "request.fulfilled", &id, &client).await;
+    announce(&app, Event::RequestAnswered, &request);
     Ok(Private(request))
 }
 

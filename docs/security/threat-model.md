@@ -61,11 +61,15 @@ shell access to the host is out of scope.
 | Markup smuggled through an FB2 | The server writes the pages itself: only named elements, with all of the book's text escaped; they are then rebuilt like an EPUB chapter; see [ADR 0027](../decisions/0027-fb2-reading.md). The file, its nesting and its elements are capped, also for one unpacked from a ZIP | Done |
 | Damaged or hostile MOBI and AZW3 structures | Every offset and length is checked, the text is capped at 32 MB, each record at 64 KB, index entries, chapters and the work of putting them together are capped, and protected books are refused; see [ADR 0028](../decisions/0028-mobi-reading.md) | Done |
 | A book calling out to the internet | Only pictures from inside the book are given an address; stylesheets keep typography and nothing that loads; links out of the book don't open. The app's content security policy is unchanged and allows its own origin only | Done |
+| Someone else reading or changing a person's notes | Every query is for the signed-in account and the libraries it may open; there is no parameter to name another, for administrators either; see [ADR 0034](../decisions/0034-annotations.md) | Done |
+| A book's words doing something once highlighted or exported | Quotes and notes are shown as text only; the Markdown export escapes the book's words and title so they can't become a picture, link or markup | Done |
+| Annotations used to fill the disk or slow the reader | 2000 a person and book, with caps on quotes, notes and names | Done |
 | Oversized EPUB or CBZ read in the browser | At most 50,000 entries, a cap on every entry read and on the pages of a comic; a picture is sent only if its first bytes say it is one | Done |
 | Hostile RAR archive in a CBR | A reader with no `unsafe` code; only single-file archives; caps on entries, on each page and on decoder memory; checksums verified; nothing is unpacked to disk; see [ADR 0029](../decisions/0029-cbr.md). The library is new | Done |
 | Hostile PDF read for its details | A small reader of our own: references are followed one step, nesting, tables, objects and unpacked streams are capped, and only the information dictionary and page count are read; see [ADR 0026](../decisions/0026-ebook-details.md) | Done |
 | Hostile PDF | Drawn by pdf.js with no document scripts, forms or WebAssembly, and a cap on picture size; links and annotations aren't shown | Done |
 | Copies kept in a browser seen by the next person to use it | Removed on sign-out, when the sign-in ends and when another account signs in; the service worker answers only for the account that owns them; see [ADR 0017](../decisions/0017-offline-copies.md) | Done |
+| Play queue, which names books and episodes, seen by the next person to use the browser | Kept per account and shown only to it; removed on signing out from the account page. Opening an entry asks the server, which applies the account's access | Done |
 | Keeping copies after access is taken away | Checked against the server when the app opens, reconnects or renews its sign-in; removed if the library or *Download files* is gone. A device that stays offline keeps them | Done |
 | Hostile content in a kept copy | The reader rebuilds kept chapters as it does the server's. The service worker answers only page requests, with `sandbox; default-src 'none'`, `nosniff` and audio, raster picture, PDF or plain text types only. The app's content security policy is unchanged | Done |
 | XML entity expansion | The parser does not expand custom entities | Done |
@@ -108,10 +112,20 @@ shell access to the host is out of scope.
 | A source sending something other than a book | First bytes checked against EPUB, MP3 or JPEG; web pages refused; what arrives is then treated as any scanned file | Done |
 | Requests for books used to fill the database | 20 waiting for each person, every field capped, withdrawn requests deleted, none written to the audit log; see [ADR 0022](../decisions/0022-book-requests.md) | Done |
 | A request used to learn about other people or libraries | People see only their own; answering is for administrators; a linked book is named only to someone who can see its library | Done |
+| Theft of an API key or of the database | 256 random bits, shown once, stored hashed; optional expiry and read-only; last use shown; revocable alone, gone with a new password or a disabled account; see [ADR 0032](../decisions/0032-api-keys.md) | Done |
+| A key used to take over accounts or widen its own access | Reaches only listed parts of the API, never accounts, sign-in, sessions, keys, imports or webhooks; permissions read at each request; making one asks for the password and any code | Done |
+| A webhook used to reach the private network or metadata services | The guarded client with its own allow list, no redirects, time and size limits; the answer is never shown | Done |
+| Forged or replayed webhook delivery | HMAC-SHA-256 over time and body; the receiver has to check both | Done, receiver's part |
+| Webhooks leaking secrets or what people do | Address and secret sealed with `secrets.key`; only the host shown; no names of people, notes, reasons, errors or paths sent | Done |
+| A slow or dead receiver holding up the server | Events are queued and never waited for; bounded queues, one task each, three attempts | Done |
 | Malicious plugin | WebAssembly isolation, declared permissions | Later |
 
 ## Accepted risks
 
+- An API key works on its own until it ends, without a second factor. Restoring an older database
+  brings back keys revoked since. Removing someone only at the sign-in provider leaves theirs.
+- An administrator can make the server send event names, titles and library names to any public
+  address, and learns the status an allowed address answers with.
 - FFmpeg runs as the server's user. On Linux it is shut off from other files and the network
   as far as the kernel allows: before 5.13 files are not limited, and before 6.7 the one used for
   a remote file may connect to any TCP port. On Windows and macOS a file that takes over FFmpeg
@@ -126,9 +140,13 @@ shell access to the host is out of scope.
 - Copies kept for offline use are not encrypted, and can be read by anyone with the browser's
   files. Without a connection, whoever opens the browser gets them: access taken away on the server
   takes effect when the device next reaches it.
+- The play queue, unlike kept copies, stays in the browser's storage when a sign-in merely expires
+  or another account signs in, so someone with the browser's files can read its titles.
 - Without HTTPS, everything including passwords is readable on the network. The server
   does not terminate TLS; the installation guide requires a proxy for remote access.
 - A proxy may log playback addresses and `?token=`. Both expire, but keep such logs private.
+- Exported Markdown keeps a person's own notes as typed, so a viewer acts on any Markdown in them.
+- Highlights and notes are not encrypted in the database, its backups or a kept copy.
 - The limit on conversions is shared by everyone. One person can use all of it, and others then
   have to wait for a file their browser can't play.
 - Whoever manages podcasts can make the server fetch any public address, and any address on the

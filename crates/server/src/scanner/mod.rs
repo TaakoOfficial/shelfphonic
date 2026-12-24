@@ -20,6 +20,7 @@ use crate::App;
 use crate::catalog::{EditionKind, EditionStatus, write};
 use crate::db::now_ms;
 use crate::jobs::{Control, Stop};
+use crate::webhooks::Event;
 use group::{FoundBook, FoundEdition};
 use read::ReadFailure;
 
@@ -123,6 +124,9 @@ struct Reporter<'a> {
     job_id: &'a str,
     progress: ScanProgress,
     last: Instant,
+    /// The first books this scan made, and how many it made in all.
+    created: Vec<String>,
+    created_count: u64,
 }
 
 impl Reporter<'_> {
@@ -137,15 +141,65 @@ impl Reporter<'_> {
             .map(drop)
     }
 
+    fn created(&mut self, ids: Vec<String>) {
+        self.created_count += ids.len() as u64;
+        let room = NAMED.saturating_sub(self.created.len());
+        self.created.extend(ids.into_iter().take(room));
+    }
+
     async fn tick(&mut self) -> Result<(), sqlx::Error> {
         if self.last.elapsed() >= Duration::from_millis(500) { self.save().await } else { Ok(()) }
     }
 }
 
+/// Books named in one announcement. The count says how many there were.
+const NAMED: usize = 50;
+
+async fn announce_books(app: &App, library_id: &str, report: &Reporter<'_>) -> Result<(), sqlx::Error> {
+    if report.created_count == 0 {
+        return Ok(());
+    }
+    let library: Option<String> = sqlx::query_scalar("SELECT name FROM libraries WHERE id = ?")
+        .bind(library_id)
+        .fetch_optional(&app.db.read)
+        .await?;
+    let Some(library) = library else { return Ok(()) };
+    let mut books = Vec::new();
+    for id in &report.created {
+        let title: Option<String> = sqlx::query_scalar("SELECT title FROM works WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&app.db.read)
+            .await?;
+        if let Some(title) = title {
+            books.push(serde_json::json!({ "id": id, "title": title }));
+        }
+    }
+    app.webhooks.emit(
+        Event::BooksAdded,
+        serde_json::json!({
+            "library": { "id": library_id, "name": library },
+            "count": report.created_count,
+            "books": books,
+        }),
+    );
+    Ok(())
+}
+
 pub async fn run(app: &App, request: &ScanRequest, control: &Control) -> Result<(), ScanError> {
-    let mut report =
-        Reporter { app, job_id: &request.job_id, progress: ScanProgress::default(), last: Instant::now() };
+    let mut report = Reporter {
+        app,
+        job_id: &request.job_id,
+        progress: ScanProgress::default(),
+        last: Instant::now(),
+        created: Vec::new(),
+        created_count: 0,
+    };
     let result = scan(app, request, control, &mut report).await;
+    // Books stored before a scan failed or was stopped are in the library all the same.
+    // Telling about them must not change how the scan went.
+    if let Err(error) = announce_books(app, &request.library_id, &report).await {
+        tracing::warn!(%error, "cannot tell webhooks about new books");
+    }
     report.save().await?;
     result
 }
@@ -293,6 +347,7 @@ async fn scan(
         )
         .await?;
         report.progress.added += u64::from(outcome.added);
+        report.created(outcome.created);
         report.progress.moved += u64::from(outcome.moved);
         report.progress.updated += u64::from(outcome.updated);
         report.progress.processed += 1;

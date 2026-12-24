@@ -3,12 +3,12 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
-use axum::extract::{ConnectInfo, FromRequestParts};
+use axum::extract::{ConnectInfo, FromRequestParts, MatchedPath};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, header};
 use ipnet::IpNet;
 
-use super::Viewer;
+use super::{Viewer, api_keys};
 use crate::App;
 use crate::error::AppError;
 
@@ -24,6 +24,10 @@ impl FromRequestParts<Arc<App>> for Viewer {
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "));
+        if let Some(key) = bearer.filter(|token| token.starts_with(api_keys::PREFIX)) {
+            let route = parts.extensions.get::<MatchedPath>().map_or("", MatchedPath::as_str);
+            return app.auth.authenticate_key(key, &parts.method, route).await;
+        }
         // The cookie exists for <img> and <audio>. Limiting it to reads means another
         // site cannot use it to change anything.
         let token = match bearer {

@@ -30,10 +30,14 @@ account to run.
 
 - An audiobook player with chapters, speed, a sleep timer and media keys. It remembers your place
   on every device, and saves what you heard without a connection once you are back online
+- A [play queue](docs/user-guide.md#what-plays-next), the next book of a series by itself, and a
+  few seconds repeated when you come back after a pause. Each can be left alone or switched off
 - Audiobooks as single files or folders of tracks, with chapters, covers, series and
   narrators taken from tags, EPUB details or [folder names](docs/user-guide.md#organising-your-files)
 - A reader for EPUB, MOBI, AZW3, FB2, PDF, CBZ and CBR books: contents, text size, light, sepia and dark pages, two-page
   and right-to-left comics, and your place on every device. Books can't run code or call out
+- [Highlights, notes and bookmarks](docs/user-guide.md#highlights-notes-and-bookmarks) that only
+  you can see, exported as Markdown or JSON
 - [Offline copies](docs/user-guide.md#without-a-connection) of books and podcast episodes in the
   browser, removed when you sign out. Tried in Chromium only.
 - One entry per book, holding its audiobook and ebook editions together
@@ -64,7 +68,10 @@ account to run.
   download ebooks, each with its own password. No reading app has been tested yet.
 - [KOReader progress sync](docs/user-guide.md#koreader-progress-sync), so your place follows you
   between an e-reader and the web app. No device has been tested yet.
-- A documented [HTTP API](docs/api/README.md)
+- A documented [HTTP API](docs/api/README.md), with [API keys](docs/user-guide.md#api-keys) for
+  your scripts, limited to reading if you like
+- Signed [webhooks](docs/user-guide.md#webhooks) when books arrive, requests are made or answered,
+  or a backup fails
 - [Scheduled database backups](docs/installation/README.md#scheduled-backups) with integrity
   checks and configurable retention, and encrypted copies to a second drive or an S3 bucket
 - Dark and light themes, phone to desktop, keyboard and screen reader support
@@ -100,7 +107,11 @@ Before letting other computers reach it, read
 - Exact EPUB position translation between an app and the browser. Apps can save a place,
   but the browser estimates it from the percentage read.
 - Converting has only been tried in Chromium; Safari may refuse the web player's stream
+- The queue and series autoplay haven't been tried on a locked phone, which may not start the next
+  book until you look at it
 - Tested support for OPDS reading apps
+- Webhooks have only been tried against stand-in receivers, not real services. What is waiting to
+  be sent is lost on a restart, and nothing is formatted for a particular chat service.
 - Kobo's built-in sync ([why](docs/decisions/0021-koreader-sync.md#kobo)), and KOReader sync tried on
   a real device
 - Pages after the first in "solid" CBR comics of the older RAR 4 kind, and comics split over several files

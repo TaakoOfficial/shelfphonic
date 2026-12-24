@@ -121,6 +121,10 @@ export async function prepare(
 
 	const path = { id };
 	const book = await ok(api.GET('/api/v1/editions/{id}/book', { params: { path }, signal }));
+	// Read without a connection, not changed. A book is kept all the same if they can't be had.
+	const annotations = await ok(
+		api.GET('/api/v1/editions/{id}/annotations', { params: { path }, signal })
+	).catch(() => undefined);
 	if (book.format === 'pdf') {
 		const file = edition.files[0]!;
 		await save(
@@ -131,7 +135,7 @@ export async function prepare(
 				}),
 				...covers
 			],
-			{ work, book, size: file.size }
+			{ work, book, annotations, size: file.size }
 		);
 		return;
 	}
@@ -139,12 +143,12 @@ export async function prepare(
 		const pages = Array.from({ length: book.pages }, (_, i) =>
 			part(id, `/api/v1/editions/${id}/book/pages/${i + 1}`)
 		);
-		await save([...pages, ...covers], { work, book });
+		await save([...pages, ...covers], { work, book, annotations });
 		return;
 	}
 
 	const chapters = book.chapters.map((c) => part(id, resource(id, c.path)));
-	await save([...chapters, ...covers], { work, book });
+	await save([...chapters, ...covers], { work, book, annotations });
 	const wanted = new Map<string, Part>();
 	const want = (name: string) => {
 		const one = part(id, resource(id, name), { optional: true });

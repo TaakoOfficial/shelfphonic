@@ -489,6 +489,8 @@ const server = spawn(binary, [], {
 		SHELFPHONIC_OPENLIBRARY_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OPENLIBRARY_COVERS_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OUTBOUND_ALLOW: '127.0.0.1',
+		// The webhook test receives on this machine.
+		SHELFPHONIC_WEBHOOK_ALLOW: '127.0.0.1',
 		SHELFPHONIC_GUTENBERG_MIRROR_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_STANDARD_EBOOKS_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_LIBRIVOX_URL: `http://127.0.0.1:${port}`,

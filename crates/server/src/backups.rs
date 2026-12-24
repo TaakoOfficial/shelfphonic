@@ -9,6 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, ensure};
 use tokio::fs;
 
+use crate::webhooks::Event;
 use crate::{App, db};
 
 #[derive(Default)]
@@ -22,6 +23,8 @@ pub(crate) struct Status {
 }
 
 pub(super) async fn work(app: Weak<App>) {
+    // Webhooks hear about the first failure, not each retry of it.
+    let mut failing = false;
     loop {
         let delay = {
             let Some(app) = app.upgrade() else { return };
@@ -29,8 +32,14 @@ pub(super) async fn work(app: Weak<App>) {
                 return;
             }
             match run(&app, db::now_ms()).await {
-                Ok(delay) => delay,
+                Ok(delay) => {
+                    failing = false;
+                    delay
+                }
                 Err(error) => {
+                    if !std::mem::replace(&mut failing, true) {
+                        app.webhooks.emit(Event::BackupFailed, serde_json::json!({}));
+                    }
                     app.backups.failures.fetch_add(1, Ordering::Relaxed);
                     tracing::error!(error = %format_args!("{error:#}"), "scheduled backup failed, retrying in five minutes");
                     Duration::from_secs(300)

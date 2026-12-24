@@ -15,6 +15,8 @@ use crate::db::{Db, new_id, now_ms};
 #[derive(Default)]
 pub struct Outcome {
     pub added: bool,
+    /// The books this made.
+    pub created: Vec<String>,
     pub moved: bool,
     pub updated: bool,
 }
@@ -89,6 +91,7 @@ pub async fn store_book(
             None => {
                 let id = create_work(&mut tx, library_id, described, &book.name_path).await?;
                 shared_work = Some(id.clone());
+                outcome.created.push(id.clone());
                 (id, true)
             }
         };

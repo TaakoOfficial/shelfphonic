@@ -3,6 +3,7 @@
 		ChevronDown,
 		ChevronUp,
 		List,
+		ListOrdered,
 		LoaderCircle,
 		Maximize,
 		Moon,
@@ -19,6 +20,7 @@
 	import { names, timestamp } from '#lib/format.ts';
 	import { outbox } from '#lib/outbox.ts';
 	import { BACK, FORWARD, player } from '#lib/player.svelte.ts';
+	import { queue } from '#lib/queue.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import Bookmarks from './Bookmarks.svelte';
 	import Cover from './Cover.svelte';
@@ -91,6 +93,17 @@
 			? Math.max(1, Math.ceil((player.sleep - Date.now()) / 60_000))
 			: 0
 	);
+	const waiting = $derived(queue.items.length);
+	/** What is about to start. Anything put in the queue meanwhile goes before the series. */
+	const next = $derived(
+		player.upNext &&
+			(queue.items[0]
+				? { from: 'your queue', title: queue.items[0].title }
+				: {
+						from: `${player.upNext.series}, number ${player.upNext.sequence}`,
+						title: player.upNext.title
+					})
+	);
 	/** The page behind may still show the old position. */
 	async function close() {
 		player.close();
@@ -142,6 +155,28 @@
 			</p>
 		{/if}
 		{#if now}
+			{#if player.note}
+				<div class="flex items-center gap-3 pb-2 text-sm">
+					<p class="min-w-0 flex-1 break-words" role="status">{player.note}</p>
+					<button class="button" onclick={() => (player.note = '')}>Dismiss</button>
+				</div>
+			{/if}
+			<!-- Always there, so that what appears in it is read out. -->
+			<div role="status">
+				{#if next}
+					<p class="pb-1 break-words">
+						<span class="block text-sm text-soft">Next, from {next.from}</span>
+						<span class="font-medium">{next.title}</span>
+					</p>
+				{/if}
+			</div>
+			{#if next}
+				<div class="flex flex-wrap items-center gap-2 pb-2">
+					<button class="button button-main" onclick={() => player.playUpNext()}>Play now</button>
+					<button class="button" onclick={() => player.stay()}>Don't play</button>
+					<span class="text-sm text-soft tabular-nums">Starts in {player.upNextIn} s</span>
+				</div>
+			{/if}
 			<div class="flex items-center gap-3 text-sm text-soft tabular-nums">
 				<span>{timestamp(shown)}</span>
 				<input
@@ -267,6 +302,15 @@
 							<List size={20} />
 						</button>
 					{/if}
+					<a
+						class="icon relative"
+						href="/queue"
+						aria-label={waiting ? `Play queue, ${waiting} waiting` : 'Play queue'}
+						title="Play queue"
+					>
+						<ListOrdered size={20} />
+						{#if waiting}<span class="count" aria-hidden="true">{waiting}</span>{/if}
+					</a>
 					{#key player.edition?.id}
 						{#if player.edition}<Bookmarks edition={player.edition.id} />{/if}
 					{/key}
@@ -399,6 +443,22 @@
 	}
 	.extras.more {
 		display: flex;
+		/* The narrowest phones take two lines. */
+		flex-wrap: wrap;
+	}
+	.count {
+		position: absolute;
+		top: 0.125rem;
+		right: 0;
+		min-width: 1.125rem;
+		border-radius: 999px;
+		background: var(--accent);
+		padding: 0 0.25rem;
+		color: var(--on-accent);
+		font-size: 0.6875rem;
+		font-weight: 600;
+		line-height: 1.125rem;
+		text-align: center;
 	}
 	.choice {
 		min-height: 2.5rem;

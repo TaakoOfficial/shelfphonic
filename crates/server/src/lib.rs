@@ -1,6 +1,7 @@
 //! The Shelfphonic server. See docs/architecture for how the modules fit together.
 
 mod abs;
+mod annotations;
 mod api;
 mod archive;
 mod audit;
@@ -35,6 +36,7 @@ mod statistics;
 mod transcode;
 mod watch;
 mod web;
+mod webhooks;
 
 use std::sync::Arc;
 
@@ -75,6 +77,7 @@ pub struct App {
     podcasts: podcasts::Podcasts,
     koreader: koreader::Sync,
     content: content::Content,
+    webhooks: webhooks::Webhooks,
 }
 
 /// Something that open apps want to hear about.
@@ -129,9 +132,11 @@ impl App {
             podcasts: podcasts::Podcasts::new(&config)?,
             koreader: koreader::Sync::default(),
             content: content::Content::new(&config)?,
+            webhooks: webhooks::Webhooks::new(&config)?,
             config,
             db,
         });
+        tokio::spawn(webhooks::work(Arc::downgrade(&app)));
         let recovered = app.jobs.recover().await?;
         if recovered > 0 {
             tracing::info!(recovered, "continuing jobs interrupted by the last shutdown");

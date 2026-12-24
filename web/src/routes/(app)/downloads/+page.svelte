@@ -4,6 +4,7 @@
 	import Cover from '#lib/components/Cover.svelte';
 	import KeptStatus from '#lib/components/KeptStatus.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import QueueLink from '#lib/components/QueueLink.svelte';
 	import { bytes, count } from '#lib/format.ts';
 	import { downloads } from '#lib/offline/downloads.svelte.ts';
 	import * as store from '#lib/offline/store.ts';
@@ -58,6 +59,7 @@
 <svelte:window ononline={() => (connected = true)} onoffline={() => (connected = false)} />
 
 <svelte:head><title>On this device – Shelfphonic</title></svelte:head>
+<QueueLink />
 
 <div class="flex flex-wrap items-center justify-between gap-4">
 	<h1 class="title-page">On this device</h1>

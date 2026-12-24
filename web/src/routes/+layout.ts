@@ -18,8 +18,8 @@ export async function load({ url }) {
 		// No connection, or a proxy answering for a server that is down. Not a sign-out.
 		if (error instanceof ApiError && [0, 502, 503, 504].includes(error.status)) {
 			if (!(await session.resumeOffline())) return { unreachable: true };
-			// What can be used without a connection is all on one page.
-			if (url.pathname !== '/downloads' && !url.pathname.startsWith('/book/')) {
+			// What can be used without a connection: the kept copies, their books and the queue.
+			if (!['/downloads', '/queue'].includes(url.pathname) && !url.pathname.startsWith('/book/')) {
 				redirect(307, '/downloads');
 			}
 			return;

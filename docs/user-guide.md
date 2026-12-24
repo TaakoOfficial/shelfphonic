@@ -159,6 +159,28 @@ a download that breaks off has to be started again. Four can run at once.
 Listening doesn't need the *Download files* permission. That setting removes the download buttons,
 but it can't stop a determined listener from saving what their browser plays.
 
+### What plays next
+
+**Add to queue**, on an audiobook or a podcast episode, lines it up. When what you're hearing ends,
+the queue plays in order. Open **Play queue**, in the sidebar, in the player or on the home page,
+to play something at once, move it, remove it or clear the queue. The queue belongs to your account
+on this device only: other devices and apps don't see it, and signing out from your account page
+removes it. For an order that lasts and follows you, make a playlist.
+
+With nothing in the queue or left in a playlist, an audiobook that belongs to a series is followed
+by the next number in it that you can listen to. The player names it and waits ten seconds: choose
+**Play now** or **Don't play**. A book without a number in the series is followed by nothing. A
+sleep timer that has run out, or set to the end of the chapter, stops there too. Without a
+connection only books kept on the device are used, and only the very next number.
+
+### Coming back after a pause
+
+Playing again goes back a little: 5 seconds after a minute, 10 after ten minutes, 20 after an hour
+and 30 after a day. This doesn't move your saved place back until you choose one yourself.
+
+Both the series and the step back can be switched off on the **Play queue** page, under
+**Playback on this device**.
+
 ## Reading
 
 Choose **Read** on a book to open an EPUB, MOBI, AZW3, FB2 (zipped too), PDF or CBZ comic. Turn pages with the arrows at the
@@ -180,6 +202,25 @@ by their seller can't be opened. Comics can be CBZ or CBR. In a "solid" CBR made
 with RAR 4 only one page can be unpacked; packing it again, not solid, fixes it. Like listening, reading doesn't need
 the *Download files* permission. [Keeping a copy](#without-a-connection) to read without a
 connection does.
+
+### Highlights, notes and bookmarks
+
+In a book of running text (EPUB, MOBI, AZW3 or FB2), select some words and choose one of the four
+colours, or **Add note**. With a keyboard or screen reader, open **Notes and highlights** at the
+top, choose **Highlight a sentence**, pick one from the page, and choose a colour. **Bookmark this
+page** is in the same list. PDFs and comics have page bookmarks, under **Bookmarks**.
+
+The list is in the order of the book. From it, **Go to** jumps to a place, and you can write or
+change a note, change a highlight's colour, or remove it. Pressing a highlight in the text opens
+it in the list. **Export as** saves the book's list as a Markdown or JSON file.
+
+Only you can see them, and only while you have access to the book's library. They follow the book
+when its files are moved or replaced. If a new file no longer has the highlighted words, the list
+keeps your note and the quote and says the passage can't be found. Removing a missing book from
+the library removes them too.
+
+Without a connection, a [kept copy](#without-a-connection) shows the highlights and notes it last
+saw. Adding, changing and removing them needs the server.
 
 ## Podcasts
 
@@ -227,7 +268,8 @@ the connection drops it carries on by itself.
 **On this device**, the icon at the top, lists what is kept, how big it is and how much space this
 browser allows. Play or read from there, or remove one or all.
 
-When the server can't be reached the app opens on that page. What is kept plays and reads as usual.
+When the server can't be reached the app opens on that page. What is kept plays and reads as usual,
+and so does what is kept and [queued](#what-plays-next).
 Your places and listening are saved and sent when the connection returns, and the latest thing you
 did still counts, on whichever device. Anything not kept needs the server: a book already playing
 carries on as far as your browser has loaded it.
@@ -251,8 +293,9 @@ Choose **Add to a list** on a book. A **playlist** is yours alone. A **collectio
 everyone with the library, and making or changing one needs the *Edit book details* permission.
 
 Under **Lists**, open one to rename it, change the order, take books off or delete it. **Play**
-starts the first audiobook you haven't finished and carries on down the list. A sleep timer set to
-the end of the chapter stops at the end of the book. Deleting a list leaves the books.
+starts the first audiobook you haven't finished and carries on down the list, after anything in
+your [queue](#what-plays-next). A sleep timer set to the end of the chapter stops at the end of the
+book. Deleting a list leaves the books.
 
 A list holds books from one library.
 
@@ -464,19 +507,73 @@ Under **Settings, People**, each account can be allowed to download files, edit 
 see all libraries or only some. Changes apply immediately. An administrator can do everything.
 
 **Settings, Your account** changes your password and lists the devices you are signed in on.
-Changing your password signs out the others. Someone who forgot theirs needs an administrator to
+Changing your password signs out the others and revokes your app passwords and API keys. Someone who forgot theirs needs an administrator to
 set a new one. If that is you, run `shelfphonic reset-password USERNAME`, or with Docker:
 
 ```sh
 docker compose exec -it shelfphonic shelfphonic reset-password USERNAME
 ```
 
+## API keys
+
+A key lets a script use Shelfphonic as you without knowing your password. Under **Settings, API
+keys**, give it a name, choose whether it may only read and when it expires, and type your password
+(and a code, if you use two-step sign-in). The key is shown once. The script sends it with each
+request:
+
+```sh
+curl -H "Authorization: Bearer shp_…" https://books.example.com/api/v1/works
+```
+
+A key reaches libraries, books, podcasts, lists, requests and, for administrators, scans and
+server information, never more than your account can. It can't manage people, passwords, ways of
+signing in, imports, webhooks or other keys. The page shows when each was last used, and
+**Revoke** ends one at once. A new password, turning on two-step sign-in, or turning the account
+off ends them all. See [the API](api/README.md) for what there is to call.
+
+## Webhooks
+
+Administrators can have the server tell another program when something happens, under
+**Settings, Webhooks**. Give a name and an address, and choose what to be told about: books added
+by a scan, a scan finishing or failing, a book request made or answered, or a scheduled backup
+failing. The signing secret is shown once. **Send test** tries the address straight away, and each
+webhook shows how its last delivery went.
+
+An address on your own network, or one that uses plain http, must be listed in
+[`SHELFPHONIC_WEBHOOK_ALLOW`](configuration/README.md). A delivery that fails is tried twice more,
+after 2 and then 10 seconds, and then given up; a restart loses what was waiting.
+
+Each delivery is a `POST` of JSON:
+
+```json
+{ "id": "…", "event": "request.created", "created_at": 1766577600000,
+  "data": { "id": "…", "title": "Emma", "author": "Jane Austen", "kind": "ebook",
+            "state": "open", "book_id": null } }
+```
+
+| Event | `data` |
+| --- | --- |
+| `books.added` | `library` (`id`, `name`), `count`, `books` (up to 50, each `id` and `title`) |
+| `scan.finished` | `library`, `state` (`completed`, `failed` or `cancelled`), `progress` (counts) |
+| `request.created`, `request.answered` | As above |
+| `backup.failed`, `test` | Empty |
+
+Check the signature before trusting a delivery. `X-Shelfphonic-Signature` is `sha256=` followed by
+the HMAC-SHA-256, keyed with the whole secret, of the value of `X-Shelfphonic-Timestamp` (seconds),
+a dot and the body exactly as received. Refuse old timestamps, and use `id` to skip a delivery you
+have already handled. In Python:
+
+```python
+expected = "sha256=" + hmac.new(secret.encode(), f"{timestamp}.".encode() + body, "sha256").hexdigest()
+hmac.compare_digest(expected, signature)
+```
+
 ## Two-step sign-in
 
 Under **Settings, Your account**, **Set up** asks for your password and shows a QR code to scan
 with an authenticator app, and a key to type if you can't scan it. Enter the six digits the app
-shows to turn it on. Your other devices are signed out, and app passwords for reading apps are
-removed, so make new ones afterwards.
+shows to turn it on. Your other devices are signed out, and app passwords for reading apps and
+API keys are removed, so make new ones afterwards.
 
 You then get ten **recovery codes**. They are shown only once. Copy or download them and keep
 them apart from your phone. Each signs you in once, typed where the authenticator code goes.
@@ -515,7 +612,7 @@ sign-in page gets a **Sign in with a passkey** button. A passkey checks that it 
 so no code is asked.
 
 You can rename and remove passkeys there. Removing one does not sign out devices that are already
-signed in; use **Signed-in devices** for that. Lost a device? Remove its passkey, or ask an
+signed in; use **Signed-in devices** for that. It does revoke your API keys. Lost a device? Remove its passkey, or ask an
 administrator to choose **Remove passkeys** on your account under **People**.
 
 Passkeys need the server to have a fixed https address, set as

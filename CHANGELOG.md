@@ -4,6 +4,19 @@
 
 First working version.
 
+- The web player has a play queue for audiobooks and podcast episodes, kept on each device.
+- When an audiobook ends, the next one of its series is announced and then played. This can be
+  switched off.
+- Resuming after a pause goes back a few seconds, more after a longer one, without losing your
+  place. This can be switched off.
+- API keys for scripts, under Settings: named, shown once, optionally read-only and expiring.
+  A key never does more than its owner and can't touch accounts or sign-in. A new password or
+  turning on two-step sign-in revokes them.
+- Webhooks, for administrators: signed JSON to your own addresses when a scan adds books or ends,
+  a book is asked for or answered, or a scheduled backup fails. Private addresses need
+  `SHELFPHONIC_WEBHOOK_ALLOW`.
+- Highlights in four colours, notes and bookmarks in the reader, private to each person and
+  exportable as Markdown or JSON. PDFs and comics have page bookmarks with notes.
 - Title, authors, description and page count are read from PDF files. Books already in a
   library take them at the next scan, unless you edited them. PDFs in a bucket or on a WebDAV
   server are downloaded once for this.

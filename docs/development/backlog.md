@@ -19,7 +19,9 @@ Ordered by priority within each phase.
 
 1. Test Lissen and the official app on Android, ShelfPlayer or another on iOS ([steps](../abs-compatibility/README.md#testing-a-client))
 2. ~~Conflict rules: newest action wins, not furthest position~~ (done, [ADR 0006](../decisions/0006-progress.md))
-3. ~~Web player: persistent, chapters, speed, sleep timer, Media Session~~ (done)
+3. ~~Web player: persistent, chapters, speed, sleep timer, Media Session~~ (done);
+   ~~play queue, series autoplay, stepping back after a pause~~ (done,
+   [ADR 0035](../decisions/0035-continuous-listening.md); try them on a locked phone)
 4. ~~Playback sessions, from apps and the web player, and a history page~~ (done)
 5. ~~ABS routes: handshake, auth, libraries, items, covers, play, sync, local sessions~~ (done, [ADR 0007](../decisions/0007-app-api.md))
 6. ~~Live progress for apps~~ (done)
@@ -48,7 +50,9 @@ Ordered by priority within each phase.
 ~~EPUB, PDF and CBZ readers~~ (done, [ADR 0010](../decisions/0010-reading.md)); ~~FB2~~ (done,
 [ADR 0027](../decisions/0027-fb2-reading.md)); ~~MOBI and AZW3~~ (done, [ADR 0028](../decisions/0028-mobi-reading.md);
 HUFF/CDIC compression open); try them in Safari
-and on real phones; ~~exchange reading places with apps~~ (PDF, CBZ and EPUB, still to try with mobile clients); ~~CBR~~ (done, [ADR 0029](../decisions/0029-cbr.md)), ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
+and on real phones; ~~exchange reading places with apps~~ (PDF, CBZ and EPUB, still to try with mobile clients); ~~CBR~~ (done, [ADR 0029](../decisions/0029-cbr.md)), ~~highlights, notes and bookmarks~~ (done,
+[ADR 0034](../decisions/0034-annotations.md); try selecting text on real phones and in Safari and Firefox; open:
+changes without a connection, a list across books, highlighting in PDFs), ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
 feeds; ~~video~~ (done, try it with real feeds and on phones); ~~the app API~~ (done, try it with real apps), converting episodes not downloaded), ~~KOReader progress sync~~ (done, [ADR 0021](../decisions/0021-koreader-sync.md); try it on devices),
 Kobo sync (left out, see ADR 0021), ~~requests~~ (done, [ADR 0022](../decisions/0022-book-requests.md)),
 ~~smart collections, statistics, typo-tolerant search~~ (done,
@@ -61,6 +65,10 @@ Kobo sync (left out, see ADR 0021), ~~requests~~ (done, [ADR 0022](../decisions/
 ~~Encrypted copies to a second folder~~ (done, [setup](../installation/README.md#encrypted-copies-in-a-second-folder)).
 ~~Encrypted copies uploaded to an S3 bucket~~ (done, [ADR 0031](../decisions/0031-backup-uploads.md)).
 Uploading to other services directly remains open.
+
+~~API keys for scripts~~ (done, [ADR 0032](../decisions/0032-api-keys.md)). ~~Webhooks~~ (done,
+[ADR 0033](../decisions/0033-webhooks.md); try them with real receivers; keeping deliveries across a
+restart is open).
 
 Hosting API, quotas, ~~OIDC~~ (done, [ADR 0016](../decisions/0016-passkeys-and-openid-connect.md);
 try it with real providers), ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),

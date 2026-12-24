@@ -104,6 +104,11 @@ impl AppError {
         Self::new(StatusCode::FORBIDDEN, "forbidden", "Your account isn't allowed to do that.")
     }
 
+    /// A good API key, used for something keys don't do.
+    pub fn refused_key(code: &'static str, message: &str) -> Self {
+        Self::new(StatusCode::FORBIDDEN, code, message)
+    }
+
     /// An administrator on a server that asks more of them.
     pub fn two_factor_needed() -> Self {
         Self::new(

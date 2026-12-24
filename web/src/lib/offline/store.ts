@@ -34,6 +34,8 @@ export interface Item {
 	/** What the pages showing it need, as the server last said it. */
 	work?: Schemas['WorkDetail'];
 	book?: Schemas['Book'];
+	/** An ebook's highlights and notes, as last seen, to be read without a connection. */
+	annotations?: Schemas['Annotation'][];
 	episode?: Schemas['EpisodeDetail'];
 }
 
@@ -323,6 +325,12 @@ export const remember = (user: string, id: string, place: Place) =>
 		const edition = item.work?.editions.find((e) => e.id === id);
 		if (edition) Object.assign(edition, place);
 		if (item.episode && 'progress' in place) item.episode.episode.progress = place.progress;
+	});
+
+/** Keeps the latest highlights and notes with a copy of an ebook. */
+export const rememberAnnotations = (user: string, id: string, annotations: Item['annotations']) =>
+	change(id, (item) => {
+		if (item.owner === user) item.annotations = annotations;
 	});
 
 /** The name a kept answer is filed under, or null for an address that is never kept. */

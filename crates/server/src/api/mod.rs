@@ -1,5 +1,7 @@
 //! The native HTTP API. Handlers parse, authorize and delegate; rules live elsewhere.
 
+mod annotations;
+mod api_keys;
 mod app_passwords;
 mod bookmarks;
 mod content;
@@ -23,6 +25,7 @@ mod system;
 mod two_factor;
 mod users;
 mod webdav;
+mod webhooks;
 mod works;
 
 use std::sync::Arc;
@@ -69,7 +72,14 @@ struct Security;
 
 impl Modify for Security {
     fn modify(&self, api: &mut utoipa::openapi::OpenApi) {
-        let bearer = HttpBuilder::new().scheme(HttpAuthScheme::Bearer).bearer_format("JWT").build();
+        let bearer = HttpBuilder::new()
+            .scheme(HttpAuthScheme::Bearer)
+            .bearer_format("JWT")
+            .description(Some(
+                "An access token from signing in, or an API key. Keys reach the library, not accounts, \
+                 signing in, imports or webhooks.",
+            ))
+            .build();
         api.components.get_or_insert_default().add_security_scheme("bearer", SecurityScheme::Http(bearer));
     }
 }
@@ -95,6 +105,12 @@ fn accounts(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(session::revoke_session))
         .routes(routes!(app_passwords::list, app_passwords::create))
         .routes(routes!(app_passwords::revoke))
+        .routes(routes!(api_keys::list_keys, api_keys::create_key))
+        .routes(routes!(api_keys::revoke_key))
+        .routes(routes!(webhooks::list, webhooks::create))
+        .routes(routes!(webhooks::update, webhooks::remove))
+        .routes(routes!(webhooks::renew_secret))
+        .routes(routes!(webhooks::test))
         .routes(routes!(two_factor::status))
         .routes(routes!(two_factor::setup))
         .routes(routes!(two_factor::confirm))
@@ -181,6 +197,9 @@ fn personal(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(reading::file))
         .routes(routes!(reading::resource))
         .routes(routes!(reading::page))
+        .routes(routes!(annotations::all, annotations::add))
+        .routes(routes!(annotations::export))
+        .routes(routes!(annotations::change, annotations::remove))
         .routes(routes!(listening::history))
         .routes(routes!(listening::report))
         .routes(routes!(bookmarks::all))
@@ -297,5 +316,22 @@ mod tests {
             .collect();
         assert!(ids.len() > 30);
         assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
+    }
+
+    /// Every part of the API is either open to keys or listed here as closed to them.
+    #[test]
+    fn keys_reach_nothing_about_accounts() {
+        let closed: HashSet<String> = super::openapi()
+            .paths
+            .paths
+            .keys()
+            .filter(|path| !crate::auth::api_keys::reaches(path))
+            .map(|path| path.split('/').nth(3).unwrap_or_default().to_owned())
+            .collect();
+        let expected = ["auth", "imports", "oidc", "setup", "users", "webhooks"];
+        assert_eq!(closed, expected.map(String::from).into());
+        assert!(crate::auth::api_keys::reaches("/api/v1/auth/me"));
+        assert!(!crate::auth::api_keys::reaches("/api/v1/auth/api-keys"));
+        assert!(!crate::auth::api_keys::reaches("/api/libraries"));
     }
 }

@@ -232,6 +232,7 @@ impl Auth {
         .bind(NO_PASSWORD)
         .execute(&mut *tx)
         .await?;
+        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "two_factor.enabled", None, Some(client)).await;
@@ -298,6 +299,7 @@ impl Auth {
             .await?;
         // One may have been made by whoever is being shut out.
         sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         audit::record(&self.db, actor, "two_factor.reset", Some(user_id), client).await;
         Ok(true)

@@ -1,5 +1,15 @@
 /** Shows one chapter at a time inside a frame that can't run scripts, cut into pages. */
-import { api, ok, type Book } from '#lib/api/client.ts';
+import { api, ok, type Anchor, type Annotation, type Book } from '#lib/api/client.ts';
+import {
+	describe,
+	describeAt,
+	locate,
+	MOST_QUOTE,
+	sentences,
+	trimmed,
+	type Span,
+	type Words
+} from './anchor.ts';
 import { parseChapter, rebuild, safeRules, stylesOf } from './sanitize.ts';
 import { epubAt, epubFraction, type Place } from './position.ts';
 
@@ -27,7 +37,19 @@ const BASE = `
 	h1, h2, h3, h4 { line-height: 1.25; break-after: avoid; }
 	a[data-path] { color: var(--link); text-decoration: underline; cursor: pointer; }
 	:focus-visible { outline: 2px solid var(--link); }
+	reader-mark { background: var(--mark-yellow); cursor: pointer; }
+	reader-mark[data-colour='green'] { background: var(--mark-green); }
+	reader-mark[data-colour='blue'] { background: var(--mark-blue); }
+	reader-mark[data-colour='pink'] { background: var(--mark-pink); }
+	reader-mark[data-noted] { border-bottom: 2px dotted currentColor; }
 `;
+
+/** A passage chosen in the book, ready to be highlighted. */
+export type Chosen = Words & { chapter: number; chapter_path: string; tooLong: boolean };
+
+/** Spaces between these are part of how they are put together, not text to mark. */
+const STRUCTURE = 'table, thead, tbody, tfoot, tr, colgroup, ul, ol, dl';
+const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, dd, dt, td, th, figcaption, div';
 
 export class EpubView {
 	chapter = $state(0);
@@ -46,6 +68,10 @@ export class EpubView {
 	/** The character that begins the page, which outlasts a change of size. */
 	#offset = 0;
 	#turn = 0;
+	/** Annotations found in another chapter than the one they were made in. */
+	// Nothing on screen follows this.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	#found = new Map<string, number>();
 	#onmove: (place: Place) => void;
 
 	constructor(
@@ -110,7 +136,7 @@ export class EpubView {
 		const at = Math.min(Math.max(chapter, 0), this.#book.chapters.length - 1);
 		const path = this.#book.chapters[at]!.path;
 		try {
-			const source = parseChapter(await this.#text(path));
+			const source = parseChapter(await this.#fetch(path));
 			const { files, inline } = stylesOf(source, path);
 			const rules = await Promise.all(files.map((file) => this.#rules(file)));
 			if (turn !== this.#turn) return;
@@ -185,6 +211,165 @@ export class EpubView {
 		if (chapter >= 0) void this.goTo(chapter, anchor ? { anchor } : { start: true }, true);
 	}
 
+	/** Where a place belongs: by the chapter's name, which outlasts a change of order. */
+	chapterOf(anchor: Anchor): number {
+		const named = this.#book.chapters.findIndex((c) => c.path === anchor.chapter_path);
+		return named >= 0 ? named : Math.min(anchor.chapter, this.#book.chapters.length - 1);
+	}
+
+	get #text(): string {
+		return this.#holder.textContent ?? '';
+	}
+
+	#here(words: Words, tooLong = false): Chosen {
+		const chapter_path = this.#book.chapters[this.chapter]!.path;
+		return { ...words, chapter: this.chapter, chapter_path, tooLong };
+	}
+
+	/** The words the person has selected, or null. */
+	selection(): Chosen | null {
+		const selection = this.#document.getSelection();
+		if (this.loading || !selection || selection.isCollapsed || !selection.rangeCount) return null;
+		const range = selection.getRangeAt(0);
+		if (!this.#holder.contains(range.commonAncestorContainer)) return null;
+		const before = this.#document.createRange();
+		before.setStart(this.#holder, 0);
+		before.setEnd(range.startContainer, range.startOffset);
+		const from = before.toString().length;
+		const text = this.#text;
+		const span = trimmed(text, from, from + range.toString().length);
+		if (!span) return null;
+		const tooLong = span.end - span.start > MOST_QUOTE;
+		return this.#here(describe(text, span.start, tooLong ? span.start : span.end), tooLong);
+	}
+
+	/** Selects a stretch of this chapter, as dragging over it would. */
+	choose({ start, end }: Span): Chosen {
+		const range = this.#document.createRange();
+		const texts = this.#texts();
+		const at = (offset: number) => texts[texts.findLastIndex((t) => t.start < offset)]!;
+		const first = texts[texts.findLastIndex((t) => t.start <= start)]!;
+		const last = at(end);
+		range.setStart(first.node, start - first.start);
+		range.setEnd(last.node, end - last.start);
+		const selection = this.#document.getSelection()!;
+		selection.removeAllRanges();
+		selection.addRange(range);
+		return this.#here(describe(this.#text, start, end));
+	}
+
+	unchoose() {
+		this.#document.getSelection()?.removeAllRanges();
+	}
+
+	/** The sentences that begin on this page, for choosing one without a pointer. */
+	sentences(): (Span & { text: string })[] {
+		const texts = this.#texts();
+		const paragraphs: { block: Element | null; text: string; start: number }[] = [];
+		for (const { node, start } of texts) {
+			const block = node.parentElement!.closest(BLOCKS);
+			const last = paragraphs.at(-1);
+			if (last && last.block === block) last.text += node.data;
+			else paragraphs.push({ block, text: node.data, start });
+		}
+		return paragraphs
+			.flatMap((p) => sentences(p.text, p.start))
+			.filter((s) => this.#columnAt(texts, s.start) === this.page);
+	}
+
+	/** This page, as something to bookmark. */
+	bookmark(): Chosen {
+		return this.#here(describeAt(this.#text, this.#offsetOfPage(this.page)));
+	}
+
+	/** Whether a place is on the page being shown. */
+	showing(anchor: Anchor): boolean {
+		if (this.loading || this.chapterOf(anchor) !== this.chapter) return false;
+		const found = locate(this.#text, anchor);
+		return found !== null && this.#pageOfOffset(found.start) === this.page;
+	}
+
+	/**
+	 * Marks the highlights of this chapter in it. Gives back those that belong here and can't
+	 * be found. The text is split but not changed, so places keep their offsets.
+	 */
+	paint(annotations: Annotation[]): { found: string[]; missing: string[] } {
+		const result = { found: [] as string[], missing: [] as string[] };
+		if (this.loading || this.error) return result;
+		for (const mark of this.#holder.querySelectorAll('reader-mark')) {
+			mark.replaceWith(...mark.childNodes);
+		}
+		this.#holder.normalize();
+		const text = this.#text;
+		for (const { id, kind, anchor, colour, note } of annotations) {
+			if (!anchor) continue;
+			if ((this.#found.get(id) ?? this.chapterOf(anchor)) !== this.chapter) continue;
+			const span = locate(text, anchor);
+			result[span ? 'found' : 'missing'].push(id);
+			if (span && kind === 'highlight') this.#mark(span, { id, colour: colour!, noted: !!note });
+		}
+		return result;
+	}
+
+	#mark({ start, end }: Span, mark: { id: string; colour: string; noted: boolean }) {
+		for (const { node, start: at } of this.#texts()) {
+			const from = Math.max(start - at, 0);
+			const to = Math.min(end - at, node.length);
+			if (from >= to) continue;
+			if (!node.data.trim() && node.parentElement?.matches(STRUCTURE)) continue;
+			if (to < node.length) node.splitText(to);
+			const part = from > 0 ? node.splitText(from) : node;
+			const element = this.#document.createElement('reader-mark');
+			element.dataset.id = mark.id;
+			element.dataset.colour = mark.colour;
+			if (mark.noted) element.dataset.noted = '';
+			part.replaceWith(element);
+			element.append(part);
+		}
+	}
+
+	/** The text of a chapter that isn't being shown, rebuilt where nothing loads. */
+	async #textOf(chapter: number): Promise<string> {
+		const path = this.#book.chapters[chapter]!.path;
+		const source = parseChapter(await this.#fetch(path));
+		const inert = document.implementation.createHTMLDocument('');
+		const built = rebuild(source, inert, { chapter: path, image: (name) => this.#address(name) });
+		return built.textContent ?? '';
+	}
+
+	/**
+	 * Goes to an annotation: in the chapter it was made in, or else wherever else its words
+	 * are. 'missing' if they are nowhere, 'failed' if the book couldn't all be looked through.
+	 */
+	async goToPlace(id: string, anchor: Anchor): Promise<'shown' | 'missing' | 'failed'> {
+		const first = this.chapterOf(anchor);
+		const rest = this.#book.chapters
+			.map((_, i) => i)
+			.filter((i) => i !== first)
+			.sort((a, b) => Math.abs(a - first) - Math.abs(b - first));
+		const turn = this.#turn;
+		let failed = false;
+		// An empty quote says only where, not what, so it isn't looked for elsewhere.
+		for (const chapter of anchor.quote ? [first, ...rest] : [first]) {
+			let text: string;
+			try {
+				const shown = chapter === this.chapter && !this.loading && !this.error;
+				text = shown ? this.#text : await this.#textOf(chapter);
+			} catch {
+				failed = true;
+				continue;
+			}
+			// The person has gone somewhere else meanwhile.
+			if (turn !== this.#turn) return 'shown';
+			const span = locate(text, anchor);
+			if (!span) continue;
+			this.#found.set(id, chapter);
+			await this.goTo(chapter, { offset: span.start }, true);
+			return 'shown';
+		}
+		return failed ? 'failed' : 'missing';
+	}
+
 	#turnTo(page: number) {
 		this.#show(page);
 		this.#offset = this.#offsetOfPage(this.page);
@@ -201,7 +386,7 @@ export class EpubView {
 		return `${location.origin}/api/v1/editions/${this.#edition}/book/resource?${query}`;
 	}
 
-	async #text(path: string): Promise<string> {
+	async #fetch(path: string): Promise<string> {
 		return ok<string>(
 			api.GET('/api/v1/editions/{id}/book/resource', {
 				params: { path: { id: this.#edition }, query: { path } },
@@ -214,7 +399,7 @@ export class EpubView {
 		let rules = this.#styles.get(path);
 		if (!rules) {
 			// A missing stylesheet is no reason to keep someone from their book.
-			rules = safeRules(await this.#text(path).catch(() => ''));
+			rules = safeRules(await this.#fetch(path).catch(() => ''));
 			this.#styles.set(path, rules);
 		}
 		return rules;

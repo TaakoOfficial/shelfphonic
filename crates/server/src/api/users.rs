@@ -65,7 +65,7 @@ pub struct NewUser {
 #[serde(deny_unknown_fields)]
 pub struct UserPatch {
     username: Option<String>,
-    /// Signs the account out everywhere and revokes its app passwords.
+    /// Signs the account out everywhere and revokes its app passwords and API keys.
     password: Option<String>,
     role: Option<Role>,
     is_active: Option<bool>,
@@ -238,6 +238,9 @@ pub async fn update(
     }
     if hash.is_some() {
         sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(&id).execute(&mut *tx).await?;
+    }
+    if hash.is_some() || body.is_active == Some(false) {
+        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(&id).execute(&mut *tx).await?;
     }
     if hash.is_some() || body.is_active == Some(false) {
         sqlx::query(

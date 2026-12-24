@@ -14,6 +14,7 @@ use crate::App;
 use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
 use crate::scanner::{self, ScanError, ScanProgress, ScanRequest};
+use crate::webhooks::Event;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -317,6 +318,23 @@ impl Jobs {
     }
 }
 
+/// Tells webhooks that a scan ended. A paused one, or one put back in the queue, has not.
+/// What went wrong is left out: it names folders on the server.
+async fn announce(app: &App, id: &str) {
+    let Ok(job) = app.jobs.get(id).await else { return };
+    if !matches!(job.state, JobState::Completed | JobState::Failed | JobState::Cancelled) {
+        return;
+    }
+    app.webhooks.emit(
+        Event::ScanFinished,
+        serde_json::json!({
+            "library": { "id": job.library_id, "name": job.library_name },
+            "state": job.state,
+            "progress": job.progress,
+        }),
+    );
+}
+
 /// Runs queued jobs until shutdown, and queues scheduled scans.
 pub async fn work(app: Weak<App>) {
     loop {
@@ -331,8 +349,9 @@ pub async fn work(app: Weak<App>) {
             Ok(Some((request, control))) => {
                 tracing::info!(job = %request.job_id, library = %request.library_id, "scan started");
                 let result = scanner::run(&app, &request, &control).await;
-                if let Err(error) = app.jobs.finish(&request.job_id, result).await {
-                    tracing::error!(%error, "cannot record that a job finished");
+                match app.jobs.finish(&request.job_id, result).await {
+                    Ok(()) => announce(&app, &request.job_id).await,
+                    Err(error) => tracing::error!(%error, "cannot record that a job finished"),
                 }
                 continue;
             }

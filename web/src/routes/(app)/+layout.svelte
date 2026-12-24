@@ -15,6 +15,7 @@
 		Layers,
 		LibraryBig,
 		ListMusic,
+		ListOrdered,
 		PanelLeft,
 		Podcast,
 		Search,
@@ -26,6 +27,7 @@
 	import { downloads } from '#lib/offline/downloads.svelte.ts';
 	import { outbox } from '#lib/outbox.ts';
 	import { player } from '#lib/player.svelte.ts';
+	import { queue } from '#lib/queue.svelte.ts';
 	import { requests } from '#lib/requests.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 
@@ -147,6 +149,11 @@
 						{label}
 					</a>
 				{/each}
+				<a href="/queue" class="item" aria-current={isCurrent('/queue') ? 'page' : undefined}>
+					<ListOrdered size={18} aria-hidden="true" />
+					Play queue
+					{#if queue.items.length > 0}<span class="count">{queue.items.length}</span>{/if}
+				</a>
 				<h2 class="group">Formats</h2>
 				{#each formats as { kind, label, icon: Icon } (kind)}
 					<a

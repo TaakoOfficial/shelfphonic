@@ -12,6 +12,17 @@ token works once. Browsers receive theirs in an HttpOnly cookie. Other clients p
 `"token_delivery": "body"` when logging in. A cookie can authenticate only `GET` and
 `HEAD` requests, so that `<img>` and `<audio>` work.
 
+**API keys.** A script sends `Authorization: Bearer shp_…` instead, a
+[key](../user-guide.md#api-keys) its owner made. It reaches `…/auth/me` and the parts for the
+library, podcasts, lists, listening, requests, content, matching, scans and statistics, with its
+owner's permissions. Everything about accounts and signing in, `…/imports` and `…/webhooks` answer
+403 `api_key_not_allowed`, and a read-only key answers 403 `api_key_read_only` to anything but
+`GET` and `HEAD`. An unknown, expired or revoked key answers 401. Keys are made and revoked at
+`/api/v1/auth/api-keys` by a signed-in person.
+
+**Webhooks.** `/api/v1/webhooks` manages them, for administrators; the
+[guide](../user-guide.md#webhooks) describes what is sent.
+
 **Two-step sign-in.** For an account that has it, `POST /api/v1/auth/login` answers 401
 `code_required` to a right password; send it again with `code`, an authenticator or recovery
 code. 401 `wrong_code` and 429 `too_many_codes` say why one was refused. The routes under

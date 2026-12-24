@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
 mod access;
+mod annotations;
+mod api_keys;
 mod apps;
 mod apps_media;
 mod bookmarks;
@@ -31,3 +33,4 @@ mod transcode;
 mod two_factor;
 mod watch;
 mod webdav;
+mod webhooks;

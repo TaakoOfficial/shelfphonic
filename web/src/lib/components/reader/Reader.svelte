@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		AArrowDown,
 		AArrowUp,
@@ -7,17 +8,29 @@
 		ChevronLeft,
 		ChevronRight,
 		List,
+		NotebookPen,
 		Settings2,
 		X
 	} from '@lucide/svelte';
-	import { api, ok, type Book, type WorkDetail } from '#lib/api/client.ts';
+	import {
+		api,
+		ok,
+		type Annotation,
+		type Book,
+		type Colour,
+		type WorkDetail
+	} from '#lib/api/client.ts';
 	import { outbox } from '#lib/outbox.ts';
 	import { player } from '#lib/player.svelte.ts';
+	import { Annotations } from '#lib/reader/annotations.svelte.ts';
+	import type { Chosen } from '#lib/reader/epub-view.svelte.ts';
 	import type { Place } from '#lib/reader/position.ts';
 	import { settings, SIZES, type Theme } from '#lib/reader/settings.svelte.ts';
 	import { EMPTY, type Status } from '#lib/reader/view.ts';
+	import AnnotationList from './AnnotationList.svelte';
 	import ComicPane from './ComicPane.svelte';
 	import EpubPane from './EpubPane.svelte';
+	import SelectionBar from './SelectionBar.svelte';
 
 	interface Props {
 		work: WorkDetail;
@@ -39,8 +52,76 @@
 		seek(value: number): void;
 		restore(location: string): void;
 	}>();
+	let text = $state<EpubPane>();
 	let contents = $state<HTMLDialogElement>();
 	let display = $state<HTMLDialogElement>();
+	let annotations = $state<AnnotationList>();
+	let bar = $state<SelectionBar>();
+
+	// svelte-ignore state_referenced_locally
+	const paged = book.format !== 'epub';
+	// svelte-ignore state_referenced_locally
+	const store = new Annotations(edition);
+	let chosen = $state.raw<Chosen | null>(null);
+	const missing = new SvelteSet<string>();
+	let said = $state('');
+
+	function painted({ found, missing: lost }: { found: string[]; missing: string[] }) {
+		for (const id of found) missing.delete(id);
+		for (const id of lost) missing.add(id);
+	}
+
+	/** A chosen passage as the server keeps it. */
+	function anchorOf(place: Chosen) {
+		const { chapter, chapter_path, start, end, quote, prefix, suffix } = place;
+		const heading = text?.headingAt(chapter) ?? '';
+		return { chapter, chapter_path, start, end, quote, prefix, suffix, heading };
+	}
+
+	async function highlight(colour: Colour, noting: boolean) {
+		if (!chosen) return;
+		const saved = await store.add({ kind: 'highlight', colour, anchor: anchorOf(chosen) });
+		if (!saved) return void annotations?.open();
+		text?.unchoose();
+		chosen = null;
+		said = 'Highlighted.';
+		if (noting) void annotations?.open(saved.id, true);
+	}
+
+	async function bookmark() {
+		const here = text?.bookmark();
+		await store.add(
+			paged
+				? { kind: 'bookmark', page: status.value }
+				: { kind: 'bookmark', anchor: here ? anchorOf(here) : null }
+		);
+	}
+
+	const marked = (a: Annotation) =>
+		paged ? a.page === status.value : !!a.anchor && !!text?.showing(a);
+
+	async function jump(a: Annotation): Promise<string | null> {
+		if (a.page) {
+			if (a.page > status.max) return 'This page is no longer in the book.';
+			pane?.seek(a.page);
+			return null;
+		}
+		const result = (await text?.goToPlace(a)) ?? 'failed';
+		if (result === 'shown') return null;
+		if (result === 'missing') return "This passage can't be found in the book as it is now.";
+		return "The whole book couldn't be looked through. Check your connection and try again.";
+	}
+
+	async function choose(span: { start: number; end: number }) {
+		chosen = text?.choose(span) ?? null;
+		await tick();
+		bar?.focus();
+	}
+
+	function dismiss() {
+		text?.unchoose();
+		chosen = null;
+	}
 
 	// svelte-ignore state_referenced_locally
 	let rightToLeft = $state(
@@ -58,7 +139,12 @@
 	}
 
 	function key(event: KeyboardEvent) {
-		if (event.ctrlKey || event.metaKey || event.altKey || contents?.open || display?.open) return;
+		if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) {
+			return;
+		}
+		if (event.key === 'Escape' && chosen) return dismiss();
+		// Shift and an arrow stretches a selection.
+		if (event.shiftKey && event.key.startsWith('Arrow')) return;
 		const element = event.target as Element;
 		if (element.closest('input, select, textarea')) return;
 		// Space presses the button or follows the link it is on.
@@ -103,7 +189,16 @@
 			}
 		}
 		document.addEventListener('visibilitychange', visibility);
-		return () => document.removeEventListener('visibilitychange', visibility);
+		void store.load();
+		const gone = () => (store.offline = true);
+		const back = () => void store.load();
+		window.addEventListener('offline', gone);
+		window.addEventListener('online', back);
+		return () => {
+			document.removeEventListener('visibilitychange', visibility);
+			window.removeEventListener('offline', gone);
+			window.removeEventListener('online', back);
+		};
 	});
 
 	const THEMES: [Theme, string][] = [
@@ -126,6 +221,13 @@
 				<List size={20} />
 			</button>
 		{/if}
+		<button
+			class="tool"
+			onclick={() => annotations?.open()}
+			aria-label={paged ? 'Bookmarks' : 'Notes and highlights'}
+		>
+			<NotebookPen size={20} />
+		</button>
 		<button class="tool" onclick={() => display?.showModal()} aria-label="Display settings">
 			<Settings2 size={20} />
 		</button>
@@ -134,7 +236,17 @@
 	<main id="content" class="relative min-h-0">
 		{#if book.format === 'epub'}
 			<EpubPane
-				bind:this={pane}
+				bind:this={
+					() => text,
+					(made) => {
+						text = made;
+						pane = made;
+					}
+				}
+				annotations={store.list}
+				onchoose={(now) => (chosen = now)}
+				onpick={(id) => void annotations?.open(id)}
+				onpainted={painted}
 				bind:status
 				{book}
 				{edition}
@@ -173,6 +285,17 @@
 				</p>
 			{/await}
 		{/if}
+		{#if chosen}
+			<SelectionBar
+				bind:this={bar}
+				quote={chosen.quote}
+				tooLong={chosen.tooLong}
+				offline={store.offline}
+				onhighlight={highlight}
+				ondismiss={dismiss}
+			/>
+		{/if}
+		<p class="sr-only" role="status">{said}</p>
 	</main>
 
 	<footer class="flex items-center gap-2 border-t border-line bg-panel px-1 py-1">
@@ -208,6 +331,19 @@
 		</button>
 	</footer>
 </div>
+
+<AnnotationList
+	bind:this={annotations}
+	{edition}
+	{store}
+	{paged}
+	{missing}
+	{marked}
+	onbookmark={bookmark}
+	onjump={jump}
+	sentences={() => text?.sentences() ?? []}
+	onsentence={choose}
+/>
 
 <dialog bind:this={contents} aria-labelledby="contents-title" class="panel sheet">
 	<div class="mb-2 flex items-center justify-between gap-4">
@@ -356,7 +492,7 @@
 	[data-paper='dark'] main p[role] {
 		color: #acb0c0;
 	}
-	.tool {
+	:global(.tool) {
 		display: grid;
 		width: 2.75rem;
 		height: 2.75rem;
@@ -365,11 +501,11 @@
 		border-radius: 0.5rem;
 		color: var(--soft);
 	}
-	.tool:hover {
+	:global(.tool:hover) {
 		background: var(--raised);
 		color: var(--ink);
 	}
-	.sheet {
+	:global(.sheet) {
 		margin: auto;
 		width: min(26rem, calc(100vw - 2rem));
 		max-height: min(36rem, calc(100dvh - 2rem));
@@ -377,7 +513,7 @@
 		padding: 1rem;
 		color: var(--ink);
 	}
-	.sheet::backdrop {
+	:global(.sheet::backdrop) {
 		background: rgb(0 0 0 / 0.55);
 	}
 </style>

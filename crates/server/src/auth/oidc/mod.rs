@@ -592,6 +592,8 @@ impl Auth {
             .await?;
         self.require_a_way_in(&mut tx, &viewer.user_id).await?;
         self.end_sessions_from(&mut tx, viewer, "provider").await?;
+        // A key made while signed in through the provider would outlive the link.
+        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "oidc.unlinked", None, Some(client)).await;

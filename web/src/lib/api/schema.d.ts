@@ -4,6 +4,44 @@
  */
 
 export interface paths {
+    "/api/v1/auth/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your API keys */
+        get: operations["session_list_keys"];
+        put?: never;
+        /**
+         * Make a key for scripts
+         * @description A key never does more than your account can, and can't change how anyone signs in.
+         */
+        post: operations["session_create_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/api-keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke one of your API keys */
+        delete: operations["session_revoke_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/app-passwords": {
         parameters: {
             query?: never;
@@ -600,6 +638,59 @@ export interface paths {
         head?: never;
         /** Correct an edition's details. Returns the whole book. */
         patch: operations["books_update_edition"];
+        trace?: never;
+    };
+    "/api/v1/editions/{id}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your highlights, notes and bookmarks in a book, in its order */
+        get: operations["annotations_all"];
+        put?: never;
+        /** Highlight a passage, or bookmark a place or page */
+        post: operations["annotations_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/editions/{id}/annotations/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your highlights, notes and bookmarks in a book, as a file */
+        get: operations["annotations_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/editions/{id}/annotations/{annotation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a highlight or bookmark, with its note */
+        delete: operations["annotations_remove"];
+        options?: never;
+        head?: never;
+        /** Change the colour or the note */
+        patch: operations["annotations_change"];
         trace?: never;
     };
     "/api/v1/editions/{id}/book": {
@@ -2055,6 +2146,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All webhooks */
+        get: operations["webhooks_list"];
+        put?: never;
+        /** Add a webhook */
+        post: operations["webhooks_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a webhook */
+        delete: operations["webhooks_remove"];
+        options?: never;
+        head?: never;
+        /** Change a webhook */
+        patch: operations["webhooks_update"];
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give a webhook a new signing secret */
+        post: operations["webhooks_renew_secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test delivery
+         * @description Tries once and answers with how it went in `last_delivery`.
+         */
+        post: operations["webhooks_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/works": {
         parameters: {
             query?: never;
@@ -2197,6 +2361,70 @@ export interface components {
         AddEditions: {
             edition_ids: string[];
         };
+        /** @description A place in running text (EPUB, FB2, MOBI, AZW3). */
+        Anchor: {
+            /** Format: int64 */
+            chapter: number;
+            /** @description The chapter's `path`, which outlasts a change in the order of chapters. */
+            chapter_path: string;
+            /** Format: int64 */
+            end: number;
+            /** @description The name of the part of the book, for lists. */
+            heading?: string;
+            /** @description What comes just before and after them, to tell repeats apart. */
+            prefix?: string;
+            /** @description The words at the place. */
+            quote: string;
+            /**
+             * Format: int64
+             * @description Characters from the start of the chapter, as UTF-16 units. A bookmark may be empty.
+             */
+            start: number;
+            suffix?: string;
+        };
+        Annotation: {
+            anchor?: components["schemas"]["Anchor"] | null;
+            colour?: components["schemas"]["Colour"] | null;
+            /** Format: int64 */
+            created_at: number;
+            edition_id: string;
+            id: string;
+            kind: components["schemas"]["AnnotationKind"];
+            note: string;
+            /**
+             * Format: int64
+             * @description The page, in a PDF or comic.
+             */
+            page?: number | null;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        /** @description What can be changed. Leave out what should stay as it is. */
+        AnnotationChange: {
+            colour?: components["schemas"]["Colour"] | null;
+            note?: string | null;
+        };
+        /** @enum {string} */
+        AnnotationKind: "highlight" | "bookmark";
+        ApiKey: {
+            /** Format: int64 */
+            created_at: number;
+            /**
+             * Format: int64
+             * @description Null if it lasts until it is revoked.
+             */
+            expires_at?: number | null;
+            id: string;
+            /**
+             * Format: int64
+             * @description Null until it has been used. Kept to within a minute.
+             */
+            last_used_at?: number | null;
+            /** @description What its owner calls it. */
+            name: string;
+            /** @description Only reads. */
+            read_only: boolean;
+        };
         AppPassword: {
             /** Format: int64 */
             created_at: number;
@@ -2306,6 +2534,8 @@ export interface components {
             start_ms: number;
             title: string;
         };
+        /** @enum {string} */
+        Colour: "yellow" | "green" | "blue" | "pink";
         Condition: {
             field: components["schemas"]["Field"];
             op: components["schemas"]["Op"];
@@ -2373,9 +2603,17 @@ export interface components {
             /** @description For everyone with the library. Needs permission to edit book details. */
             shared?: boolean;
         };
+        CreatedApiKey: components["schemas"]["ApiKey"] & {
+            /** @description Send it as `Authorization: Bearer <key>`. Shown only in this answer. */
+            key: string;
+        };
         CreatedAppPassword: components["schemas"]["AppPassword"] & {
             /** @description Shown only in this answer. */
             password: string;
+        };
+        CreatedWebhook: components["schemas"]["Webhook"] & {
+            /** @description Signs every delivery. Shown only in this answer. */
+            secret: string;
         };
         Day: {
             /** @description `YYYY-MM-DD`, where the listener was. */
@@ -2385,6 +2623,26 @@ export interface components {
         };
         DeclineRequest: {
             reason: string;
+        };
+        /** @description How the latest attempt went. */
+        Delivery: {
+            /** Format: int64 */
+            at: number;
+            /**
+             * Format: int64
+             * @description Which attempt this was, from 1.
+             */
+            attempts: number;
+            /** @description Why it failed. */
+            error?: string | null;
+            /** @description The event's name, or `test`. */
+            event: string;
+            ok: boolean;
+            /**
+             * Format: int64
+             * @description What the receiver answered, if it did.
+             */
+            status?: number | null;
         };
         Destination: {
             /** @description The folder added books go to. Only shown to administrators. */
@@ -2535,6 +2793,8 @@ export interface components {
             /** @description Explanation for people. */
             message: string;
         };
+        /** @enum {string} */
+        Event: "books.added" | "scan.finished" | "request.created" | "request.answered" | "backup.failed";
         /** @enum {string} */
         Field: "author" | "narrator" | "series" | "genre" | "format" | "language" | "year" | "added" | "progress";
         FinishedBook: {
@@ -2929,6 +3189,28 @@ export interface components {
             id: string;
             name: string;
         };
+        NewAnnotation: {
+            anchor?: components["schemas"]["Anchor"] | null;
+            colour?: components["schemas"]["Colour"] | null;
+            kind: components["schemas"]["AnnotationKind"];
+            note?: string;
+            /** Format: int64 */
+            page?: number | null;
+        };
+        NewApiKey: {
+            /** @description The authenticator or recovery code, for accounts with two-step sign-in. */
+            code?: string | null;
+            /** @description Your account password. */
+            current_password: string;
+            /**
+             * Format: int32
+             * @description Left out, the key lasts until it is revoked.
+             */
+            expires_in_days?: number | null;
+            name: string;
+            /** @description Refuse everything but reading. */
+            read_only?: boolean;
+        };
         NewAppPassword: {
             /** @description Your account password. */
             current_password: string;
@@ -2997,6 +3279,12 @@ export interface components {
             password?: string;
             /** @description Left empty, with the password, for a server that asks for neither. */
             username?: string;
+        };
+        NewWebhook: {
+            events: components["schemas"]["Event"][];
+            name: string;
+            /** @description Where events are sent. Plain http only reaches networks in `SHELFPHONIC_WEBHOOK_ALLOW`. */
+            url: string;
         };
         /** @description A paragraph of show notes. */
         NoteBlock: {
@@ -3563,7 +3851,7 @@ export interface components {
             can_manage_podcasts?: boolean | null;
             is_active?: boolean | null;
             library_ids?: string[] | null;
-            /** @description Signs the account out everywhere and revokes its app passwords. */
+            /** @description Signs the account out everywhere and revokes its app passwords and API keys. */
             password?: string | null;
             role?: components["schemas"]["Role"] | null;
             username?: string | null;
@@ -3575,6 +3863,30 @@ export interface components {
         WebDavLogin: {
             password: string;
             username: string;
+        };
+        Webhook: {
+            /**
+             * @description The scheme and host of the address. The rest may hold a token, so it is not shown.
+             *     Null if it can no longer be read and has to be entered again.
+             */
+            address?: string | null;
+            /** Format: int64 */
+            created_at: number;
+            enabled: boolean;
+            events: components["schemas"]["Event"][];
+            id: string;
+            last_delivery?: components["schemas"]["Delivery"] | null;
+            name: string;
+        };
+        /** @description Fields left out stay as they are. */
+        WebhookPatch: {
+            enabled?: boolean | null;
+            events?: components["schemas"]["Event"][] | null;
+            name?: string | null;
+            url?: string | null;
+        };
+        WebhookSecret: {
+            secret: string;
         };
         WorkDetail: components["schemas"]["WorkSummary"] & {
             description?: string | null;
@@ -3655,6 +3967,99 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    session_list_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKey"][];
+                };
+            };
+        };
+    };
+    session_create_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewApiKey"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedApiKey"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    session_revoke_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     session_list: {
         parameters: {
             query?: never;
@@ -4971,6 +5376,193 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    annotations_all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Annotation"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    annotations_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAnnotation"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Annotation"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    annotations_export: {
+        parameters: {
+            query: {
+                format: "markdown" | "json";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    annotations_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                annotation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    annotations_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                annotation: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationChange"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Annotation"];
                 };
             };
             404: {
@@ -8866,6 +9458,238 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    webhooks_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    webhooks_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewWebhook"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedWebhook"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    webhooks_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    webhooks_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookPatch"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    webhooks_renew_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookSecret"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    webhooks_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
