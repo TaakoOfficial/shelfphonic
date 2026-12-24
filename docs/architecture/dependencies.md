@@ -19,6 +19,7 @@ those as a choice, except the WebAuthn packages, which are under MPL-2.0 and nam
 | Database | sqlx, which includes SQLite (public domain) | MIT/Apache-2.0 |
 | Security | argon2, bcrypt (only for imported passwords), jsonwebtoken, getrandom, subtle, blake3, md-5 (KOReader only), ipnet, aws-lc-rs (stored keys) | MIT/Apache-2.0, BSD-3-Clause, CC0/Apache-2.0, ISC |
 | Media | quick-xml, zip, image, unicode-normalization | MIT or MIT/Apache-2.0, Unicode-3.0 |
+| Ebook details | encoding_rs, base64 | MIT/Apache-2.0, BSD-3-Clause |
 | Reading Project Gutenberg's catalogue | csv (with csv-core) | MIT/Unlicense |
 | Passkeys | webauthn-rs, webauthn-rs-proto (with webauthn-rs-core, webauthn-attestation-ca and crypto-glue) | MPL-2.0 |
 | OpenID Connect | openidconnect (with oauth2), url, http | MIT, MIT/Apache-2.0 |

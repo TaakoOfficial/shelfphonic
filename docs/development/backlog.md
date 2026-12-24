@@ -6,6 +6,7 @@ Ordered by priority within each phase.
 
 - [x] Storage interface, local provider
 - [x] Media probing, EPUB parsing, folder-name parsing, covers
+- [x] Details from FB2, MOBI and AZW3 ([ADR 0026](../decisions/0026-ebook-details.md)); PDF still open
 - [x] Schema, migrations, backup, restore, integrity check
 - [x] Setup, login, sessions, users, roles, per-library access, audit log
 - [x] Scanner: incremental, moves, missing files, cancel, pause, scheduled

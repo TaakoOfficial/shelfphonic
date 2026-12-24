@@ -246,3 +246,32 @@ async fn downloads_need_permission() {
     let reply = server.send(axum::http::Method::GET, &format!("/files/{id}/content"), &token, None).await;
     reply.fails(403, "forbidden");
 }
+
+#[tokio::test]
+async fn reads_what_an_fb2_book_says_and_reports_a_broken_mobi() {
+    let server = Server::new().await;
+    std::fs::create_dir_all(server.media("lib")).unwrap();
+    let fb2 = r#"<?xml version="1.0"?><FictionBook><description><title-info>
+        <author><first-name>Ann</first-name><last-name>Lee</last-name></author>
+        <book-title>Ash and Ember</book-title><annotation><p>Fire.</p></annotation>
+        <lang>en</lang><sequence name="Fires" number="2"/>
+        </title-info></description></FictionBook>"#;
+    std::fs::write(server.media("lib/a.fb2"), fb2).unwrap();
+    std::fs::write(server.media("lib/b.mobi"), b"not a book").unwrap();
+    server.library("Books", "lib").await;
+
+    let found = server.works("q=ember").await;
+    let work = server.get(&format!("/works/{}", found[0]["id"].as_str().unwrap())).await.ok();
+    assert_eq!(work["title"], "Ash and Ember");
+    assert_eq!(names(&work["authors"]), ["Ann Lee"]);
+    assert_eq!(work["description"], "Fire.");
+    assert_eq!((&work["series"][0]["name"], &work["series"][0]["sequence"]), (&json!("Fires"), &json!("2")));
+    assert_eq!(work["editions"][0]["language"], "en");
+    assert!(work["editions"][0]["files"][0]["error"].is_null());
+
+    let broken = server.works("q=b").await;
+    let broken = broken.iter().find(|w| w["title"] == "b").unwrap()["id"].as_str().unwrap();
+    let broken = server.get(&format!("/works/{broken}")).await.ok();
+    let error = broken["editions"][0]["files"][0]["error"].as_str().unwrap();
+    assert!(error.contains("MOBI"), "{error}");
+}

@@ -9,7 +9,7 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::archive::{self, entry};
 use crate::text::{self, clean};
-use crate::{BookTags, MediaError, SeriesTag, cover};
+use crate::{BookTags, EbookInfo, MediaError, SeriesTag, cover};
 
 pub(crate) const MAX_XML: u64 = 8 * 1024 * 1024;
 
@@ -19,14 +19,8 @@ const MAX_PEOPLE: usize = 50;
 /// The longest title or name that is believed, in bytes.
 const MAX_NAME: usize = 1_000;
 
-#[derive(Debug, Default)]
-pub struct EpubInfo {
-    pub tags: BookTags,
-    pub cover: Option<Vec<u8>>,
-}
-
 /// Blocking: call from the blocking pool.
-pub fn read(path: &Path) -> Result<EpubInfo, MediaError> {
+pub fn read(path: &Path) -> Result<EbookInfo, MediaError> {
     let mut archive = archive::open(path)?;
     let container = entry(&mut archive, "META-INF/container.xml", MAX_XML)?;
     let opf_path = find_opf(&container)?;
@@ -36,7 +30,7 @@ pub fn read(path: &Path) -> Result<EpubInfo, MediaError> {
         let name = resolve(&opf_path, &href)?;
         entry(&mut archive, &name, cover::MAX_SOURCE_BYTES).ok()
     });
-    Ok(EpubInfo { tags: package.into_tags(), cover })
+    Ok(EbookInfo { tags: package.into_tags(), cover })
 }
 
 /// Resolves a manifest link against the package file, inside the archive.

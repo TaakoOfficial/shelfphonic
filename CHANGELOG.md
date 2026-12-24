@@ -4,6 +4,8 @@
 
 First working version.
 
+- Details and covers are read from FB2, MOBI and AZW3 books. Those already in a library get
+  them at the next scan.
 - An OPDS 2.0 (JSON) catalogue at `/opds/v2`, alongside the OPDS 1.2 one.
 - Optional scheduled database backups with retention and Prometheus metrics. Manual,
   scheduled and pre-migration copies are verified before they get their final names.

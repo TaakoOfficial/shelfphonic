@@ -6,9 +6,11 @@ pub mod calibre;
 pub mod comic;
 pub mod cover;
 pub mod epub;
+pub mod fb2;
 pub mod feed;
 pub mod fingerprint;
 pub mod launcher;
+pub mod mobi;
 pub mod naming;
 pub mod reading;
 pub mod text;
@@ -25,6 +27,14 @@ pub enum MediaError {
     Corrupt(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+/// What an ebook file holds about itself.
+#[derive(Debug, Default)]
+pub struct EbookInfo {
+    pub tags: BookTags,
+    /// The picture as stored in the file, not yet checked.
+    pub cover: Option<Vec<u8>>,
 }
 
 /// What a file says about the book it belongs to. Everything is optional.

@@ -75,7 +75,9 @@ Before letting other computers reach it, read
 | --- | --- | --- |
 | M4B, M4A, MP3, FLAC, AAC, OGG, Opus, WAV | Yes | Tags, chapters, length, cover |
 | EPUB, KEPUB | Yes | Title, people, series, cover and more |
-| PDF, MOBI, AZW3, FB2 | Yes | Folder and file name only |
+| FB2 | Yes | Title, people, series, cover and more |
+| MOBI, AZW3 | Yes | Title, authors, cover and more |
+| PDF | Yes | Folder and file name only |
 | CBZ | Yes | Folder and file name, first page as cover, page count |
 | CBR, TXT, HTML and others | No | |
 

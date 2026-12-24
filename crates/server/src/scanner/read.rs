@@ -6,7 +6,9 @@ use futures::StreamExt;
 use shelfphonic_media::audio::{AudioInfo, AudioTools, Chapter, Input};
 use shelfphonic_media::cover::{self, StoredCover};
 use shelfphonic_media::text::natural_cmp;
-use shelfphonic_media::{BookTags, MediaError, calibre, comic, epub, fingerprint, naming};
+use shelfphonic_media::{
+    BookTags, EbookInfo, MediaError, calibre, comic, epub, fb2, fingerprint, mobi, naming,
+};
 use shelfphonic_storage::{ByteRange, ObjectMeta, StorageError, StorageProvider};
 
 use super::Task;
@@ -78,12 +80,17 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                 audio: None,
                 error: None,
             };
-            let epub = found.kind == EditionKind::Ebook
-                && matches!(meta.key.extension().as_deref(), Some("epub" | "kepub"));
-            let cbz = found.kind == EditionKind::Ebook && meta.key.extension().as_deref() == Some("cbz");
-            // Only the parts needed are read of a file that is elsewhere. EPUB and CBZ files
-            // are read all over.
-            let path = if copies && !epub && !cbz {
+            let extension = meta.key.extension().filter(|_| found.kind == EditionKind::Ebook);
+            let details: Option<Parser> = match extension.as_deref() {
+                Some("epub" | "kepub") => Some(epub::read),
+                Some("fb2") => Some(fb2::read),
+                Some("mobi" | "azw3") => Some(mobi::read),
+                _ => None,
+            };
+            let cbz = extension.as_deref() == Some("cbz");
+            // Only the parts needed are read of a file that is elsewhere. Ebooks that say
+            // something about themselves, and CBZ files, are read all over.
+            let path = if copies && details.is_none() && !cbz {
                 None
             } else {
                 match local_path(storage, meta).await? {
@@ -136,13 +143,6 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                             return Err(fetch_failure(storage, error).await);
                         }
                     }
-                    (EditionKind::Ebook, Some(path)) if epub => match read_epub(path.clone()).await {
-                        Ok(info) => {
-                            tags = info.tags;
-                            artwork = artwork.or(info.cover);
-                        }
-                        Err(error) => record(&mut file, &error),
-                    },
                     (EditionKind::Ebook, Some(path)) if cbz => match read_comic(path.clone()).await {
                         Ok(info) => {
                             page_count = i64::try_from(info.pages).ok();
@@ -150,7 +150,18 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                         }
                         Err(error) => record(&mut file, &error),
                     },
-                    (EditionKind::Ebook, _) => {}
+                    (EditionKind::Ebook, Some(path)) => {
+                        if let Some(parser) = details {
+                            match read_details(parser, path.clone()).await {
+                                Ok(info) => {
+                                    tags = info.tags;
+                                    artwork = artwork.or(info.cover);
+                                }
+                                Err(error) => record(&mut file, &error),
+                            }
+                        }
+                    }
+                    (EditionKind::Ebook, None) => {}
                 }
             }
             // Only damage is the file's own fault; anything else went wrong with the copy.
@@ -288,11 +299,13 @@ async fn hash(path: PathBuf) -> std::io::Result<String> {
     tokio::task::spawn_blocking(move || fingerprint::file(&path)).await.map_err(std::io::Error::other)?
 }
 
-async fn read_epub(path: PathBuf) -> Result<epub::EpubInfo, MediaError> {
+type Parser = fn(&Path) -> Result<EbookInfo, MediaError>;
+
+async fn read_details(parser: Parser, path: PathBuf) -> Result<EbookInfo, MediaError> {
     // A panic inside a parser costs one file, not the scan.
-    tokio::task::spawn_blocking(move || epub::read(&path))
+    tokio::task::spawn_blocking(move || parser(&path))
         .await
-        .map_err(|_| MediaError::Corrupt("the EPUB could not be parsed".into()))?
+        .map_err(|_| MediaError::Corrupt("the book could not be parsed".into()))?
 }
 
 async fn read_comic(path: PathBuf) -> Result<comic::ComicInfo, MediaError> {
