@@ -12,6 +12,7 @@ use sqlx::FromRow;
 use super::{download, not_found};
 use crate::App;
 use crate::db::{new_id, now_ms};
+use crate::email::notify;
 use crate::error::Result;
 
 const MAX_FEED_BYTES: usize = 20 * 1024 * 1024;
@@ -217,6 +218,11 @@ pub(super) async fn apply(app: &App, id: &str, read: Read) -> Result<()> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+
+    // The first reading brings the whole back catalogue, which is not news.
+    if known.refreshed_at.is_some() {
+        notify::new_episodes(app, id, &new).await;
+    }
 
     if known.auto_download {
         // The first reading brings the whole back catalogue, of which only the newest is wanted.

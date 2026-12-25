@@ -4,6 +4,57 @@
  */
 
 export interface paths {
+    "/api/v1/audio-jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One job */
+        get: operations["audiobooks_job"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audio-jobs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop a job. What it had not finished is removed. */
+        post: operations["audiobooks_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audio-jobs/{id}/files/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a file a job made. Supports byte ranges. */
+        get: operations["audiobooks_output"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/api-keys": {
         parameters: {
             query?: never;
@@ -77,6 +128,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your email address and notifications */
+        get: operations["account_email"];
+        /**
+         * Set your email address
+         * @description A code is sent to it. The address counts once the code is confirmed.
+         */
+        put: operations["account_set_email"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/email/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm your email address */
+        post: operations["account_confirm_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/email/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove your email address */
+        post: operations["account_remove_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -138,6 +244,23 @@ export interface paths {
         /** What signing in can use besides a password */
         get: operations["session_methods"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose what you are told by email */
+        put: operations["account_set_notifications"];
         post?: never;
         delete?: never;
         options?: never;
@@ -327,6 +450,47 @@ export interface paths {
         put?: never;
         /** Change your password and sign out your other devices */
         post: operations["session_change_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a link to set a new password
+         * @description The answer is the same whether or not there is such an account.
+         */
+        post: operations["account_recover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/recovery/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a new password with a mailed link
+         * @description Signs the account out everywhere and revokes its app passwords and API keys. Sign in
+         *     afterwards with the new password.
+         */
+        post: operations["account_reset_password"];
         delete?: never;
         options?: never;
         head?: never;
@@ -623,6 +787,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the server is doing and how it is, measured now
+         * @description For administrators, and closed to API keys: it names accounts and what they play on.
+         *     A value the system can't measure is null.
+         */
+        get: operations["system_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/editions/{id}": {
         parameters: {
             query?: never;
@@ -691,6 +876,43 @@ export interface paths {
         head?: never;
         /** Change the colour or the note */
         patch: operations["annotations_change"];
+        trace?: never;
+    };
+    "/api/v1/editions/{id}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An audiobook's files, chapters, what looks wrong and its jobs. For people who may edit. */
+        get: operations["audiobooks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/editions/{id}/audio-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start work on an audiobook's files. New files go to the output folder; originals are only
+         *     read.
+         */
+        post: operations["audiobooks_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/editions/{id}/book": {
@@ -796,6 +1018,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/editions/{id}/chapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the chapters. Scans then leave them alone. No file is changed. */
+        put: operations["audiobooks_chapters"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/editions/{id}/download": {
         parameters: {
             query?: never;
@@ -872,6 +1111,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/editions/{id}/track-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the order of the tracks. Scans then keep it. No file is changed.
+         * @description Chapters move with their files. Saved places are times in the book, and stay as they are.
+         */
+        put: operations["audiobooks_track_order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Outgoing email */
+        get: operations["email_settings"];
+        /** Set up outgoing email */
+        put: operations["email_save"];
+        post?: never;
+        /** Forget the mail server */
+        delete: operations["email_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/email/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test message
+         * @description Tries once, with the saved settings, and says how it went.
+         */
+        post: operations["email_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/episodes/{id}": {
         parameters: {
             query?: never;
@@ -937,6 +1235,79 @@ export interface paths {
         get: operations["podcasts_stream"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ereaders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your e-readers */
+        get: operations["ereaders_list"];
+        put?: never;
+        /** Add an e-reader */
+        post: operations["ereaders_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ereaders/sends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What you sent lately, and how it went */
+        get: operations["ereaders_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ereaders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove an e-reader */
+        delete: operations["ereaders_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ereaders/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a book to one of your e-readers
+         * @description The book is queued. `accepted` later means the mail server took it, which is all that is
+         *     known.
+         */
+        post: operations["ereaders_send"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2560,6 +2931,38 @@ export interface components {
          * @enum {string}
          */
         Action: "create" | "link" | "skip";
+        ActivePlayback: {
+            account: string;
+            /**
+             * Format: int64
+             * @description Over the last measured interval. A player may fetch far ahead of what is heard.
+             */
+            bytes_per_second?: number | null;
+            /** @description The app's name, or else what the sign-in called itself, such as a browser's name. */
+            client?: string | null;
+            /** @description Whether it is converted as it is sent. None until something has been sent. */
+            converted?: boolean | null;
+            /**
+             * Format: int32
+             * @description Bits a second the server converts to.
+             */
+            converted_bitrate?: number | null;
+            /** @description As an app described the device it runs on. Browsers don't. */
+            device?: string | null;
+            /**
+             * Format: int64
+             * @description Bits a second of the original, as read from the file.
+             */
+            file_bitrate?: number | null;
+            /** @description The format of the file. None until something of it has been sent from here. */
+            format?: string | null;
+            paused: boolean;
+            /** Format: int64 */
+            sent_bytes: number;
+            source?: components["schemas"]["PlayingFrom"] | null;
+            /** Format: int64 */
+            started_at: number;
+        };
         AddEditions: {
             edition_ids: string[];
         };
@@ -2645,6 +3048,89 @@ export interface components {
          * @enum {string}
          */
         AppPasswordPurpose: "opds" | "koreader";
+        AudioFile: {
+            /** Format: int64 */
+            duration_ms?: number | null;
+            /** @description Why the file could not be read, if it could not. */
+            error?: string | null;
+            format: string;
+            id: string;
+            name: string;
+            /** Format: int64 */
+            size: number;
+        };
+        AudioJob: {
+            /** Format: int64 */
+            created_at: number;
+            edition_id: string;
+            error?: string | null;
+            files: components["schemas"]["OutputFile"][];
+            /** Format: int64 */
+            finished_at?: number | null;
+            id: string;
+            kind: components["schemas"]["AudioJobKind"];
+            /**
+             * Format: int64
+             * @description From 0 to 1000.
+             */
+            progress: number;
+            /** @description Never `paused`. */
+            state: components["schemas"]["JobState"];
+        };
+        /** @enum {string} */
+        AudioJobKind: "combine" | "embed" | "check" | "restore_chapters" | "restore_tracks";
+        AudioJobRequest: {
+            /**
+             * Format: int32
+             * @description 32 to 192 when combining. Left out, 64 for each channel.
+             */
+            bitrate_kbps?: number | null;
+            kind: components["schemas"]["AudioJobKind"];
+            /** @description Even out loudness. Only when combining, which encodes the audio again. */
+            normalise?: boolean;
+        };
+        AudiobookView: {
+            chapters: components["schemas"]["ChapterMark"][];
+            /** @description Whether the chapters were edited by hand, which scans then leave alone. */
+            chapters_locked: boolean;
+            /** Format: int64 */
+            duration_ms: number;
+            edition_id: string;
+            files: components["schemas"]["AudioFile"][];
+            /** @description What looks wrong. Empty when nothing does. */
+            issues: components["schemas"]["Issue"][];
+            /** @description Newest first. */
+            jobs: components["schemas"]["AudioJob"][];
+            /** @description Where new files go on the server. Only shown to administrators. */
+            output_folder?: string | null;
+            present: boolean;
+            title: string;
+            track_order_locked: boolean;
+            work_id: string;
+        };
+        Bandwidth: {
+            /** Format: double */
+            interval_seconds?: number | null;
+            /**
+             * Format: int64
+             * @description The fastest interval in what is kept in the database.
+             */
+            kept_peak?: number | null;
+            /** Format: int64 */
+            kept_sent_bytes?: number | null;
+            /**
+             * Format: int64
+             * @description Bytes a second over the last interval, or None before the first one is over.
+             */
+            now?: number | null;
+            /**
+             * Format: int64
+             * @description The fastest interval since the server started.
+             */
+            peak?: number | null;
+            /** Format: int64 */
+            sent_bytes: number;
+        };
         Book: {
             /** @description EPUB only, in reading order. */
             chapters: components["schemas"]["BookChapter"][];
@@ -2714,6 +3200,21 @@ export interface components {
         BookmarkTitle: {
             title: string;
         };
+        CacheUse: {
+            /** Format: int64 */
+            copies: number;
+            /**
+             * Format: int64
+             * @description Times a local copy was wanted and there, and not there, since startup.
+             */
+            hits: number;
+            /** Format: int64 */
+            limit_bytes: number;
+            /** Format: int64 */
+            misses: number;
+            /** Format: int64 */
+            used_bytes: number;
+        };
         /** @description Fields left out stay as they are. */
         ChangeList: {
             /** @description Empty text removes it. */
@@ -2736,12 +3237,40 @@ export interface components {
             start_ms: number;
             title: string;
         };
+        /** @description One chapter as a person saves it. */
+        ChapterInput: {
+            /**
+             * Format: int64
+             * @description Left out, it is where the next chapter starts, or the end of the book.
+             */
+            end_ms?: number | null;
+            /** Format: int64 */
+            start_ms: number;
+            title: string;
+        };
+        ChapterMark: {
+            /** Format: int64 */
+            end_ms: number;
+            /**
+             * Format: int64
+             * @description From the start of the book.
+             */
+            start_ms: number;
+            title: string;
+        };
+        ChaptersInput: {
+            chapters: components["schemas"]["ChapterInput"][];
+        };
         /** @enum {string} */
         Colour: "yellow" | "green" | "blue" | "pink";
         Condition: {
             field: components["schemas"]["Field"];
             op: components["schemas"]["Op"];
             value: string;
+        };
+        ConfirmEmail: {
+            /** @description The code that was sent to the address. */
+            code: string;
         };
         /** @description One book a source offers. */
         ContentItem: {
@@ -2817,6 +3346,31 @@ export interface components {
             /** @description Signs every delivery. Shown only in this answer. */
             secret: string;
         };
+        DatabaseHealth: {
+            /** Format: int32 */
+            backup_interval_hours: number;
+            /** Format: int64 */
+            bytes?: number | null;
+            /**
+             * Format: int64
+             * @description Space inside the file that is free to be used again.
+             */
+            free_bytes?: number | null;
+            /** Format: int64 */
+            last_backup_at?: number | null;
+            /**
+             * Format: double
+             * @description None if it could not be read, or written to.
+             */
+            read_ms?: number | null;
+            /**
+             * Format: int64
+             * @description Changes not yet folded into the database file.
+             */
+            wal_bytes?: number | null;
+            /** Format: double */
+            write_ms?: number | null;
+        };
         Day: {
             /** @description `YYYY-MM-DD`, where the listener was. */
             day: string;
@@ -2857,6 +3411,14 @@ export interface components {
         DestinationChange: {
             /** @description A folder on the server, or null for none. */
             folder?: string | null;
+        };
+        Disk: {
+            /** Format: int64 */
+            free_bytes?: number | null;
+            /** @description What of the server's is on this disk: `Server data`, and names of libraries. */
+            holds: string[];
+            /** Format: int64 */
+            total_bytes?: number | null;
         };
         /** @enum {string} */
         Download: "none" | "queued" | "downloading" | "done" | "failed";
@@ -2915,6 +3477,15 @@ export interface components {
         };
         /** @enum {string} */
         EditionStatus: "present" | "missing";
+        EmailStatus: {
+            /** @description The confirmed address. */
+            address?: string | null;
+            /** @description Whether this server sends mail. Without it an address can't be confirmed. */
+            available: boolean;
+            notifications: components["schemas"]["NotificationPreferences"];
+            /** @description An address waiting for its code. */
+            pending?: string | null;
+        };
         Episode: {
             /** @description What the episode is, such as `audio/mpeg`, or `video/mp4` for one that is only video. */
             audio_type: string;
@@ -2986,6 +3557,24 @@ export interface components {
             /** Format: int64 */
             position_ms: number;
         };
+        Ereader: {
+            address: string;
+            /** Format: int64 */
+            created_at: number;
+            id: string;
+            name: string;
+        };
+        /** @description What sending can do for this person, and where to. */
+        Ereaders: {
+            /** @description Mail is set up and this account may download. */
+            available: boolean;
+            devices: components["schemas"]["Ereader"][];
+            /**
+             * Format: int64
+             * @description The largest file that is sent, in bytes.
+             */
+            max_bytes: number;
+        };
         ErrorBody: {
             error: components["schemas"]["ErrorDetail"];
         };
@@ -2997,6 +3586,20 @@ export interface components {
         };
         /** @enum {string} */
         Event: "books.added" | "scan.finished" | "request.created" | "request.answered" | "backup.failed";
+        /** @description A request that failed. It names no account, book or address. */
+        Failure: {
+            /** Format: int64 */
+            at: number;
+            /** @description The API's error code, or `interrupted` for an answer that broke off. */
+            code?: string | null;
+            method: string;
+            /** @description The pattern of the address, such as `/api/v1/files/{id}/stream`. */
+            route: string;
+            /** Format: int64 */
+            status: number;
+            /** @description Whether this was about playing something. */
+            stream: boolean;
+        };
         FavouritePerson: {
             id: string;
             /** @description How many more of their books you can open and have not started. */
@@ -3111,6 +3714,12 @@ export interface components {
             /** @description Addresses that may not be connected to. */
             refused: number;
         };
+        Issue: {
+            code: components["schemas"]["IssueCode"];
+            message: string;
+        };
+        /** @enum {string} */
+        IssueCode: "no_chapters" | "gap" | "overlap" | "out_of_range" | "corrupt" | "duplicate";
         /** @enum {string} */
         ItemState: "waiting" | "proposed" | "unmatched" | "applied" | "skipped" | "failed";
         Job: {
@@ -3275,6 +3884,74 @@ export interface components {
         LookupSettings: {
             /** @description Whether searches may be sent to Open Library. */
             enabled: boolean;
+        };
+        /** @description A reading is `None` where the system doesn't give it. */
+        Machine: {
+            /**
+             * Format: float
+             * @description Percent of all processors in use over the last interval.
+             */
+            cpu_percent?: number | null;
+            /** Format: int64 */
+            memory_total_bytes?: number | null;
+            /** Format: int64 */
+            memory_used_bytes?: number | null;
+            /** Format: int64 */
+            processors?: number | null;
+            /**
+             * Format: float
+             * @description Percent of one processor that the server itself used over the last interval.
+             */
+            server_cpu_percent?: number | null;
+            /**
+             * Format: int64
+             * @description Memory the server itself holds, without the media tools it starts.
+             */
+            server_memory_bytes?: number | null;
+        };
+        MailPage: {
+            /**
+             * @description The address put in links. Null until SHELFPHONIC_PUBLIC_URL is set, and until then
+             *     passwords can't be reset by email.
+             */
+            public_url?: string | null;
+            settings?: components["schemas"]["MailSettings"] | null;
+        };
+        /** @description What an administrator set up. The password is never given back. */
+        MailSettings: {
+            enabled: boolean;
+            from_address: string;
+            from_name: string;
+            /** @description Whether a password is stored and can still be read. */
+            has_password: boolean;
+            host: string;
+            /**
+             * Format: int64
+             * @description The largest book that is sent, in megabytes.
+             */
+            max_attachment_mb: number;
+            /** Format: int32 */
+            port: number;
+            security: components["schemas"]["Security"];
+            username?: string | null;
+        };
+        MailSettingsInput: {
+            enabled: boolean;
+            from_address: string;
+            from_name: string;
+            host: string;
+            /** Format: int64 */
+            max_attachment_mb: number;
+            /**
+             * @description Leave out to keep the stored one, which is only done while the server, the port, the
+             *     security and the user name stay as they are.
+             */
+            password?: string | null;
+            /** Format: int32 */
+            port: number;
+            security: components["schemas"]["Security"];
+            /** @description Leave out or empty for a server that asks for no sign-in. */
+            username?: string | null;
         };
         /** @description One book that might be the one searched for. */
         Match: {
@@ -3465,6 +4142,11 @@ export interface components {
             /** @description What it opens. The catalogue if left out. */
             purpose?: components["schemas"]["AppPasswordPurpose"];
         };
+        NewDevice: {
+            /** @description The address the device's service takes books at. */
+            address: string;
+            name: string;
+        };
         NewDownload: {
             /** @description The `id` a search of that source gave. */
             item_id: string;
@@ -3562,11 +4244,23 @@ export interface components {
             href?: string | null;
             text: string;
         };
+        NotificationPreferences: {
+            /** @description A podcast on this server has new episodes. */
+            new_episodes: boolean;
+            /** @description A request of yours for a book was answered. */
+            request_answered: boolean;
+        };
         /** @enum {string} */
         Op: "is" | "is_not" | "before" | "after" | "within_days";
         OpmlFile: {
             /** @description The file's text, at most 1 MB. */
             opml: string;
+        };
+        /** @description A file a job made. Where it is stays on the server. */
+        OutputFile: {
+            name: string;
+            /** Format: int64 */
+            size: number;
         };
         /** @description How the signed-in account can be signed in to. */
         OwnSignIn: {
@@ -3609,6 +4303,11 @@ export interface components {
         };
         PasswordRequest: {
             current_password: string;
+            /**
+             * @description Keeps the email address that password resets go to. Without this it is removed, with
+             *     anything it was sent: someone else who knew the password may have set it.
+             */
+            keep_email?: boolean;
             new_password: string;
         };
         PersonChoice: {
@@ -3650,6 +4349,11 @@ export interface components {
         Playing: {
             /** @description False while paused, so that the place may be taken by something else. */
             playing: boolean;
+        };
+        PlayingFrom: {
+            /** @description `local`, `s3`, `webdav`, `download` (the server's copy of an episode) or `feed`. */
+            kind: string;
+            library?: string | null;
         };
         Podcast: {
             author: string;
@@ -3848,12 +4552,46 @@ export interface components {
             /** @description Each works once. They can't be shown again. */
             codes: string[];
         };
+        RecoveryRequest: {
+            /** @description A user name or an email address. */
+            identifier: string;
+        };
         RefreshRequest: {
             /**
              * @description Leave out to use the cookie.
              * @default null
              */
             refresh_token?: string | null;
+        };
+        RemoveEmail: {
+            code?: string | null;
+            current_password: string;
+        };
+        Report: {
+            bandwidth: components["schemas"]["Bandwidth"];
+            cache: components["schemas"]["CacheUse"];
+            database: components["schemas"]["DatabaseHealth"];
+            /** @description None if the system could not be asked. */
+            disks?: components["schemas"]["Disk"][] | null;
+            /**
+             * Format: int32
+             * @description Days that traffic and failures are kept in the database.
+             */
+            history_days: number;
+            machine: components["schemas"]["Machine"];
+            playing: components["schemas"]["ActivePlayback"][];
+            requests: components["schemas"]["Requests"];
+            storage: components["schemas"]["StorageHealth"][];
+            stream_errors: components["schemas"]["Failure"][];
+            /**
+             * Format: int64
+             * @description When this was put together.
+             */
+            taken_at: number;
+            /** Format: int64 */
+            uptime_seconds: number;
+            version: string;
+            work: components["schemas"]["Work"];
         };
         /** @description A book that could answer a request. */
         RequestCandidate: {
@@ -3870,6 +4608,25 @@ export interface components {
         RequestedBook: {
             id: string;
             title: string;
+        };
+        Requests: {
+            /**
+             * Format: int64
+             * @description Since the server started.
+             */
+            answered: number;
+            /** Format: int64 */
+            failed: number;
+            recent: components["schemas"]["Failure"][];
+            /** Format: int64 */
+            refused: number;
+        };
+        ResetRequest: {
+            /** @description For accounts with two-step sign-in. Without it the answer is `code_needed`. */
+            code?: string | null;
+            new_password: string;
+            /** @description From the link that was mailed. */
+            token: string;
         };
         /** @enum {string} */
         Role: "admin" | "user";
@@ -3958,8 +4715,27 @@ export interface components {
         };
         /** @enum {string} */
         SectionId: "continue" | "collection" | "also_started" | "next_in_series" | "recommended" | "new_episodes" | "favourites" | "lists" | "recently_added" | "shelves";
+        /** @enum {string} */
+        Security: "tls" | "starttls" | "none";
         SeenRequests: {
             ids: string[];
+        };
+        SendBook: {
+            edition_id: string;
+        };
+        /** @enum {string} */
+        SendState: "queued" | "sending" | "accepted" | "failed";
+        Sending: {
+            /** Format: int64 */
+            created_at: number;
+            device: string;
+            /** @description Why it failed. */
+            error?: string | null;
+            /** Format: int64 */
+            finished_at?: number | null;
+            id: string;
+            state: components["schemas"]["SendState"];
+            title: string;
         };
         SeriesCover: {
             cover: components["schemas"]["Cover"];
@@ -4012,6 +4788,12 @@ export interface components {
             refresh_token?: string | null;
             user: components["schemas"]["Me"];
         };
+        /** @description Changes to the address need the password, and a code where the account asks for one. */
+        SetEmail: {
+            address: string;
+            code?: string | null;
+            current_password: string;
+        };
         SetupRequest: {
             password: string;
             setup_token?: string | null;
@@ -4026,6 +4808,8 @@ export interface components {
         SignInMethods: {
             /** @description Where passkeys work, such as `https://books.example.com`. Null if they are off. */
             passkey_origin?: string | null;
+            /** @description Whether a forgotten password can be reset by email. */
+            password_reset: boolean;
             provider?: components["schemas"]["ProviderButton"] | null;
         };
         /**
@@ -4064,6 +4848,22 @@ export interface components {
             narrators: components["schemas"]["Listened"][];
             streaks: components["schemas"]["Streaks"];
         };
+        StorageHealth: {
+            /** Format: int64 */
+            checked_at: number;
+            detail?: string | null;
+            kind: string;
+            /**
+             * Format: double
+             * @description How long it took to answer, when it did.
+             */
+            latency_ms?: number | null;
+            library: string;
+            path: string;
+            state: components["schemas"]["StorageState"];
+        };
+        /** @enum {string} */
+        StorageState: "reachable" | "unreachable" | "resting" | "no_answer";
         Streaks: {
             /**
              * Format: int64
@@ -4099,8 +4899,20 @@ export interface components {
             uptime_seconds: number;
             version: string;
         };
+        TestMail: {
+            to: string;
+        };
+        TestResult: {
+            error?: string | null;
+            /** @description The mail server accepted the message. */
+            ok: boolean;
+        };
         /** @enum {string} */
         TokenDelivery: "cookie" | "body";
+        TrackOrder: {
+            /** @description Every file of the edition, once, in the order to play them. */
+            file_ids: string[];
+        };
         TwoFactorConfirmRequest: {
             code: string;
         };
@@ -4168,6 +4980,12 @@ export interface components {
             role?: components["schemas"]["Role"] | null;
             username?: string | null;
         };
+        Waiting: {
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            waiting: number;
+        };
         WaitingRequests: {
             /** Format: int64 */
             open: number;
@@ -4199,6 +5017,23 @@ export interface components {
         };
         WebhookSecret: {
             secret: string;
+        };
+        Work: {
+            book_downloads: components["schemas"]["Waiting"];
+            /** Format: int64 */
+            conversions: number;
+            /** Format: int64 */
+            conversions_limit: number;
+            episode_downloads: components["schemas"]["Waiting"];
+            /** @description The latest scans that failed, among the last fifty. */
+            failed_scans: components["schemas"]["Job"][];
+            /**
+             * Format: int64
+             * @description Runs looking up details of many books.
+             */
+            lookups: number;
+            /** @description Scans that have not ended. */
+            scans: components["schemas"]["Job"][];
         };
         WorkDetail: components["schemas"]["WorkSummary"] & {
             /**
@@ -4291,6 +5126,132 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    audiobooks_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudioJob"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    audiobooks_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudioJob"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    audiobooks_output: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     session_list_keys: {
         parameters: {
             query?: never;
@@ -4485,6 +5446,140 @@ export interface operations {
             };
         };
     };
+    account_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailStatus"];
+                };
+            };
+        };
+    };
+    account_set_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetEmail"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailStatus"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    account_confirm_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmEmail"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailStatus"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    account_remove_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveEmail"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     session_login: {
         parameters: {
             query?: never;
@@ -4580,6 +5675,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SignInMethods"];
                 };
+            };
+        };
+    };
+    account_set_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferences"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5034,6 +6150,80 @@ export interface operations {
                 content?: never;
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    account_recover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    account_reset_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5679,6 +6869,25 @@ export interface operations {
             };
         };
     };
+    system_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+        };
+    };
     books_update_edition: {
         parameters: {
             query?: never;
@@ -5890,6 +7099,108 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    audiobooks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    audiobooks_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudioJobRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudioJob"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6204,6 +7515,55 @@ export interface operations {
             };
         };
     };
+    audiobooks_chapters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChaptersInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     files_archive: {
         parameters: {
             query?: never;
@@ -6496,6 +7856,193 @@ export interface operations {
             };
         };
     };
+    audiobooks_track_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackOrder"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiobookView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    email_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailPage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    email_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSettingsInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSettings"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    email_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    email_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestMail"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResult"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     podcasts_episode: {
         parameters: {
             query?: never;
@@ -6764,6 +8311,191 @@ export interface operations {
                 content?: never;
             };
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    ereaders_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ereaders"];
+                };
+            };
+        };
+    };
+    ereaders_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDevice"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ereader"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    ereaders_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sending"][];
+                };
+            };
+        };
+    };
+    ereaders_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    ereaders_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendBook"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sending"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

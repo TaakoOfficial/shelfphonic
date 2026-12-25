@@ -374,6 +374,8 @@ pub async fn file(
     let mut response = podcasts::stream(app, viewer, &episode.id, headers).await?;
     if !viewer.can_download() {
         response = app.streams.claim(viewer, &episode.id)?.over(response);
+    } else if !as_download {
+        response = app.streams.joining(viewer, &episode.id).over(response);
     }
     if as_download && response.status().is_success() {
         // The name is made of an id and an ending of our own choosing.

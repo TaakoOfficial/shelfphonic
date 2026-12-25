@@ -223,6 +223,10 @@ pub struct PasswordRequest {
     current_password: String,
     #[schema(min_length = 10)]
     new_password: String,
+    /// Keeps the email address that password resets go to. Without this it is removed, with
+    /// anything it was sent: someone else who knew the password may have set it.
+    #[serde(default)]
+    keep_email: bool,
 }
 
 /// Change your password and sign out your other devices
@@ -234,7 +238,9 @@ pub async fn change_password(
     client: ClientInfo,
     Body(body): Body<PasswordRequest>,
 ) -> Result<StatusCode> {
-    app.auth.change_password(&viewer, &body.current_password, &body.new_password, &client).await?;
+    app.auth
+        .change_password(&viewer, &body.current_password, &body.new_password, body.keep_email, &client)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

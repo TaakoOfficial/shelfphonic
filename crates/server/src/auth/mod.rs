@@ -8,6 +8,7 @@ mod limiter;
 pub mod oidc;
 pub mod passkeys;
 mod password;
+pub mod recovery;
 mod totp;
 pub mod two_factor;
 
@@ -30,7 +31,7 @@ use crate::error::{AppError, Result};
 use crate::secrets::Secrets;
 use ceremonies::Pending;
 use extract::ClientInfo;
-use limiter::Limiter;
+pub(crate) use limiter::Limiter;
 use password::Passwords;
 pub use password::{NO_PASSWORD, imported as imported_password};
 use two_factor::{Factor, Refusal};
@@ -696,10 +697,11 @@ impl Auth {
         viewer: &Viewer,
         current: &str,
         new: &str,
+        keep_email: bool,
         client: &ClientInfo,
     ) -> Result<()> {
         self.confirm_password(viewer, current, client).await?;
-        self.set_password(&viewer.user_id, new, Some(&viewer.session_id)).await?;
+        self.set_password(&viewer.user_id, new, Some(&viewer.session_id), keep_email).await?;
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "user.password_changed", None, Some(client)).await;
         Ok(())
@@ -806,34 +808,55 @@ impl Auth {
         Ok(true)
     }
 
+    /// Sets a password and signs the account out, all but `keep_session`. Unless its owner
+    /// says to keep it, the address for recovery goes too: it may belong to whoever is being
+    /// shut out.
     pub async fn set_password(
         &self,
         user_id: &str,
         password: &str,
         keep_session: Option<&str>,
+        keep_email: bool,
     ) -> Result<()> {
         let hash = self.hash_password(password).await?;
-        let now = now_ms();
         let mut tx = self.db.write.begin().await?;
-        sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
-            .bind(hash)
-            .bind(now)
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query(
-            "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id IS NOT ?",
-        )
-        .bind(now)
-        .bind(user_id)
-        .bind(keep_session)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
-        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        replace_password(&mut tx, user_id, &hash, keep_session).await?;
+        if !keep_email {
+            sqlx::query("DELETE FROM account_emails WHERE user_id = ?")
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Stores a new password hash and takes back everything the old one may have given out.
+async fn replace_password(
+    conn: &mut sqlx::SqliteConnection,
+    user_id: &str,
+    hash: &str,
+    keep_session: Option<&str>,
+) -> Result<()> {
+    let now = now_ms();
+    sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+        .bind(hash)
+        .bind(now)
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id IS NOT ?",
+    )
+    .bind(now)
+    .bind(user_id)
+    .bind(keep_session)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
+    sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
+    recovery::forget_links(conn, user_id).await
 }
 
 pub fn check_username(raw: &str) -> Result<&str> {

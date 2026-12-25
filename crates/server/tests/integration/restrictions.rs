@@ -178,7 +178,7 @@ async fn the_last_administrator_cannot_be_locked_out() {
 }
 
 /// An EPUB that says which ages it is for.
-fn epub_rated(path: &Path, title: &str, author: &str, ages: Option<&str>) {
+pub(crate) fn epub_rated(path: &Path, title: &str, author: &str, ages: Option<&str>) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
     let options = zip::write::SimpleFileOptions::default();

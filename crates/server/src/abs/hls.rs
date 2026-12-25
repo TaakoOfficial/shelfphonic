@@ -104,7 +104,7 @@ async fn answer(app: &Shared, id: &str, name: &str) -> Result<Response> {
     if let Some((viewer, session)) = apps::streaming(&app.db, &app.auth, id).await? {
         let episode = apps::episode(&app.db, &viewer, &session.episode_id).await?;
         let copy = apps::copy(app, &episode).await?.ok_or_else(gone)?;
-        app.streams.claim(&viewer, &session.episode_id)?;
+        let held = app.streams.claim(&viewer, &session.episode_id)?;
         return match wanted {
             None => {
                 let duration = transcode::duration(app, &viewer.user_id, &copy).await?;
@@ -115,12 +115,14 @@ async fn answer(app: &Shared, id: &str, name: &str) -> Result<Response> {
             }
             Some((last, number)) => {
                 let start = number.checked_mul(SEGMENT_MS).ok_or_else(gone)?;
-                transcode::segment(app, &viewer.user_id, copy, start, length(last), start).await
+                let segment =
+                    transcode::segment(app, &viewer.user_id, copy, start, length(last), start).await?;
+                Ok(held.over(segment))
             }
         };
     }
     let (viewer, edition_id, files) = listening::recording(&app.db, &app.auth, id).await?;
-    app.streams.claim(&viewer, &edition_id)?;
+    let held = app.streams.claim(&viewer, &edition_id)?;
     let durations: Vec<i64> = files.iter().map(|f| f.1).collect();
     if !fits(durations.iter().copied()) {
         return Err(too_long());
@@ -130,7 +132,8 @@ async fn answer(app: &Shared, id: &str, name: &str) -> Result<Response> {
         Some((last, number)) => {
             let (index, start, at) = locate(&durations, number).ok_or_else(gone)?;
             let file = catalog::file_location(&app.db.read, &viewer, &files[index].0).await?;
-            transcode::segment(app, &viewer.user_id, file, start, length(last), at).await
+            let segment = transcode::segment(app, &viewer.user_id, file, start, length(last), at).await?;
+            Ok(held.over(segment))
         }
     }
 }

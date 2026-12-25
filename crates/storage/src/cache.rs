@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -32,6 +33,19 @@ pub struct Cache {
     /// Places among the downloads.
     downloads: Arc<tokio::sync::Semaphore>,
     sources: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+    /// Times a copy was wanted and was there, and was not.
+    hits: AtomicU64,
+    misses: AtomicU64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CacheStats {
+    pub used_bytes: u64,
+    pub limit_bytes: u64,
+    pub copies: u64,
+    /// Since this cache was opened.
+    pub hits: u64,
+    pub misses: u64,
 }
 
 /// How many files are fetched at once, however many are asked for.
@@ -56,7 +70,21 @@ impl Cache {
             }
         }
         let downloads = Arc::new(tokio::sync::Semaphore::new(DOWNLOADS));
-        Self { dir, limit, fetching: Mutex::default(), downloads, sources: Mutex::default() }
+        let (fetching, sources) = (Mutex::default(), Mutex::default());
+        let (hits, misses) = (AtomicU64::new(0), AtomicU64::new(0));
+        Self { dir, limit, fetching, downloads, sources, hits, misses }
+    }
+
+    /// Reads the folder, so call it where blocking is allowed.
+    pub fn stats(&self) -> CacheStats {
+        let found = copies(&self.dir);
+        CacheStats {
+            used_bytes: found.iter().map(|(_, size, _)| size).sum(),
+            limit_bytes: self.limit,
+            copies: found.len() as u64,
+            hits: self.hits.load(Ordering::Relaxed),
+            misses: self.misses.load(Ordering::Relaxed),
+        }
     }
 
     /// Forgets the copies of one provider.
@@ -249,7 +277,10 @@ impl Cached {
             fetching.entry(place.clone()).or_default().clone()
         };
         let turn = lock.lock_owned().await;
-        if !use_copy(&place, meta.size) {
+        if use_copy(&place, meta.size) {
+            self.cache.hits.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.cache.misses.fetch_add(1, Ordering::Relaxed);
             let source = {
                 let mut sources = self.cache.sources.lock().unwrap_or_else(PoisonError::into_inner);
                 let new = || Arc::new(tokio::sync::Semaphore::new(PER_SOURCE));
@@ -317,6 +348,9 @@ mod tests {
         // Over the limit, but only just used.
         let b = copy(&cached, "b.mp3").await;
         assert!(a.exists() && b.exists());
+        copy(&cached, "b.mp3").await;
+        let stats = cached.cache.stats();
+        assert_eq!((stats.hits, stats.misses, stats.copies, stats.used_bytes), (1, 2, 2, 12));
         std::fs::remove_file(&b).unwrap();
         age(&a);
         copy(&cached, "b.mp3").await;

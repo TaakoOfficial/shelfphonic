@@ -10,6 +10,7 @@ use shelfphonic_storage::{ByteRange, ObjectKey, StorageError};
 use crate::App;
 use crate::catalog;
 use crate::error::{AppError, Result};
+use crate::streams::Media;
 
 pub async fn cover_image(
     app: &App,
@@ -124,7 +125,7 @@ pub async fn serve(
         .open(&app.db.read, &file.location_id, &file.provider, &file.root)
         .await
         .map_err(storage_error)?;
-    let key = ObjectKey::new(file.path).map_err(AppError::internal)?;
+    let key = ObjectKey::new(file.path.clone()).map_err(AppError::internal)?;
     let meta = storage.stat(&key).await.map_err(storage_error)?;
     let etag = format!("\"{:x}-{:x}\"", meta.size, meta.modified_ms);
     let get = |name| request.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
@@ -159,7 +160,9 @@ pub async fn serve(
         set(header::CONTENT_RANGE, &format!("bytes {}-{}/{}", range.start, range.end - 1, meta.size))?;
     }
     let stream = storage.read(&key, part).await.map_err(storage_error)?;
-    Ok((status, headers, HttpBody::from_stream(stream)).into_response())
+    let mut response = (status, headers, HttpBody::from_stream(stream)).into_response();
+    response.extensions_mut().insert(Media::file(&file, false));
+    Ok(response)
 }
 
 #[cfg(test)]

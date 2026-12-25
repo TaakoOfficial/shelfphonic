@@ -10,6 +10,7 @@ import {
 } from '@playwright/test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -1473,6 +1474,42 @@ test('makes an API key that is shown once, only reads, and can be revoked', asyn
 	await expect(page.getByText('None yet.')).toBeVisible();
 	expect((await script.get('/api/v1/works')).status()).toBe(401);
 	await script.dispose();
+});
+
+test('shows an administrator what the server is doing, as it happens', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.getByRole('link', { name: 'Activity' }).click();
+	await page.getByRole('link', { name: 'Server' }).click();
+	const playing = page.getByRole('region', { name: 'Playing now' });
+	await expect(playing).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Storage' })).toContainText('Reachable');
+	await expect(page.getByRole('region', { name: 'Machine' })).toContainText('Uptime');
+
+	// Something starts to play while the page is open, and appears without being reloaded.
+	const found = await (await page.request.get('/api/v1/works?q=Alice')).json();
+	const work = await (await page.request.get(`/api/v1/works/${found.items[0].id}`)).json();
+	const file = work.editions[0].files[0].id;
+	expect((await page.request.get(`/api/v1/files/${file}/stream`)).status()).toBe(200);
+	// Earlier tests may have left players of their own listed.
+	const mine = playing
+		.getByRole('listitem')
+		.filter({ has: page.getByRole('heading', { name: 'admin' }) })
+		.filter({ hasText: 'Local folder, Classics' })
+		.first();
+	await expect(mine).toBeVisible({ timeout: 10_000 });
+	await expect(mine).toContainText('MP3');
+	await expect(mine).toContainText('Direct');
+	await accessible(page);
+
+	// A stream that fails is listed by its pattern, not by which book it was.
+	expect((await page.request.get('/api/v1/files/not-a-file/stream')).status()).toBe(404);
+	const errors = page.getByRole('region', { name: 'Stream errors' });
+	await expect(errors).toContainText('/api/v1/files/{id}/stream', { timeout: 10_000 });
+	await expect(errors).not.toContainText('not-a-file');
+
+	await page.setViewportSize({ width: 320, height: 700 });
+	expect(await sideways(page)).toBeLessThanOrEqual(0);
+	await accessible(page);
 });
 
 test('sends a signed test to a webhook and shows how it went', async ({ page }) => {
@@ -3056,4 +3093,227 @@ test('suggests from your own books, and lets you arrange the home page', async (
 		await request.delete('/api/v1/home/layout', { headers: books.headers });
 		await books.undo();
 	}
+});
+
+/** A mail server on this machine that takes everything and keeps it. */
+async function mailServer() {
+	const letters: { to: string; data: string }[] = [];
+	const server = createTcpServer((socket) => {
+		let pending = '';
+		let to = '';
+		let data: string[] | undefined;
+		const answer = (line: string) => socket.write(`${line}\r\n`);
+		socket.setEncoding('latin1');
+		socket.on('error', () => {});
+		socket.on('data', (chunk: string) => {
+			const lines = (pending + chunk).split('\r\n');
+			pending = lines.pop()!;
+			for (const line of lines) {
+				if (data) {
+					if (line !== '.') data.push(line.replace(/^\./, ''));
+					else {
+						letters.push({ to, data: data.join('\r\n') });
+						data = undefined;
+						answer('250 queued');
+					}
+				} else if (/^EHLO/i.test(line)) answer('250 stand-in');
+				else if (/^RCPT TO:/i.test(line)) {
+					to = /<(.*)>/.exec(line)![1]!;
+					answer('250 ok');
+				} else if (/^DATA$/i.test(line)) {
+					data = [];
+					answer('354 go on');
+				} else if (/^QUIT/i.test(line)) socket.end('221 bye\r\n');
+				else answer('250 ok');
+			}
+		});
+		answer('220 stand-in ready');
+	});
+	await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+	const { port } = server.address() as { port: number };
+	/** The newest letter to an address, its quoted-printable undone, once it has this in it. */
+	const letter = async (address: string, containing: string) => {
+		const found = () =>
+			letters
+				.filter((l) => l.to === address)
+				.map((l) => l.data.replaceAll('=\r\n', '').replaceAll('=3D', '='))
+				.findLast((text) => text.includes(containing));
+		await expect.poll(found, { timeout: 20_000 }).toBeTruthy();
+		return found()!;
+	};
+	return { port, letter, close: () => server.close() };
+}
+
+test('sends email: a test, books to an e-reader, and a forgotten password', async ({ page }) => {
+	const mail = await mailServer();
+	const signedIn = await page.request.post('/api/v1/auth/login', {
+		data: { username: 'admin', password: PASSWORD, token_delivery: 'body' }
+	});
+	const headers = { authorization: `Bearer ${(await signedIn.json()).access_token}` };
+	let person: string | undefined;
+	const narrow = async () => {
+		await page.setViewportSize({ width: 320, height: 800 });
+		expect(await sideways(page)).toBeLessThanOrEqual(0);
+		await accessible(page);
+		await page.setViewportSize({ width: 1280, height: 800 });
+	};
+
+	try {
+		await page.context().clearCookies();
+		await signIn(page, 'admin');
+		await page.goto('/settings/mail');
+		await accessible(page);
+		await page.getByLabel('Server', { exact: true }).fill('127.0.0.1');
+		await page.getByLabel('Security', { exact: true }).selectOption('none');
+		await page.getByLabel('Port', { exact: true }).fill(String(mail.port));
+		await page.getByLabel("Sender's address").fill('books@example.com');
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByRole('status')).toContainText('Saved.');
+		await page.getByLabel('Send a test message to').fill('someone@example.com');
+		await page.getByRole('button', { name: 'Send test' }).click();
+		await expect(page.getByText('The mail server accepted the message.')).toBeVisible();
+		await mail.letter('someone@example.com', 'Shelfphonic');
+		await narrow();
+
+		const made = await page.request.post('/api/v1/users', {
+			headers,
+			data: {
+				username: 'forgetful',
+				password: PASSWORD,
+				role: 'user',
+				can_download: true,
+				can_edit: false,
+				all_libraries: true
+			}
+		});
+		expect(made.ok()).toBe(true);
+		person = (await made.json()).id;
+		await page.context().clearCookies();
+		await signIn(page, 'forgetful');
+
+		await page.goto('/settings/email');
+		await accessible(page);
+		await page.getByLabel('Email address', { exact: true }).fill('forgetful@example.com');
+		await page.getByLabel('Your password').first().fill(PASSWORD);
+		await page.getByRole('button', { name: 'Send a code' }).click();
+		const confirmation = await mail.letter('forgetful@example.com', 'within an hour:');
+		const code = confirmation.split('within an hour:')[1]!.trim().split(/\s/)[0]!;
+		await page.getByLabel('Code from the email').fill(code);
+		await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+		await expect(page.getByText('Your address is confirmed.')).toBeVisible();
+		await page.getByLabel('A book I asked for is answered').check();
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.getByText('Saved.')).toBeVisible();
+
+		await page.getByLabel('Device name').fill('Kindle');
+		await page.getByLabel("Device's email address").fill('reader_1@kindle.com');
+		await page.getByRole('button', { name: 'Add e-reader' }).click();
+		await expect(page.getByRole('list', { name: 'Your e-readers' })).toContainText('Kindle');
+		await narrow();
+
+		await page.goto('/library?q=Emma');
+		await page.getByRole('link', { name: /Emma/ }).first().click();
+		await page.getByRole('button', { name: 'Send to Kindle' }).click();
+		await expect(page.getByText('Queued for Kindle.')).toBeVisible();
+		await narrow();
+		await mail.letter('reader_1@kindle.com', 'filename="Emma.pdf"');
+		await page.goto('/settings/email');
+		await expect(page.getByRole('list', { name: 'Sent books' })).toContainText(
+			'Accepted by the mail server'
+		);
+		await narrow();
+
+		await page.context().clearCookies();
+		await page.goto('/login');
+		await page.getByRole('link', { name: 'Forgot your password?' }).click();
+		await accessible(page);
+		await page.getByLabel('Username or email address').fill('forgetful');
+		await page.getByRole('button', { name: 'Send a link' }).click();
+		await expect(page.getByRole('status')).toContainText('a link is on its way');
+		await narrow();
+
+		const reset = await mail.letter('forgetful@example.com', '/reset-password#');
+		const link = /http:\/\/localhost:14284\/reset-password#\S+/.exec(reset)![0];
+		await page.goto(link);
+		await expect(page).toHaveURL('http://localhost:14284/reset-password');
+		await narrow();
+		const changed = 'another horse entirely';
+		await page.getByLabel('New password', { exact: true }).fill(changed);
+		await page.getByLabel('New password again').fill(changed);
+		await page.getByRole('button', { name: 'Set password' }).click();
+		await expect(page.getByRole('status')).toContainText('Your password has been changed');
+
+		// A link works once.
+		await page.goto('about:blank');
+		await page.goto(link);
+		await page.getByLabel('New password', { exact: true }).fill(changed);
+		await page.getByLabel('New password again').fill(changed);
+		await page.getByRole('button', { name: 'Set password' }).click();
+		await expect(page.getByRole('alert')).toBeVisible();
+
+		await page.goto('/login');
+		await page.getByLabel('Username').fill('forgetful');
+		await page.getByLabel('Password', { exact: true }).fill(changed);
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+	} finally {
+		if (person) await page.request.delete(`/api/v1/users/${person}`, { headers });
+		await page.request.delete('/api/v1/email', { headers });
+		mail.close();
+	}
+});
+
+// Last, because it changes a book's chapters and track order.
+test('edits chapters and track order, and makes one file from the tracks', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/library?q=Alice');
+	await page.getByRole('link', { name: /Alice/ }).click();
+	await page.getByRole('link', { name: 'Audiobook tools' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Audiobook tools' })).toBeVisible();
+	await expect(page.getByText('Nothing looks wrong.')).toBeVisible();
+	await accessible(page);
+
+	const first = page.getByRole('group', { name: 'Chapter 1' });
+	await first.getByLabel('Name of chapter 1').fill('Down the hole');
+	await first.getByLabel('Starts').fill('soon');
+	await page.getByRole('button', { name: 'Save chapters' }).click();
+	await expect(page.getByRole('alert')).toContainText("can't be read");
+	await first.getByLabel('Starts').fill('0:00');
+	await page.getByRole('button', { name: 'Save chapters' }).click();
+	await expect(page.getByText('Chapters saved.')).toBeVisible();
+	await expect(page.getByText('scans leave them alone')).toBeVisible();
+
+	// By keyboard.
+	await page.getByRole('button', { name: 'Move 2.mp3 up' }).press('Enter');
+	await page.getByRole('button', { name: 'Save order' }).click();
+	await expect(page.getByText('Track order saved.')).toBeVisible();
+	await expect(page.getByLabel('Name of chapter 1')).toHaveValue('The Pool of Tears');
+	await expect(page.getByLabel('Name of chapter 2')).toHaveValue('Down the hole');
+
+	await page.getByLabel('Even out the loudness').check();
+	await page.getByRole('button', { name: 'Combine into one M4B' }).click();
+	const download = page.getByRole('link', { name: 'Download Alice.m4b' });
+	await expect(download).toBeVisible({ timeout: 30_000 });
+	const saved = page.waitForEvent('download');
+	await download.click();
+	expect((await saved).suggestedFilename()).toBe('Alice.m4b');
+
+	await page.setViewportSize({ width: 320, height: 800 });
+	expect(await sideways(page)).toBeLessThanOrEqual(0);
+	await accessible(page);
+
+	// Both edits can be given back to the files.
+	const restore = async (section: string) => {
+		const area = page.getByRole('region', { name: section });
+		await area.getByRole('button', { name: 'Restore from the files' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click();
+	};
+	await restore('Track order');
+	await expect(page.getByLabel('Name of chapter 1')).toHaveValue('Down the hole', {
+		timeout: 20_000
+	});
+	await restore('Chapters');
+	await expect(page.getByLabel('Name of chapter 1')).toHaveValue('The Rabbit-Hole', {
+		timeout: 20_000
+	});
 });

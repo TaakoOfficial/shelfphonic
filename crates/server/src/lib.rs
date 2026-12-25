@@ -4,6 +4,7 @@ mod abs;
 mod annotations;
 mod api;
 mod archive;
+mod audiobook;
 mod audit;
 pub mod auth;
 mod backups;
@@ -11,10 +12,14 @@ mod bookmarks;
 pub mod catalog;
 pub mod config;
 mod content;
+mod dashboard;
 pub mod db;
 mod delivery;
+mod email;
+mod ereaders;
 pub mod error;
 mod fonts;
+mod format;
 mod goals;
 mod home;
 mod import;
@@ -37,6 +42,7 @@ mod secrets;
 mod smart;
 mod statistics;
 mod streams;
+mod tap;
 mod transcode;
 mod watch;
 mod web;
@@ -68,6 +74,7 @@ pub struct App {
     importing: tokio::sync::Mutex<()>,
     started_at: i64,
     metrics: metrics::Metrics,
+    dashboard: dashboard::Dashboard,
     backups: backups::Status,
     changes: broadcast::Sender<Change>,
     /// One place for each conversion that may run.
@@ -83,6 +90,11 @@ pub struct App {
     streams: streams::Streams,
     content: content::Content,
     webhooks: webhooks::Webhooks,
+    mail: email::Mailer,
+    /// One place for each password recovery being worked on.
+    recovering: Arc<tokio::sync::Semaphore>,
+    /// Who has asked for a link lately.
+    recoveries: auth::Limiter,
 }
 
 /// Something that open apps want to hear about.
@@ -115,6 +127,11 @@ impl App {
             .with_context(|| format!("cannot write to {}", config.data_dir.display()))?;
         std::fs::create_dir_all(config.tool_dir())
             .with_context(|| format!("cannot write to {}", config.data_dir.display()))?;
+        // Made here only inside the data folder. A folder an administrator named is theirs.
+        if config.output_dir.is_none() {
+            std::fs::create_dir_all(config.output_root())
+                .with_context(|| format!("cannot write to {}", config.data_dir.display()))?;
+        }
         import::clear(&config.imports_dir()).context("cannot remove old uploads")?;
         let db = Db::open(&config.database_path()).await?;
         let app = Arc::new(Self {
@@ -128,6 +145,7 @@ impl App {
             importing: tokio::sync::Mutex::default(),
             started_at: db::now_ms(),
             metrics: metrics::Metrics::default(),
+            dashboard: dashboard::Dashboard::default(),
             backups: backups::Status::default(),
             changes: broadcast::channel(256).0,
             transcodes: Arc::new(tokio::sync::Semaphore::new(config.max_transcodes)),
@@ -139,15 +157,23 @@ impl App {
             streams: streams::Streams::default(),
             content: content::Content::new(&config)?,
             webhooks: webhooks::Webhooks::new(&config)?,
+            mail: email::Mailer::new(&config)?,
+            recovering: Arc::new(tokio::sync::Semaphore::new(8)),
+            recoveries: auth::Limiter::default(),
             config,
             db,
         });
         tokio::spawn(webhooks::work(Arc::downgrade(&app)));
+        ereaders::forget_interrupted(&app).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+        email::start(&app);
         let recovered = app.jobs.recover().await?;
         if recovered > 0 {
             tracing::info!(recovered, "continuing jobs interrupted by the last shutdown");
         }
         tokio::spawn(jobs::work(Arc::downgrade(&app)));
+        tokio::spawn(dashboard::work(Arc::downgrade(&app)));
+        app.jobs.audio.recover(&app).await?;
+        tokio::spawn(audiobook::jobs::work(Arc::downgrade(&app)));
         if app.config.backup_interval_hours > 0 {
             tokio::spawn(backups::work(Arc::downgrade(&app)));
         }

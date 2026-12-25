@@ -18,17 +18,20 @@ the browser.
 | `SHELFPHONIC_BACKUP_S3_ACCESS_KEY` | none | The key's ID. |
 | `SHELFPHONIC_BACKUP_S3_SECRET_KEY` | none | The key's secret. |
 | `SHELFPHONIC_BACKUP_S3_PRUNE` | `true` | Whether old copies are removed from the bucket. `false` leaves that to the bucket's own rules. |
+| `SHELFPHONIC_OUTPUT_DIR` | `output` in the data folder | Where the [audiobook tools](#output-folder) write new files |
 | `SHELFPHONIC_LISTEN` | `127.0.0.1:8484` (`0.0.0.0:8484` in the container) | Address and port |
 | `SHELFPHONIC_TRUSTED_PROXIES` | none | Addresses or networks, separated by commas, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. See [Installation](../installation/README.md#tell-shelfphonic-about-the-proxy). |
 | `SHELFPHONIC_MEDIA_ROOTS` | none | Folders, separated by commas. When set, libraries must be inside one of them. |
 | `SHELFPHONIC_SETUP_TOKEN` | none | When set, creating the first account requires this value |
 | `SHELFPHONIC_METRICS_TOKEN` | none | At least 16 characters. When set, [`/metrics`](#metrics) answers requests that carry it. |
+| `SHELFPHONIC_HISTORY_DAYS` | 7 | Days that the [server page](../user-guide.md#activity) keeps its record of traffic and failed requests in the database, at most 90. 0 keeps it in memory only and removes what was there. |
 | `SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR` | `false` | `true` keeps administrators from [administering](../user-guide.md#two-step-sign-in) until they have two-step sign-in, or signed in with a passkey |
 | `SHELFPHONIC_APP_API` | `true` | `false` turns off the [API for Audiobookshelf apps](../abs-compatibility/README.md) |
 | `SHELFPHONIC_OUTBOUND_ALLOW` | none | Addresses or networks, separated by commas, on your own network that an S3 or WebDAV server may be at, such as `192.168.1.10`. Public addresses need no entry. Link-local and cloud metadata addresses are always refused. |
-| `SHELFPHONIC_PUBLIC_URL` | none | The address people use, such as `https://books.example.com`, with no path. Needed for [passkeys](../user-guide.md#passkeys), which also require https (or `localhost`) and a host name rather than an IP address, and for [signing in with a provider](../user-guide.md#signing-in-with-a-provider). |
+| `SHELFPHONIC_PUBLIC_URL` | none | The address people use, such as `https://books.example.com`, with no path. Needed for [passkeys](../user-guide.md#passkeys), which also require https (or `localhost`) and a host name rather than an IP address, for [signing in with a provider](../user-guide.md#signing-in-with-a-provider), and for [resetting passwords by email](../user-guide.md#forgotten-passwords). |
 | `SHELFPHONIC_OIDC_ALLOW` | none | Addresses or networks, separated by commas, on your own network that the OpenID Connect provider may be at. Public providers need no entry and must use https; plain http is only ever sent to a listed address. |
 | `SHELFPHONIC_WEBHOOK_ALLOW` | none | The same, for [webhooks](../user-guide.md#webhooks). Public receivers need no entry and must use https; plain http is only ever sent to a listed address. |
+| `SHELFPHONIC_SMTP_ALLOW` | none | Addresses or networks, separated by commas, on your own network that the [mail server](../user-guide.md#email) may be at. Public servers need no entry. Sending without TLS only reaches listed addresses. |
 | `SHELFPHONIC_OPENLIBRARY_URL`, `SHELFPHONIC_OPENLIBRARY_COVERS_URL` | `https://openlibrary.org`, `https://covers.openlibrary.org` | Where [looked-up details](../user-guide.md#looking-up-details) come from. Only needed for testing against a stand-in. Nothing is asked until an administrator turns it on. |
 | `SHELFPHONIC_GUTENBERG_MIRROR_URL` | `https://gutenberg.pglaf.org` | The Project Gutenberg mirror that [added books](../user-guide.md#adding-free-books) come from. Use a mirror, not the main site, which forbids automated use. |
 | `SHELFPHONIC_STANDARD_EBOOKS_URL`, `SHELFPHONIC_LIBRIVOX_URL` | `https://standardebooks.org`, `https://librivox.org` | The other sources of free books. Only needed for testing against a stand-in. Nothing is asked of a source until an administrator turns it on. |
@@ -47,6 +50,18 @@ the browser.
 | `SHELFPHONIC_LOG_FORMAT` | `text` | `text` or `json` |
 
 `docker-compose.yml` also reads `SHELFPHONIC_PORT`, the port on your computer. The default is 8484.
+
+## Output folder
+
+The [audiobook tools](../user-guide.md#audiobook-tools) write every new file below this folder, as
+`Author/Title [id]`, and replace nothing. A folder you set must already exist and be writable by
+the server; the default is made at start. The server never removes what is there, and there is no
+limit on its size, so give a large library a disk with room. A new file needs about as much space
+as the book, and a little more while it is made.
+
+In Docker, mount a folder and name it, for example `./made:/output` under `volumes` and
+`SHELFPHONIC_OUTPUT_DIR=/output`. Keep it outside your library folders unless you want the next
+scan to add the new files as books.
 
 ## Commands
 
@@ -72,6 +87,7 @@ to Shelfphonic does not open it.
 | --- | --- |
 | `shelfphonic_http_requests_total` | Requests answered, by method and class of status |
 | `shelfphonic_http_request_duration_seconds` | Histogram of the time until an answer started; sending a file is not included |
+| `shelfphonic_http_response_bytes_total` | Bytes of response bodies sent, without headers |
 | `shelfphonic_sign_ins_total` | Sign-ins that succeeded and that were refused |
 | `shelfphonic_accounts`, `_sessions`, `_libraries`, `_books` | How much there is |
 | `shelfphonic_storage_offline` | Library folders that can't be reached |

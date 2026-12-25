@@ -15,7 +15,7 @@ token works once. Browsers receive theirs in an HttpOnly cookie. Other clients p
 **API keys.** A script sends `Authorization: Bearer shp_…` instead, a
 [key](../user-guide.md#api-keys) its owner made. It reaches `…/auth/me` and the parts for the
 library, podcasts, lists, listening, requests, content, matching, scans and statistics, with its
-owner's permissions. Everything about accounts and signing in, `…/imports` and `…/webhooks` answer
+owner's permissions. Everything about accounts and signing in, `…/imports`, `…/webhooks`, `…/email` and `…/ereaders` answer
 403 `api_key_not_allowed`, and a read-only key answers 403 `api_key_read_only` to anything but
 `GET` and `HEAD`. An unknown, expired or revoked key answers 401. Keys are made and revoked at
 `/api/v1/auth/api-keys` by a signed-in person.

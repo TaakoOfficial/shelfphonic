@@ -27,6 +27,8 @@ pub struct SignInMethods {
     /// Where passkeys work, such as `https://books.example.com`. Null if they are off.
     passkey_origin: Option<String>,
     provider: Option<ProviderButton>,
+    /// Whether a forgotten password can be reset by email.
+    password_reset: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -131,7 +133,8 @@ pub async fn methods(State(app): State<Shared>) -> Result<Private<SignInMethods>
         label,
         start_url: format!("{origin}/api/v1/auth/oidc/start"),
     });
-    Ok(Private(SignInMethods { passkey_origin: passkey_origin(&app), provider }))
+    let password_reset = super::account::can_recover(&app).await?;
+    Ok(Private(SignInMethods { passkey_origin: passkey_origin(&app), provider, password_reset }))
 }
 
 /// How your account can be signed in to

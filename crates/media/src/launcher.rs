@@ -11,7 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 
-use tokio::process::{ChildStderr, ChildStdout, Command};
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 
 #[cfg(unix)]
 pub use confine::run;
@@ -30,6 +30,8 @@ pub struct ToolChild {
     child: Box<dyn process_wrap::tokio::ChildWrapper>,
     #[cfg(not(windows))]
     child: tokio::process::Child,
+    /// Only for a command that was given a pipe to read from.
+    pub stdin: Option<ChildStdin>,
     pub stdout: Option<ChildStdout>,
     pub(crate) stderr: Option<ChildStderr>,
 }
@@ -40,14 +42,21 @@ impl ToolChild {
         {
             use process_wrap::tokio::{CommandWrap, JobObject, KillOnDrop};
             let mut child = CommandWrap::from(command).wrap(KillOnDrop).wrap(JobObject).spawn()?;
-            Ok(Self { stdout: child.stdout().take(), stderr: child.stderr().take(), child })
+            let stdin = child.stdin().take();
+            Ok(Self { stdin, stdout: child.stdout().take(), stderr: child.stderr().take(), child })
         }
         #[cfg(not(windows))]
         {
             let mut command = command;
             let mut child = command.kill_on_drop(true).spawn()?;
-            Ok(Self { stdout: child.stdout.take(), stderr: child.stderr.take(), child })
+            let stdin = child.stdin.take();
+            Ok(Self { stdin, stdout: child.stdout.take(), stderr: child.stderr.take(), child })
         }
+    }
+
+    /// What the tool writes about its troubles, if it was given a pipe for it.
+    pub fn stderr_pipe(&mut self) -> Option<ChildStderr> {
+        self.stderr.take()
     }
 
     pub async fn wait(&mut self) -> io::Result<ExitStatus> {
@@ -96,6 +105,15 @@ pub enum Reach<'a> {
     File(&'a Path),
     /// A server on this machine's loopback address.
     Loopback(u16),
+    /// Named files to read and one file, which must already exist, to write. Only for putting
+    /// a new file together. See docs/decisions/0042-audiobook-tools.md.
+    Write {
+        /// Full paths. The first is the one that may come from a library.
+        read: &'a [&'a Path],
+        write: &'a Path,
+        /// The most the file may grow to.
+        most: u64,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -138,6 +156,13 @@ impl Launcher {
                     }
                     Reach::Loopback(port) => {
                         command.arg(format!("--connect={port}"));
+                    }
+                    Reach::Write { read, write, most } => {
+                        for (index, path) in read.iter().enumerate() {
+                            command.arg(if index == 0 { "--read" } else { "--also-read" }).arg(path);
+                        }
+                        command.arg("--write").arg(write);
+                        command.arg(format!("--write-limit={most}"));
                     }
                 }
                 command.arg("--").arg(tool);

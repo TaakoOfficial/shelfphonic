@@ -306,12 +306,15 @@ pub async fn file(
     }
     let id = file;
     let file = catalog::file_location(&app.db.read, &viewer, &id).await?;
+    let audio = delivery::content_type(&file.format).starts_with("audio/");
     let mut held = None;
     if !viewer.can_download() {
-        if !delivery::content_type(&file.format).starts_with("audio/") {
+        if !audio {
             return Err(AppError::forbidden().into());
         }
         held = Some(app.streams.claim(&viewer, &catalog::edition_of_file(&app.db.read, &id).await?)?);
+    } else if audio {
+        held = Some(app.streams.joining(&viewer, &catalog::edition_of_file(&app.db.read, &id).await?));
     }
     let response = delivery::serve(&app, file, "inline", &headers).await?;
     Ok(match held {

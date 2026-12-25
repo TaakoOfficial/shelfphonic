@@ -39,6 +39,9 @@ growing of any file, 64 open files, no core dump.
 Both are applied as far as the kernel allows, and the log says at start what that is.
 `SHELFPHONIC_TOOL_SANDBOX=false` turns these two off, and nothing else.
 
+Putting a new file together for the [audiobook tools](0042-audiobook-tools.md#what-the-launcher-gained)
+is the one step that may write: a single file, up to a size limit.
+
 ## Why a runner
 
 Limits set on a child after it has started leave a moment without them, and setting them between

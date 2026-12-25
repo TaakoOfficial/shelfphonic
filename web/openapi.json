@@ -10,6 +10,161 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/audio-jobs/{id}": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "One job",
+        "operationId": "audiobooks_job",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioJob"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/audio-jobs/{id}/cancel": {
+      "post": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Stop a job. What it had not finished is removed.",
+        "operationId": "audiobooks_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioJob"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/audio-jobs/{id}/files/{index}": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Download a file a job made. Supports byte ranges.",
+        "operationId": "audiobooks_output",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "206": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {}
+        }
+      }
+    },
     "/api/v1/auth/api-keys": {
       "get": {
         "tags": [
@@ -238,6 +393,161 @@
         }
       }
     },
+    "/api/v1/auth/email": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Your email address and notifications",
+        "operationId": "account_email",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Set your email address",
+        "description": "A code is sent to it. The address counts once the code is confirmed.",
+        "operationId": "account_set_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetEmail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailStatus"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/email/confirm": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Confirm your email address",
+        "operationId": "account_confirm_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmEmail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/email/remove": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Remove your email address",
+        "operationId": "account_remove_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveEmail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -355,6 +665,28 @@
         "security": [
           {}
         ]
+      }
+    },
+    "/api/v1/auth/notifications": {
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Choose what you are told by email",
+        "operationId": "account_set_notifications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {}
+        }
       }
     },
     "/api/v1/auth/oidc/callback": {
@@ -927,6 +1259,94 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/auth/recovery": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Ask for a link to set a new password",
+        "description": "The answer is the same whether or not there is such an account.",
+        "operationId": "account_recover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/auth/recovery/reset": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Set a new password with a mailed link",
+        "description": "Signs the account out everywhere and revokes its app passwords and API keys. Sign in\nafterwards with the new password.",
+        "operationId": "account_reset_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
       }
     },
     "/api/v1/auth/refresh": {
@@ -1730,6 +2150,27 @@
         }
       }
     },
+    "/api/v1/dashboard": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "What the server is doing and how it is, measured now",
+        "description": "For administrators, and closed to API keys: it names accounts and what they play on.\nA value the system can't measure is null.",
+        "operationId": "system_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/editions/{id}": {
       "patch": {
         "tags": [
@@ -2034,6 +2475,139 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/editions/{id}/audio": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "An audiobook's files, chapters, what looks wrong and its jobs. For people who may edit.",
+        "operationId": "audiobooks_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiobookView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/editions/{id}/audio-jobs": {
+      "post": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Start work on an audiobook's files. New files go to the output folder; originals are only\nread.",
+        "operationId": "audiobooks_start",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioJob"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2441,6 +3015,73 @@
         }
       }
     },
+    "/api/v1/editions/{id}/chapters": {
+      "put": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Replace the chapters. Scans then leave them alone. No file is changed.",
+        "operationId": "audiobooks_chapters",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChaptersInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiobookView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/editions/{id}/download": {
       "get": {
         "tags": [
@@ -2823,6 +3464,226 @@
         }
       }
     },
+    "/api/v1/editions/{id}/track-order": {
+      "put": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Set the order of the tracks. Scans then keep it. No file is changed.",
+        "description": "Chapters move with their files. Saved places are times in the book, and stay as they are.",
+        "operationId": "audiobooks_track_order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiobookView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email": {
+      "get": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Outgoing email",
+        "operationId": "email_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Set up outgoing email",
+        "operationId": "email_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailSettingsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Forget the mail server",
+        "operationId": "email_remove",
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email/test": {
+      "post": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Send a test message",
+        "description": "Tries once, with the saved settings, and says how it went.",
+        "operationId": "email_test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestMail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/episodes/{id}": {
       "get": {
         "tags": [
@@ -3146,6 +4007,230 @@
           },
           "416": {},
           "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ereaders": {
+      "get": {
+        "tags": [
+          "ereaders"
+        ],
+        "summary": "Your e-readers",
+        "operationId": "ereaders_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ereaders"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "ereaders"
+        ],
+        "summary": "Add an e-reader",
+        "operationId": "ereaders_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ereader"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ereaders/sends": {
+      "get": {
+        "tags": [
+          "ereaders"
+        ],
+        "summary": "What you sent lately, and how it went",
+        "operationId": "ereaders_history",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Sending"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ereaders/{id}": {
+      "delete": {
+        "tags": [
+          "ereaders"
+        ],
+        "summary": "Remove an e-reader",
+        "operationId": "ereaders_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ereaders/{id}/send": {
+      "post": {
+        "tags": [
+          "ereaders"
+        ],
+        "summary": "Send a book to one of your e-readers",
+        "description": "The book is queued. `accepted` later means the mail server took it, which is all that is\nknown.",
+        "operationId": "ereaders_send",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendBook"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sending"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -8678,6 +9763,96 @@
           "skip"
         ]
       },
+      "ActivePlayback": {
+        "type": "object",
+        "required": [
+          "account",
+          "paused",
+          "started_at",
+          "sent_bytes"
+        ],
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "bytes_per_second": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Over the last measured interval. A player may fetch far ahead of what is heard.",
+            "minimum": 0
+          },
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The app's name, or else what the sign-in called itself, such as a browser's name."
+          },
+          "converted": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it is converted as it is sent. None until something has been sent."
+          },
+          "converted_bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Bits a second the server converts to.",
+            "minimum": 0
+          },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As an app described the device it runs on. Browsers don't."
+          },
+          "file_bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bits a second of the original, as read from the file."
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The format of the file. None until something of it has been sent from here."
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "sent_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlayingFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AddEditions": {
         "type": "object",
         "required": [
@@ -8918,6 +10093,261 @@
           "koreader"
         ]
       },
+      "AudioFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "format",
+          "size"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the file could not be read, if it could not."
+          },
+          "format": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AudioJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "edition_id",
+          "kind",
+          "state",
+          "progress",
+          "files",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "edition_id": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutputFile"
+            }
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AudioJobKind"
+          },
+          "progress": {
+            "type": "integer",
+            "format": "int64",
+            "description": "From 0 to 1000."
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState",
+            "description": "Never `paused`."
+          }
+        }
+      },
+      "AudioJobKind": {
+        "type": "string",
+        "enum": [
+          "combine",
+          "embed",
+          "check",
+          "restore_chapters",
+          "restore_tracks"
+        ]
+      },
+      "AudioJobRequest": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "bitrate_kbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "32 to 192 when combining. Left out, 64 for each channel.",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AudioJobKind"
+          },
+          "normalise": {
+            "type": "boolean",
+            "description": "Even out loudness. Only when combining, which encodes the audio again."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AudiobookView": {
+        "type": "object",
+        "required": [
+          "edition_id",
+          "work_id",
+          "title",
+          "present",
+          "duration_ms",
+          "chapters_locked",
+          "track_order_locked",
+          "files",
+          "chapters",
+          "issues",
+          "jobs"
+        ],
+        "properties": {
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterMark"
+            }
+          },
+          "chapters_locked": {
+            "type": "boolean",
+            "description": "Whether the chapters were edited by hand, which scans then leave alone."
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "edition_id": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioFile"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "description": "What looks wrong. Empty when nothing does."
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioJob"
+            },
+            "description": "Newest first."
+          },
+          "output_folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where new files go on the server. Only shown to administrators."
+          },
+          "present": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "track_order_locked": {
+            "type": "boolean"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        }
+      },
+      "Bandwidth": {
+        "type": "object",
+        "required": [
+          "sent_bytes"
+        ],
+        "properties": {
+          "interval_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "kept_peak": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The fastest interval in what is kept in the database."
+          },
+          "kept_sent_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "now": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes a second over the last interval, or None before the first one is over.",
+            "minimum": 0
+          },
+          "peak": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The fastest interval since the server started.",
+            "minimum": 0
+          },
+          "sent_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "Book": {
         "type": "object",
         "required": [
@@ -9148,6 +10578,44 @@
         },
         "additionalProperties": false
       },
+      "CacheUse": {
+        "type": "object",
+        "required": [
+          "used_bytes",
+          "limit_bytes",
+          "copies",
+          "hits",
+          "misses"
+        ],
+        "properties": {
+          "copies": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "hits": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Times a local copy was wanted and there, and not there, since startup.",
+            "minimum": 0
+          },
+          "limit_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "misses": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "ChangeList": {
         "type": "object",
         "description": "Fields left out stay as they are.",
@@ -9229,6 +10697,70 @@
           }
         }
       },
+      "ChapterInput": {
+        "type": "object",
+        "description": "One chapter as a person saves it.",
+        "required": [
+          "title",
+          "start_ms"
+        ],
+        "properties": {
+          "end_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Left out, it is where the next chapter starts, or the end of the book."
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChapterMark": {
+        "type": "object",
+        "required": [
+          "title",
+          "start_ms",
+          "end_ms"
+        ],
+        "properties": {
+          "end_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "From the start of the book."
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChaptersInput": {
+        "type": "object",
+        "required": [
+          "chapters"
+        ],
+        "properties": {
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterInput"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "Colour": {
         "type": "string",
         "enum": [
@@ -9254,6 +10786,19 @@
           },
           "value": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfirmEmail": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code that was sent to the address."
           }
         },
         "additionalProperties": false
@@ -9546,6 +11091,66 @@
           }
         ]
       },
+      "DatabaseHealth": {
+        "type": "object",
+        "required": [
+          "backup_interval_hours"
+        ],
+        "properties": {
+          "backup_interval_hours": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "free_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Space inside the file that is free to be used again."
+          },
+          "last_backup_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "read_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "None if it could not be read, or written to."
+          },
+          "wal_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Changes not yet folded into the database file.",
+            "minimum": 0
+          },
+          "write_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "Day": {
         "type": "object",
         "required": [
@@ -9658,6 +11263,37 @@
           }
         },
         "additionalProperties": false
+      },
+      "Disk": {
+        "type": "object",
+        "required": [
+          "holds"
+        ],
+        "properties": {
+          "free_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What of the server's is on this disk: `Server data`, and names of libraries."
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          }
+        }
       },
       "Download": {
         "type": "string",
@@ -9874,6 +11510,36 @@
           "missing"
         ]
       },
+      "EmailStatus": {
+        "type": "object",
+        "required": [
+          "available",
+          "notifications"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The confirmed address."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether this server sends mail. Without it an address can't be confirmed."
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/NotificationPreferences"
+          },
+          "pending": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An address waiting for its code."
+          }
+        }
+      },
       "Episode": {
         "type": "object",
         "required": [
@@ -10066,6 +11732,57 @@
         },
         "additionalProperties": false
       },
+      "Ereader": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "address",
+          "created_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Ereaders": {
+        "type": "object",
+        "description": "What sending can do for this person, and where to.",
+        "required": [
+          "available",
+          "max_bytes",
+          "devices"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Mail is set up and this account may download."
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ereader"
+            }
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The largest file that is sent, in bytes.",
+            "minimum": 0
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -10103,6 +11820,45 @@
           "request.answered",
           "backup.failed"
         ]
+      },
+      "Failure": {
+        "type": "object",
+        "description": "A request that failed. It names no account, book or address.",
+        "required": [
+          "at",
+          "method",
+          "route",
+          "status",
+          "stream"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The API's error code, or `interrupted` for an answer that broke off."
+          },
+          "method": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string",
+            "description": "The pattern of the address, such as `/api/v1/files/{id}/stream`."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stream": {
+            "type": "boolean",
+            "description": "Whether this was about playing something."
+          }
+        }
       },
       "FavouritePerson": {
         "type": "object",
@@ -10485,6 +12241,32 @@
             "minimum": 0
           }
         }
+      },
+      "Issue": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/IssueCode"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "IssueCode": {
+        "type": "string",
+        "enum": [
+          "no_chapters",
+          "gap",
+          "overlap",
+          "out_of_range",
+          "corrupt",
+          "duplicate"
+        ]
       },
       "ItemState": {
         "type": "string",
@@ -10984,6 +12766,192 @@
             "description": "Whether searches may be sent to Open Library."
           }
         }
+      },
+      "Machine": {
+        "type": "object",
+        "description": "A reading is `None` where the system doesn't give it.",
+        "properties": {
+          "cpu_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "Percent of all processors in use over the last interval."
+          },
+          "memory_total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "memory_used_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "processors": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "server_cpu_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "Percent of one processor that the server itself used over the last interval."
+          },
+          "server_memory_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Memory the server itself holds, without the media tools it starts.",
+            "minimum": 0
+          }
+        }
+      },
+      "MailPage": {
+        "type": "object",
+        "properties": {
+          "public_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address put in links. Null until SHELFPHONIC_PUBLIC_URL is set, and until then\npasswords can't be reset by email."
+          },
+          "settings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MailSettings": {
+        "type": "object",
+        "description": "What an administrator set up. The password is never given back.",
+        "required": [
+          "host",
+          "port",
+          "security",
+          "has_password",
+          "from_address",
+          "from_name",
+          "enabled",
+          "max_attachment_mb"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "from_address": {
+            "type": "string"
+          },
+          "from_name": {
+            "type": "string"
+          },
+          "has_password": {
+            "type": "boolean",
+            "description": "Whether a password is stored and can still be read."
+          },
+          "host": {
+            "type": "string"
+          },
+          "max_attachment_mb": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The largest book that is sent, in megabytes."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "security": {
+            "$ref": "#/components/schemas/Security"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MailSettingsInput": {
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "security",
+          "from_address",
+          "from_name",
+          "enabled",
+          "max_attachment_mb"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "from_address": {
+            "type": "string"
+          },
+          "from_name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "host": {
+            "type": "string",
+            "maxLength": 253
+          },
+          "max_attachment_mb": {
+            "type": "integer",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave out to keep the stored one, which is only done while the server, the port, the\nsecurity and the user name stay as they are."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 65535,
+            "minimum": 1
+          },
+          "security": {
+            "$ref": "#/components/schemas/Security"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave out or empty for a server that asks for no sign-in."
+          }
+        },
+        "additionalProperties": false
       },
       "Match": {
         "type": "object",
@@ -11606,6 +13574,26 @@
         },
         "additionalProperties": false
       },
+      "NewDevice": {
+        "type": "object",
+        "required": [
+          "name",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The address the device's service takes books at.",
+            "maxLength": 254
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "NewDownload": {
         "type": "object",
         "required": [
@@ -11943,6 +13931,24 @@
           }
         }
       },
+      "NotificationPreferences": {
+        "type": "object",
+        "required": [
+          "request_answered",
+          "new_episodes"
+        ],
+        "properties": {
+          "new_episodes": {
+            "type": "boolean",
+            "description": "A podcast on this server has new episodes."
+          },
+          "request_answered": {
+            "type": "boolean",
+            "description": "A request of yours for a book was answered."
+          }
+        },
+        "additionalProperties": false
+      },
       "Op": {
         "type": "string",
         "enum": [
@@ -11965,6 +13971,24 @@
           }
         },
         "additionalProperties": false
+      },
+      "OutputFile": {
+        "type": "object",
+        "description": "A file a job made. Where it is stays on the server.",
+        "required": [
+          "name",
+          "size"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
       },
       "OwnSignIn": {
         "type": "object",
@@ -12097,6 +14121,10 @@
         "properties": {
           "current_password": {
             "type": "string"
+          },
+          "keep_email": {
+            "type": "boolean",
+            "description": "Keeps the email address that password resets go to. Without this it is removed, with\nanything it was sent: someone else who knew the password may have set it."
           },
           "new_password": {
             "type": "string",
@@ -12252,6 +14280,24 @@
           }
         },
         "additionalProperties": false
+      },
+      "PlayingFrom": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`local`, `s3`, `webdav`, `download` (the server's copy of an episode) or `feed`."
+          },
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "Podcast": {
         "type": "object",
@@ -12826,6 +14872,20 @@
           }
         }
       },
+      "RecoveryRequest": {
+        "type": "object",
+        "required": [
+          "identifier"
+        ],
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "A user name or an email address.",
+            "maxLength": 254
+          }
+        },
+        "additionalProperties": false
+      },
       "RefreshRequest": {
         "type": "object",
         "properties": {
@@ -12839,6 +14899,108 @@
           }
         },
         "additionalProperties": false
+      },
+      "RemoveEmail": {
+        "type": "object",
+        "required": [
+          "current_password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Report": {
+        "type": "object",
+        "required": [
+          "taken_at",
+          "version",
+          "uptime_seconds",
+          "history_days",
+          "playing",
+          "bandwidth",
+          "machine",
+          "cache",
+          "storage",
+          "work",
+          "database",
+          "requests",
+          "stream_errors"
+        ],
+        "properties": {
+          "bandwidth": {
+            "$ref": "#/components/schemas/Bandwidth"
+          },
+          "cache": {
+            "$ref": "#/components/schemas/CacheUse"
+          },
+          "database": {
+            "$ref": "#/components/schemas/DatabaseHealth"
+          },
+          "disks": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Disk"
+            },
+            "description": "None if the system could not be asked."
+          },
+          "history_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days that traffic and failures are kept in the database.",
+            "minimum": 0
+          },
+          "machine": {
+            "$ref": "#/components/schemas/Machine"
+          },
+          "playing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivePlayback"
+            }
+          },
+          "requests": {
+            "$ref": "#/components/schemas/Requests"
+          },
+          "storage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorageHealth"
+            }
+          },
+          "stream_errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Failure"
+            }
+          },
+          "taken_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When this was put together."
+          },
+          "uptime_seconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/Work"
+          }
+        }
       },
       "RequestCandidate": {
         "type": "object",
@@ -12903,6 +15065,64 @@
             "type": "string"
           }
         }
+      },
+      "Requests": {
+        "type": "object",
+        "required": [
+          "answered",
+          "refused",
+          "failed",
+          "recent"
+        ],
+        "properties": {
+          "answered": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Since the server started.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Failure"
+            }
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ResetRequest": {
+        "type": "object",
+        "required": [
+          "token",
+          "new_password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For accounts with two-step sign-in. Without it the answer is `code_needed`."
+          },
+          "new_password": {
+            "type": "string",
+            "minLength": 10
+          },
+          "token": {
+            "type": "string",
+            "description": "From the link that was mailed."
+          }
+        },
+        "additionalProperties": false
       },
       "Role": {
         "type": "string",
@@ -13089,6 +15309,14 @@
           "shelves"
         ]
       },
+      "Security": {
+        "type": "string",
+        "enum": [
+          "tls",
+          "starttls",
+          "none"
+        ]
+      },
       "SeenRequests": {
         "type": "object",
         "required": [
@@ -13104,6 +15332,69 @@
           }
         },
         "additionalProperties": false
+      },
+      "SendBook": {
+        "type": "object",
+        "required": [
+          "edition_id"
+        ],
+        "properties": {
+          "edition_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SendState": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "sending",
+          "accepted",
+          "failed"
+        ]
+      },
+      "Sending": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "device",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "device": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed."
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SendState"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
       },
       "SeriesCover": {
         "type": "object",
@@ -13271,6 +15562,30 @@
           }
         }
       },
+      "SetEmail": {
+        "type": "object",
+        "description": "Changes to the address need the password, and a code where the account asks for one.",
+        "required": [
+          "address",
+          "current_password"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "maxLength": 254
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "SetupRequest": {
         "type": "object",
         "required": [
@@ -13313,6 +15628,9 @@
       "SignInMethods": {
         "type": "object",
         "description": "What the sign-in page can offer besides a password.",
+        "required": [
+          "password_reset"
+        ],
         "properties": {
           "passkey_origin": {
             "type": [
@@ -13320,6 +15638,10 @@
               "null"
             ],
             "description": "Where passkeys work, such as `https://books.example.com`. Null if they are off."
+          },
+          "password_reset": {
+            "type": "boolean",
+            "description": "Whether a forgotten password can be reset by email."
           },
           "provider": {
             "oneOf": [
@@ -13459,6 +15781,57 @@
           }
         }
       },
+      "StorageHealth": {
+        "type": "object",
+        "required": [
+          "library",
+          "kind",
+          "path",
+          "state",
+          "checked_at"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "latency_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How long it took to answer, when it did."
+          },
+          "library": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StorageState"
+          }
+        }
+      },
+      "StorageState": {
+        "type": "string",
+        "enum": [
+          "reachable",
+          "unreachable",
+          "resting",
+          "no_answer"
+        ]
+      },
       "Streaks": {
         "type": "object",
         "required": [
@@ -13562,12 +15935,59 @@
           }
         }
       },
+      "TestMail": {
+        "type": "object",
+        "required": [
+          "to"
+        ],
+        "properties": {
+          "to": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "additionalProperties": false
+      },
+      "TestResult": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "The mail server accepted the message."
+          }
+        }
+      },
       "TokenDelivery": {
         "type": "string",
         "enum": [
           "cookie",
           "body"
         ]
+      },
+      "TrackOrder": {
+        "type": "object",
+        "required": [
+          "file_ids"
+        ],
+        "properties": {
+          "file_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every file of the edition, once, in the order to play them."
+          }
+        },
+        "additionalProperties": false
       },
       "TwoFactorConfirmRequest": {
         "type": "object",
@@ -13794,6 +16214,23 @@
         },
         "additionalProperties": false
       },
+      "Waiting": {
+        "type": "object",
+        "required": [
+          "waiting",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "WaitingRequests": {
         "type": "object",
         "required": [
@@ -13912,6 +16349,55 @@
         "properties": {
           "secret": {
             "type": "string"
+          }
+        }
+      },
+      "Work": {
+        "type": "object",
+        "required": [
+          "scans",
+          "failed_scans",
+          "conversions",
+          "conversions_limit",
+          "episode_downloads",
+          "book_downloads",
+          "lookups"
+        ],
+        "properties": {
+          "book_downloads": {
+            "$ref": "#/components/schemas/Waiting"
+          },
+          "conversions": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "conversions_limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "episode_downloads": {
+            "$ref": "#/components/schemas/Waiting"
+          },
+          "failed_scans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "description": "The latest scans that failed, among the last fifty."
+          },
+          "lookups": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Runs looking up details of many books."
+          },
+          "scans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "description": "Scans that have not ended."
           }
         }
       },

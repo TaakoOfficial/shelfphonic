@@ -62,6 +62,11 @@ impl Remotes {
         })
     }
 
+    /// What the local copies of remote files take, and how often one was already there.
+    pub fn cache(&self) -> Arc<Cache> {
+        self.cache.clone()
+    }
+
     /// A provider for settings that are not saved, to see whether they work.
     pub fn try_out(&self, config: &S3Config) -> Result<S3Storage, S3Error> {
         S3Storage::new(config, &self.outbound)

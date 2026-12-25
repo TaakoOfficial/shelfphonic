@@ -389,7 +389,7 @@ async fn store_cover(bytes: Vec<u8>, dir: &Path) -> Option<StoredCover> {
 
 /// Track numbers decide the order only if every file has one and none repeat.
 /// Otherwise the file names do.
-fn order_tracks(files: &mut [ReadFile]) {
+pub(crate) fn order_tracks(files: &mut [ReadFile]) {
     let number = |f: &ReadFile| {
         let tags = &f.audio.as_ref()?.tags;
         Some((tags.disc.unwrap_or(1), tags.track?))
@@ -425,11 +425,12 @@ fn audio_tags(files: &[ReadFile]) -> BookTags {
 }
 
 /// Uses chapters inside the files; a file without any counts as one chapter.
-fn build_chapters(files: &[ReadFile]) -> Vec<(i64, i64, String)> {
+pub(crate) fn build_chapters<F: std::borrow::Borrow<ReadFile>>(files: &[F]) -> Vec<(i64, i64, String)> {
     let mut out: Vec<(i64, i64, String)> = Vec::new();
     let mut offset = 0;
     let several = files.len() > 1;
     for file in files {
+        let file = file.borrow();
         let Some(audio) = &file.audio else { continue };
         if audio.chapters.is_empty() && several {
             let title = audio.tags.track_title.clone().unwrap_or_else(|| {

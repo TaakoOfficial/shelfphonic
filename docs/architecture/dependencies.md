@@ -22,6 +22,7 @@ those as a choice, except the WebAuthn packages, which are under MPL-2.0 and nam
 | CBR comics | rar-reader, pinned to 0.1.0 | BSD-2-Clause |
 | Ebook details | encoding_rs, base64 | MIT/Apache-2.0, BSD-3-Clause |
 | Reading Project Gutenberg's catalogue | csv (with csv-core) | MIT/Unlicense |
+| Processor, memory and disk readings for the server page | sysinfo, `system` and `disk` only (with windows-sys or libc underneath), and http-body to count what is sent | MIT, MIT/Apache-2.0 |
 | Passkeys | webauthn-rs, webauthn-rs-proto (with webauthn-rs-core, webauthn-attestation-ca and crypto-glue) | MPL-2.0 |
 | OpenID Connect | openidconnect (with oauth2), url, http | MIT, MIT/Apache-2.0 |
 | QR code for two-step sign-in | qrcode, without its image features | MIT/Apache-2.0 |

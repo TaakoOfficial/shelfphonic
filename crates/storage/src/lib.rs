@@ -12,7 +12,7 @@ mod s3;
 mod webdav;
 
 pub use breaker::{Breaker, Guarded, Resting};
-pub use cache::{Cache, Cached};
+pub use cache::{Cache, CacheStats, Cached};
 pub use fetch::{FetchError, Fetched};
 pub use key::{InvalidKey, ObjectKey};
 pub use local::LocalStorage;

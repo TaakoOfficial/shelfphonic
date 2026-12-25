@@ -45,6 +45,8 @@ account to run.
   you can see, exported as Markdown or JSON
 - [Offline copies](docs/user-guide.md#without-a-connection) of books and podcast episodes in the
   browser, removed when you sign out. Tried in Chromium only.
+- [Audiobook tools](docs/user-guide.md#audiobook-tools): edit chapters and track order, a report of gaps,
+  damage and doubles, and new M4B files or tagged copies. Your own files are only read
 - One entry per book, holding its audiobook and ebook editions together
 - Search across titles, people, series, publishers and ISBNs that ignores accents and forgives
   misspellings
@@ -60,7 +62,9 @@ account to run.
   library because a network drive was offline
 - Two-step sign-in with an authenticator app, for those who want it
 - Passkeys, and signing in through your own OpenID Connect provider
-- Metrics for Prometheus, off unless you turn them on
+- A [server page for administrators](docs/user-guide.md#activity): what is playing, bandwidth,
+  processor, memory and disks, storage health and recent failures, all measured, none estimated
+- Metrics for Prometheus, off unless you turn them on, with a Grafana dashboard
 - [Free books](docs/user-guide.md#adding-free-books) from Project Gutenberg, Standard Ebooks and
   LibriVox, fetched into your library, each source off until you turn it on
 - [Requests](docs/user-guide.md#asking-for-a-book): people ask for a book you don't have, and you answer
@@ -79,6 +83,8 @@ account to run.
   your scripts, limited to reading if you like
 - Signed [webhooks](docs/user-guide.md#webhooks) when books arrive, requests are made or answered,
   or a backup fails
+- [Email](docs/user-guide.md#email), once an SMTP server is set up: send books to a Kindle or
+  other e-reader, be told about answered requests and new episodes, and reset a forgotten password
 - [Scheduled database backups](docs/installation/README.md#scheduled-backups) with integrity
   checks and configurable retention, and encrypted copies to a second drive or an S3 bucket
 - Dark and light themes, phone to desktop, keyboard and screen reader support
@@ -126,7 +132,8 @@ Before letting other computers reach it, read
 - Searching the whole of Standard Ebooks, which is open to its supporters only. The sources of free
   books have only been tried against stand-ins, not the real services.
 - Converting video podcast episodes a browser can't play
-- Telling someone their book request was answered outside the web app, by email or on a phone
+- Trying email with real mail services and e-readers; it has only been tried against stand-ins.
+  Bounces are not seen, and there are no notifications to phones.
 - MOBI and AZW3 books using Amazon's HUFF/CDIC compression can't be read in the browser
 - Remote storage besides S3 and WebDAV. Folders your system has mounted do work.
 - WebDAV has been tested with rclone 1.70.3. Nextcloud and NAS servers are still untested.

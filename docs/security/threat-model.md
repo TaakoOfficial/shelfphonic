@@ -21,6 +21,8 @@ shell access to the host is out of scope.
 |---|---|---|
 | Password guessing | Argon2id; attempts limited per client address and per account; same work done for unknown users | Done |
 | Theft of a password a reading app keeps | A generated app password, not the account's: opens the OPDS catalogue only, read-only, stored hashed, revocable alone, gone when the account password changes; see [ADR 0011](../decisions/0011-opds.md) | Done |
+| The server page showing accounts, devices or paths to someone else | Administrators only, closed to API keys, `no-store`; titles are not shown; what is kept names no account, book or address; see [ADR 0040](../decisions/0040-administrator-dashboard.md) | Done |
+| Failed requests used to fill the disk | 200 waiting at most between writes, 1000 rows kept, for a set number of days | Done |
 | Guessing app passwords | 80 random bits; failures limited like sign-ins | Done |
 | Borrowed session leaving a lasting way in | Making an app password asks for the account password | Done |
 | Theft of what KOReader keeps or sends | Its own app password, never the account's: opens progress sync only, stored hashed, revocable alone; see [ADR 0021](../decisions/0021-koreader-sync.md) | Done |
@@ -125,10 +127,34 @@ shell access to the host is out of scope.
 | An account that should have ended going on | Expiry is part of the one definition of an account that may act, asked on every request by every way in; the last administrator can't be given one; see [ADR 0037](../decisions/0037-account-limits.md) | Done |
 | A child's account reaching books for adults | The age limit is part of the same condition as library access, so lists, search, counts, covers, files, catalogues and app routes follow it; a limited account can't change a rating. Unrated books are hidden unless allowed. Podcasts have no rating | Done |
 | Sharing an account to play more at once | Optional limit: audio goes only to a holder of a place, and is cut off when the place is taken. Not against downloads, audio already received, or one sign-in playing one thing twice | Done, opt-in, within those limits |
+| Taking over an account through password recovery | 256-bit links, stored hashed, single use, 30 minutes, dead after a password or address change; built only from the configured public address; token after `#`; the two-step code still asked; off and expired accounts excluded; see [ADR 0041](../decisions/0041-outgoing-email.md) | Done |
+| Finding out which accounts exist through recovery | Same answer for any input, looked up after answering; limited per client address | Done |
+| Someone who had the account keeping a way in after a reset | Sessions, app passwords and API keys revoked; without two-step sign-in, passkeys and the provider link removed too | Done |
+| Recovery used to flood a mailbox | Three links an account an hour, ten-minute limit per client address, bounded work | Done |
+| A recovery address planted by someone else | Set only by the signed-in owner with password and code, and confirmed by a mailed code; removed when an administrator sets the password; shown when the owner changes their password, and removed unless they keep it | Done |
+| Text from users or books adding recipients or headers | Addresses are one plain address; control characters and line separators removed before any header; attachment names reduced to allowed characters | Done |
+| The mail server setting used to reach the private network or capture its password | Outbound rules with their own list, checked on the resolved address; TLS with certificate checking; no fallback to plain text; a kept password is not sent to a changed server | Done |
+| Sending books one may not have, or to flood an address | Library, age limit and download permission checked when asked and again when sent; own devices only; size, hourly, daily and waiting limits; a removed device gets nothing more | Done |
+| Slow mail server holding up the server | Bounded queues, never waited for, time limits, three attempts | Done |
+| Audio tools used to change or destroy the media | Sources are only opened to be read; new files are built in a hidden folder of the output folder and renamed to a folder that did not exist; every path part comes from a cleaned name; see [ADR 0042](../decisions/0042-audiobook-tools.md) | Done |
+| A file that takes over FFmpeg while a new file is made | Decoding and encoding can write no file. Only putting together writes, one new file up to a size limit; on Linux Landlock allows that file alone | Done on Linux, as far as the kernel allows |
+| Audio jobs used to exhaust the server, or reach other books | *Edit book details* and access to the book, checked on each request; downloading also needs *Download files*; one worker, 20 jobs waiting, one per book, caps on length, output and stalls; duplicates reported only among books the viewer sees | Done, but see the accepted risk on space |
 | Malicious plugin | WebAssembly isolation, declared permissions | Later |
 
 ## Accepted risks
 
+- Any client can fill the list of failed requests and push older ones out. The server log has
+  them all.
+- What a client calls itself and its device is shown to administrators as it was said, and can't be
+  trusted to be true.
+- Whoever can read an account's mail, or what passes through the mail server, can use its reset
+  link, unless two-step sign-in is on. Anyone who knows a user name can have three such mails an
+  hour sent to its owner.
+- Anyone allowed to download can have the server mail books to up to five addresses of their
+  choosing, within the daily limit.
+- Someone who may edit books can have new files made again and again. They are never removed by
+  the server and there is no total limit, so the output disk, by default the one with the
+  database, can fill up.
 - An API key works on its own until it ends, without a second factor. Restoring an older database
   brings back keys revoked since. Removing someone only at the sign-in provider leaves theirs.
 - An administrator can make the server send event names, titles and library names to any public

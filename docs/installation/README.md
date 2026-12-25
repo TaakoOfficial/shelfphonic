@@ -284,6 +284,9 @@ Over a network you don't trust, scrape through your HTTPS proxy (`scheme: https`
 outside needs the numbers, you can also block `/metrics` at the proxy. See
 [what is measured](../configuration/README.md#metrics).
 
+For graphs, import [grafana-dashboard.json](grafana-dashboard.json) in Grafana (**Dashboards, New,
+Import**) and choose your Prometheus data source.
+
 ## Upgrades
 
 ```sh

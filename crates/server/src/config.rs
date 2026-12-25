@@ -73,6 +73,11 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_MEDIA_ROOTS", value_delimiter = ',', global = true)]
     pub media_roots: Vec<PathBuf>,
 
+    /// Where audiobook tools write the files they make. Without it, a folder named `output`
+    /// in the data folder. Nothing already there is written over.
+    #[arg(long, env = "SHELFPHONIC_OUTPUT_DIR", global = true)]
+    pub output_dir: Option<PathBuf>,
+
     /// When set, first-run setup asks for this value.
     #[arg(long, env = "SHELFPHONIC_SETUP_TOKEN", hide_env_values = true, global = true)]
     pub setup_token: Option<String>,
@@ -80,6 +85,11 @@ pub struct Config {
     /// When set, `/metrics` answers Prometheus requests that carry this value.
     #[arg(long, env = "SHELFPHONIC_METRICS_TOKEN", hide_env_values = true, global = true)]
     pub metrics_token: Option<String>,
+
+    /// Days that the dashboard's record of traffic and failed requests is kept in the
+    /// database. 0 keeps nothing there.
+    #[arg(long, env = "SHELFPHONIC_HISTORY_DAYS", default_value_t = 7, global = true)]
+    pub history_days: u32,
 
     /// Lets Audiobookshelf apps connect.
     #[arg(
@@ -114,6 +124,11 @@ pub struct Config {
     /// being listed, over https. Plain http only reaches listed ones.
     #[arg(long, env = "SHELFPHONIC_WEBHOOK_ALLOW", value_delimiter = ',', global = true)]
     pub webhook_allow: Vec<String>,
+
+    /// Private addresses that the outgoing mail server may be at. Public addresses are
+    /// reached without being listed, with TLS. Sending without TLS only reaches listed ones.
+    #[arg(long, env = "SHELFPHONIC_SMTP_ALLOW", value_delimiter = ',', global = true)]
+    pub smtp_allow: Vec<String>,
 
     /// Where details of books are looked up, once an administrator has turned that on.
     /// Changed only to use a stand-in for testing.
@@ -307,11 +322,13 @@ impl Config {
         }
         ensure!((1..=32).contains(&self.scan_workers), "SHELFPHONIC_SCAN_WORKERS must be between 1 and 32");
         ensure!(self.max_transcodes <= 64, "SHELFPHONIC_MAX_TRANSCODES must be 64 or less");
+        ensure!(self.history_days <= 90, "SHELFPHONIC_HISTORY_DAYS must be 90 or less");
         ensure!(self.watch_delay <= 3600, "SHELFPHONIC_WATCH_DELAY must be 3600 or less");
         self.outbound_networks()?;
         self.podcast_networks()?;
         self.oidc_networks()?;
         self.webhook_networks()?;
+        self.smtp_networks()?;
         self.public_url = self.public_url.take().map(|u| u.trim().to_owned()).filter(|u| !u.is_empty());
         if self.public_url.is_some() {
             ensure!(
@@ -324,6 +341,7 @@ impl Config {
             self.podcast_refresh_minutes == 0 || (5..=10080).contains(&self.podcast_refresh_minutes),
             "SHELFPHONIC_PODCAST_REFRESH_MINUTES must be 0, or between 5 and 10080"
         );
+        self.output_dir.take_if(|v| v.as_os_str().is_empty());
         self.setup_token = self.setup_token.take().filter(|t| !t.is_empty());
         self.metrics_token = self.metrics_token.take().filter(|t| !t.is_empty());
         ensure!(
@@ -355,6 +373,10 @@ impl Config {
         networks("SHELFPHONIC_WEBHOOK_ALLOW", &self.webhook_allow)
     }
 
+    pub fn smtp_networks(&self) -> anyhow::Result<Vec<IpNet>> {
+        networks("SHELFPHONIC_SMTP_ALLOW", &self.smtp_allow)
+    }
+
     pub fn oidc_networks(&self) -> anyhow::Result<Vec<IpNet>> {
         networks("SHELFPHONIC_OIDC_ALLOW", &self.oidc_allow)
     }
@@ -380,6 +402,11 @@ impl Config {
     /// Where FFmpeg and FFprobe run. Kept empty.
     pub fn tool_dir(&self) -> PathBuf {
         self.data_dir.join("tool-work")
+    }
+
+    /// Where audiobook tools put what they make.
+    pub fn output_root(&self) -> PathBuf {
+        self.output_dir.clone().unwrap_or_else(|| self.data_dir.join("output"))
     }
 
     /// Downloaded podcast episodes.

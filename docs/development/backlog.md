@@ -71,6 +71,10 @@ and Firefox; open: WOFF2 fonts, a daily reading goal, which needs reading time t
 ~~Encrypted copies uploaded to an S3 bucket~~ (done, [ADR 0031](../decisions/0031-backup-uploads.md)).
 Uploading to other services directly remains open.
 
+~~Outgoing email: sending to e-readers, notifications, password recovery~~ (done,
+[ADR 0041](../decisions/0041-outgoing-email.md); try real mail services, a Kindle and other
+e-readers; open: keeping the queue across restarts, seeing bounces, translated messages).
+
 ~~API keys for scripts~~ (done, [ADR 0032](../decisions/0032-api-keys.md)). ~~Webhooks~~ (done,
 [ADR 0033](../decisions/0033-webhooks.md); try them with real receivers; keeping deliveries across a
 restart is open).
@@ -81,7 +85,10 @@ ratings from online sources and for podcasts, and keeping stream places across r
 
 Hosting API, quotas, ~~OIDC~~ (done, [ADR 0016](../decisions/0016-passkeys-and-openid-connect.md);
 try it with real providers), ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),
-~~Prometheus metrics~~ (done), ~~passkeys~~ (done, ADR 0016; try them in Safari, on phones and with
+~~Prometheus metrics~~ (done), ~~administrator dashboard~~ (done,
+[ADR 0040](../decisions/0040-administrator-dashboard.md); try its readings on Linux, macOS, ARM
+and in containers, and the Grafana dashboard in a real Grafana; open: container limits for
+processor and memory), ~~passkeys~~ (done, ADR 0016; try them in Safari, on phones and with
 security keys), branding, WHMCS module, streaming nodes. One isolated
 instance per customer; no shared-database tenancy.
 
@@ -92,4 +99,7 @@ Decide after Phase 2 shows which gaps existing clients leave.
 ## Unscheduled
 
 ~~FFmpeg sandboxing~~ (done on Linux, [ADR 0024](../decisions/0024-media-tool-launcher.md); try
-it on real kernels and ARM, and limit memory and files on Windows too), plugin system, M4B tools, read-along.
+it on real kernels and ARM, and limit memory and files on Windows too), plugin system, ~~M4B tools~~ (done,
+[ADR 0042](../decisions/0042-audiobook-tools.md); try long real books and remote storage. Open: deleting
+made files and a limit on their space, moving saved places when tracks are reordered, two-pass loudness),
+read-along.

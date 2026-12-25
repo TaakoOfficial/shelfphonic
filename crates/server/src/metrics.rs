@@ -7,14 +7,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::extract::{Request, State};
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 
 use crate::App;
 use crate::auth::secrets_match;
-use crate::error::Result;
+use crate::error::{ErrorCode, Result};
+use crate::tap::{self, Seen};
 
 const METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "other"];
 const CLASSES: [&str; 5] = ["1xx", "2xx", "3xx", "4xx", "5xx"];
@@ -36,6 +37,8 @@ pub struct Metrics {
     buckets: [AtomicU64; BUCKETS.len()],
     count: AtomicU64,
     micros: AtomicU64,
+    /// Bytes of response bodies handed to the connection.
+    pub sent: AtomicU64,
 }
 
 fn add(counter: &AtomicU64, by: u64) {
@@ -47,6 +50,13 @@ fn read(counter: &AtomicU64) -> u64 {
 }
 
 impl Metrics {
+    /// Requests answered since startup: all, those refused with 4xx and those that failed
+    /// with 5xx.
+    pub fn totals(&self) -> (u64, u64, u64) {
+        let class = |at: usize| self.requests.iter().map(|classes| read(&classes[at])).sum::<u64>();
+        (read(&self.count), class(3), class(4))
+    }
+
     fn observe(&self, method: &Method, status: StatusCode, took: Duration) {
         let method = METHODS.iter().position(|m| *m == method.as_str()).unwrap_or(METHODS.len() - 1);
         let class = usize::from(status.as_u16() / 100).clamp(1, CLASSES.len()) - 1;
@@ -62,16 +72,33 @@ impl Metrics {
     }
 }
 
-/// Counts every request the router answers.
+/// Counts every request the router answers, and what is sent in answer.
 pub fn counted(app: Arc<App>, router: Router) -> Router {
     router.layer(from_fn_with_state(app, count))
 }
 
 async fn count(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     let (method, started) = (request.method().clone(), Instant::now());
+    let route = request.extensions().get::<MatchedPath>().map(|path| path.as_str().to_owned());
     let response = next.run(request).await;
-    app.metrics.observe(&method, response.status(), started.elapsed());
-    response
+    let status = response.status();
+    app.metrics.observe(&method, status, started.elapsed());
+    let route = route.unwrap_or_else(|| "unknown address".into());
+    // A token that has run out is renewed and the request repeated, which is not a failure.
+    if status.as_u16() >= 400 && status != StatusCode::UNAUTHORIZED {
+        let code = response.extensions().get::<ErrorCode>().map(|code| code.0);
+        app.dashboard.failed(method.as_str(), &route, status.as_u16(), code);
+    }
+    tap::watch(response, move |seen| {
+        match seen {
+            Seen::Sent(bytes) => add(&app.metrics.sent, bytes as u64),
+            Seen::Broke => {
+                app.dashboard.failed(method.as_str(), &route, status.as_u16(), Some("interrupted"));
+            }
+            Seen::Asking => {}
+        }
+        None
+    })
 }
 
 /// Answers `/metrics`, if a token is set and the request carries it.
@@ -178,6 +205,14 @@ async fn render(app: &App) -> Result<String> {
     let _ = writeln!(out, "{name}_bucket{{le=\"+Inf\"}} {count}");
     let _ = writeln!(out, "{name}_sum {}", read(&metrics.micros) as f64 / 1e6);
     let _ = writeln!(out, "{name}_count {count}");
+
+    single(
+        &mut out,
+        "shelfphonic_http_response_bytes_total",
+        "counter",
+        "Bytes of response bodies sent, without headers.",
+        read(&metrics.sent),
+    );
 
     let (succeeded, refused) = app.auth.sign_in_counts();
     family(&mut out, "shelfphonic_sign_ins_total", "counter", "Attempts to sign in.");

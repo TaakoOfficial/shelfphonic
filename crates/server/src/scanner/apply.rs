@@ -8,7 +8,7 @@ use sqlx::{Row, SqliteConnection};
 
 use super::Known;
 use super::group::{self, FoundBook, FoundEdition};
-use super::read::{ReadBook, ReadEdition};
+use super::read::{ReadBook, ReadEdition, ReadFile, build_chapters};
 use crate::catalog::{EditionKind, parse_locks, write};
 use crate::db::{Db, new_id, now_ms};
 
@@ -98,15 +98,16 @@ pub async fn store_book(
         };
         outcome.added |= created;
         outcome.updated |= !created;
-        let id = store_edition(&mut tx, location_id, &work_id, &found.root, found.kind, edition, *existing)
-            .await?;
+        let (id, locks) =
+            store_edition(&mut tx, location_id, &work_id, &found.root, found.kind, edition, *existing)
+                .await?;
         sqlx::query("UPDATE editions SET sidecar = ? WHERE id = ?")
             .bind(&sidecar)
             .bind(&id)
             .execute(&mut *tx)
             .await?;
         stored.push(id.clone());
-        store_files(&mut tx, location_id, &id, edition).await?;
+        store_files(&mut tx, location_id, &id, edition, &locks).await?;
         // A record decides the book's details unless another one also describes the work.
         let others =
             if record.is_some() { Others::Records(&stored, &book.editions) } else { Others::Editions(&id) };
@@ -172,7 +173,7 @@ async fn store_edition(
     kind: EditionKind,
     read: &ReadEdition,
     existing: Option<&Known>,
-) -> sqlx::Result<String> {
+) -> sqlx::Result<(String, Vec<String>)> {
     let now = now_ms();
     let size: i64 = read.files.iter().map(|f| f.meta.size as i64).sum();
     let duration: i64 = read.files.iter().filter_map(|f| f.audio.as_ref()).map(|a| a.duration_ms).sum();
@@ -228,7 +229,7 @@ async fn store_edition(
     if !locked("narrators") && kind == EditionKind::Audiobook {
         write::set_narrators(conn, &id, &tags.narrators).await?;
     }
-    Ok(id)
+    Ok((id, locks))
 }
 
 async fn store_files(
@@ -236,16 +237,30 @@ async fn store_files(
     location_id: &str,
     edition_id: &str,
     read: &ReadEdition,
+    locks: &[String],
 ) -> sqlx::Result<()> {
+    let locked = |field: &str| locks.iter().any(|l| l == field);
     // Files keep their ids across renames, so links to them keep working.
-    let mut old: Vec<(String, String, String, i64)> =
-        sqlx::query_as("SELECT id, path, fingerprint, created_at FROM media_files WHERE edition_id = ?")
-            .bind(edition_id)
-            .fetch_all(&mut *conn)
-            .await?;
+    let mut old: Vec<(String, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT id, path, fingerprint, created_at, position FROM media_files WHERE edition_id = ?",
+    )
+    .bind(edition_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut files: Vec<&ReadFile> = read.files.iter().collect();
+    // An order chosen by hand stays. Files that are new to it go to the end.
+    let reordered = locked("track_order");
+    if reordered {
+        files.sort_by_key(|file| {
+            old.iter()
+                .find(|o| o.1 == file.meta.key.as_str())
+                .or_else(|| old.iter().find(|o| !o.2.is_empty() && o.2 == file.fingerprint))
+                .map_or(i64::MAX, |o| o.4)
+        });
+    }
     sqlx::query("DELETE FROM media_files WHERE edition_id = ?").bind(edition_id).execute(&mut *conn).await?;
 
-    for (position, file) in read.files.iter().enumerate() {
+    for (position, file) in files.iter().enumerate() {
         let path = file.meta.key.as_str();
         release_path(conn, location_id, path).await?;
         let reuse = old
@@ -254,7 +269,7 @@ async fn store_files(
             .or_else(|| old.iter().position(|o| !o.2.is_empty() && o.2 == file.fingerprint));
         let (id, created_at) = match reuse {
             Some(index) => {
-                let (id, _, _, created_at) = old.swap_remove(index);
+                let (id, _, _, created_at, _) = old.swap_remove(index);
                 (id, created_at)
             }
             None => (new_id(), now_ms()),
@@ -285,8 +300,19 @@ async fn store_files(
         .await?;
     }
 
+    // Chapters edited by hand stay as they are.
+    if locked("chapters") {
+        return Ok(());
+    }
+    let rebuilt;
+    let chapters = if reordered && !read.chapters.is_empty() {
+        rebuilt = build_chapters(&files);
+        &rebuilt
+    } else {
+        &read.chapters
+    };
     sqlx::query("DELETE FROM chapters WHERE edition_id = ?").bind(edition_id).execute(&mut *conn).await?;
-    for (position, (start, end, title)) in read.chapters.iter().enumerate() {
+    for (position, (start, end, title)) in chapters.iter().enumerate() {
         sqlx::query(
             "INSERT INTO chapters (edition_id, position, start_ms, end_ms, title) VALUES (?, ?, ?, ?, ?)",
         )

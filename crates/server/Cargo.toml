@@ -28,6 +28,10 @@ dunce = "1"
 futures.workspace = true
 getrandom = "0.3"
 ipnet = { version = "2.12", features = ["serde"] }
+# Not the default features: those bring in the system's TLS library.
+lettre = { version = "0.11.26", default-features = false, features = [
+    "builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier",
+] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 md-5 = "0.11"
 mime_guess = "2"
@@ -36,6 +40,8 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "derive", "json"] }
 subtle = "2"
+# CPU, memory and disk readings for the dashboard, which std can't take without unsafe code.
+sysinfo = { version = "0.38", default-features = false, features = ["system", "disk"] }
 thiserror.workspace = true
 tokio.workspace = true
 tower-http = { version = "0.7.1", features = ["compression-gzip", "limit", "set-header", "timeout", "trace"] }
@@ -54,6 +60,7 @@ openidconnect = { version = "4.1.0", default-features = false }
 quick-xml = "0.43"
 url = "2"
 http = "1"
+http-body = "1"
 httpdate = "1"
 webauthn-rs-proto = "0.6.3"
 

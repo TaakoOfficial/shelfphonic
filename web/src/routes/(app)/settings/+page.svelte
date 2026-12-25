@@ -25,13 +25,14 @@
 
 	let current = $state('');
 	let next = $state('');
+	let keepEmail = $state(true);
 	const changing = new Task();
 	async function changePassword(event: SubmitEvent) {
 		event.preventDefault();
 		const changed = await changing.run(async () => {
 			await ok(
 				api.POST('/api/v1/auth/password', {
-					body: { current_password: current, new_password: next }
+					body: { current_password: current, new_password: next, keep_email: keepEmail }
 				})
 			);
 			await invalidateAll();
@@ -103,6 +104,15 @@
 			autocomplete="new-password"
 			required
 		/>
+		{#if data.email.address}
+			<label class="flex items-start gap-3">
+				<input type="checkbox" class="mt-1" bind:checked={keepEmail} />
+				<span class="min-w-0 break-words">
+					Keep {data.email.address} for password resets and notices
+					<span class="block text-sm text-soft">Untick this if the address isn't yours.</span>
+				</span>
+			</label>
+		{/if}
 		{#if changing.error}<Notice>{changing.error}</Notice>{/if}
 		{#if changing.done}<Notice tone="done">{changing.done}</Notice>{/if}
 		<button class="button self-start" disabled={changing.busy}>

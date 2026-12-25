@@ -5,6 +5,7 @@
 	const links = $derived([
 		{ href: '/settings', label: 'Your account' },
 		{ href: '/settings/listening', label: 'Listening history' },
+		{ href: '/settings/email', label: 'Email and e-readers' },
 		{ href: '/settings/apps', label: 'Reading apps' },
 		{ href: '/settings/api-keys', label: 'API keys' },
 		...(session.user?.role === 'admin'
@@ -14,6 +15,7 @@
 					{ href: '/settings/people', label: 'People' },
 					{ href: '/settings/sign-in', label: 'Sign-in provider' },
 					{ href: '/settings/import', label: 'Import' },
+					{ href: '/settings/mail', label: 'Mail server' },
 					{ href: '/settings/webhooks', label: 'Webhooks' }
 				]
 			: [])

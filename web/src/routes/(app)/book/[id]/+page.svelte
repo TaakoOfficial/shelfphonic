@@ -1,10 +1,20 @@
 <script lang="ts">
-	import { BookOpen, Download, ListMinus, ListPlus, Pause, Pencil, Play } from '@lucide/svelte';
+	import {
+		BookOpen,
+		Download,
+		ListMinus,
+		ListPlus,
+		Pause,
+		Pencil,
+		Play,
+		Wrench
+	} from '@lucide/svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok, type Edition } from '#lib/api/client.ts';
 	import AddToList from '#lib/components/AddToList.svelte';
 	import Cover from '#lib/components/Cover.svelte';
 	import KeepButton from '#lib/components/KeepButton.svelte';
+	import SendToReader from '#lib/components/SendToReader.svelte';
 	import { ageLabel, bytes, count, duration, fraction, names, timestamp } from '#lib/format.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { player, tracksOf } from '#lib/player.svelte.ts';
@@ -297,6 +307,14 @@
 							}}
 						/>
 					</div>
+				{/if}
+				{#if edition.kind === 'ebook' && edition.status === 'present' && edition.files.length === 1 && session.user?.can_download}
+					<SendToReader {edition} />
+				{/if}
+				{#if edition.kind === 'audiobook' && session.user?.can_edit}
+					<a class="button mt-4" href="/book/{work.id}/audio/{edition.id}">
+						<Wrench size={16} aria-hidden="true" />Audiobook tools
+					</a>
 				{/if}
 				<dl class="mt-4 flex flex-wrap gap-x-10 gap-y-3">
 					{#each facts(edition) as [name, value] (name)}

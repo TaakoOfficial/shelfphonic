@@ -161,9 +161,11 @@ async fn reset_password(config: Config, username: &str) -> anyhow::Result<()> {
     let password = password.trim_end_matches(['\r', '\n']);
 
     let (db, auth, id) = account(&config, username).await?;
-    auth.set_password(&id, password, None).await?;
+    auth.set_password(&id, password, None, false).await?;
     db.close().await;
-    println!("Password changed. {username} is signed out everywhere.");
+    println!(
+        "Password changed. {username} is signed out everywhere, and no longer has an address for recovery."
+    );
     Ok(())
 }
 

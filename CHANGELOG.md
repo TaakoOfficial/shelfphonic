@@ -4,6 +4,24 @@
 
 First working version.
 
+- A server page for administrators, under Activity: what is playing and how it is sent, bandwidth
+  now and at its peak, processor, memory and disks, cache size and hit rate, storage health,
+  background work, database health, stream errors and failed requests. Traffic and failures are
+  kept for `SHELFPHONIC_HISTORY_DAYS` days.
+- A Grafana dashboard for the Prometheus metrics, and a metric for bytes sent.
+- Outgoing email over SMTP, set up by an administrator under Settings, with a test message. TLS is
+  required unless the server is on a network listed in `SHELFPHONIC_SMTP_ALLOW`.
+- Books can be sent by email to a Kindle or other e-reader, with a history of what the mail server
+  accepted.
+- People can confirm an email address and choose to be told when a book request is answered or a
+  podcast has new episodes.
+- A forgotten password can be reset with an emailed link, when email is set up and
+  `SHELFPHONIC_PUBLIC_URL` is set. An administrator or `reset-password` setting a password removes
+  the account's email address.
+- Audiobook tools for people who may edit: change chapters and track order, kept through scans;
+  a report of missing or overlapping chapters and duplicate or damaged files; combining tracks
+  into one M4B, or copies with details, chapters and cover written in, with optional loudness
+  evening. Originals are only read; new files go to `SHELFPHONIC_OUTPUT_DIR`.
 - The home page can be arranged: sections move up and down or are hidden, kept with your account.
   New sections show the next book of your series, new podcast episodes, your favourite authors and
   narrators and your lists.

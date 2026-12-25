@@ -24,6 +24,11 @@ struct Order {
     /// Say what can be enforced and stop.
     report: bool,
     read: Option<PathBuf>,
+    /// Further files, made by the server itself, that are read while one is put together.
+    also_read: Vec<PathBuf>,
+    /// The one file that may be written, and how large it may grow.
+    write: Option<PathBuf>,
+    write_limit: u64,
     connect: Option<u16>,
     tool: Option<PathBuf>,
     args: Vec<OsString>,
@@ -46,6 +51,9 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> ExitCode {
             ("--open", _) => order.open = true,
             ("--report", _) => order.report = true,
             ("--read", _) => order.read = args.next().map(PathBuf::from),
+            ("--also-read", _) => order.also_read.extend(args.next().map(PathBuf::from)),
+            ("--write", _) => order.write = args.next().map(PathBuf::from),
+            ("--write-limit", value) => order.write_limit = number(value).unwrap_or_default(),
             ("--", _) => {
                 order.tool = args.next().map(PathBuf::from);
                 order.args = args.collect();
@@ -69,8 +77,9 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> ExitCode {
         println!("{sandbox}");
         return ExitCode::SUCCESS;
     }
-    // A tool writes only to the pipes it was given, which this doesn't touch.
-    limit(Resource::Fsize, 0);
+    // A tool writes only to the pipes it was given, which this doesn't touch, unless it was
+    // started to put a file together.
+    limit(Resource::Fsize, if order.write.is_some() { order.write_limit } else { 0 });
     if let Some(seconds) = order.cpu_seconds {
         limit(Resource::Cpu, seconds);
     }
@@ -97,6 +106,9 @@ fn sandbox(_: &Order) -> Result<String, String> {
 fn sandbox(order: &mut Order) -> Result<String, String> {
     linux::pin_input(order).map_err(|e| format!("opening the media file: {e}"))?;
     let files = linux::files(order).map_err(|e| format!("Landlock: {e}"))?;
+    if order.write.is_some() && files == "not enforced" {
+        return Err("Landlock: this system can't confine what the tool writes".into());
+    }
     let calls = linux::calls(order.connect.is_some())?;
     Ok(format!("files: {files}; system calls: {calls}"))
 }
@@ -201,6 +213,14 @@ mod linux {
         }
         if let Some(input) = &order.read {
             ruleset = ruleset.add_rules(path_beneath_rules([input], AccessFs::ReadFile))?;
+        }
+        for input in &order.also_read {
+            ruleset = ruleset.add_rules(path_beneath_rules([input], AccessFs::ReadFile))?;
+        }
+        if let Some(output) = &order.write {
+            // Not its folder: nothing can be made, renamed or removed.
+            let write = AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::Truncate;
+            ruleset = ruleset.add_rules(path_beneath_rules([output], write))?;
         }
         if let Some(port) = order.connect {
             ruleset = ruleset.add_rule(NetPort::new(port, AccessNet::ConnectTcp))?;

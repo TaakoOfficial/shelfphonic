@@ -16,6 +16,7 @@ use crate::App;
 use crate::catalog::FileLocation;
 use crate::delivery::storage_error;
 use crate::error::{AppError, Result};
+use crate::streams::Media;
 
 const CHUNK: usize = 64 * 1024;
 /// The most one conversion sends: about ninety hours of it.
@@ -129,7 +130,9 @@ pub async fn segment(
         AppError::not_found("segment_not_found", "That part of the recording does not exist.")
     })?;
     let headers = [(header::CONTENT_TYPE, "video/mp2t"), (header::CACHE_CONTROL, "private, no-store")];
-    Ok((headers, bytes).into_response())
+    let mut response = (headers, bytes).into_response();
+    response.extensions_mut().insert(Media::file(&file, true));
+    Ok(response)
 }
 
 pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Response> {
@@ -164,5 +167,7 @@ pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Respo
         Some((Ok::<_, std::io::Error>(piece), receive))
     });
     let headers = [(header::CONTENT_TYPE, "audio/mpeg"), (header::CACHE_CONTROL, "private, no-store")];
-    Ok((headers, Body::from_stream(body)).into_response())
+    let mut response = (headers, Body::from_stream(body)).into_response();
+    response.extensions_mut().insert(Media::file(&file, true));
+    Ok(response)
 }

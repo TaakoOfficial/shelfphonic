@@ -21,6 +21,7 @@ use crate::auth::Viewer;
 use crate::catalog::FileLocation;
 use crate::delivery::serve;
 use crate::error::{AppError, Result};
+use crate::streams::{Media, Source as PlayedFrom};
 
 /// Streams one person may have open: a few devices, and the requests a player overlaps.
 const EACH: usize = 6;
@@ -162,7 +163,14 @@ pub async fn stream(app: &App, viewer: &Viewer, episode_id: &str, request: &Head
         return Ok((status, headers).into_response());
     }
     let limit = app.config.podcast_max_episode_mb.saturating_mul(1024 * 1024);
-    Ok((status, headers, pass_on(found, limit, place)).into_response())
+    let mut response = (status, headers, pass_on(found, limit, place)).into_response();
+    let kind = source.audio_type.rsplit_once('/').map_or(source.audio_type.as_str(), |(_, kind)| kind);
+    response.extensions_mut().insert(Media {
+        format: kind.into(),
+        converted: false,
+        source: PlayedFrom::Feed,
+    });
+    Ok(response)
 }
 
 /// Sends the body on as the listener reads it, holding their place until it is over.

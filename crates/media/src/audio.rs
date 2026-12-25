@@ -15,6 +15,9 @@ use crate::launcher::{Launcher, Limits, NOT_STARTED, Reach, ToolChild};
 use crate::text::{self, clean, split_people};
 use crate::{BookTags, MediaError, SeriesTag, cover};
 
+mod produce;
+pub use produce::{BYTES_PER_SAMPLE, Container, Encode, Mux, SAMPLE_RATE, metadata_chapters};
+
 /// Only plain audio containers. Playlist-style demuxers could open other files.
 const DEMUXERS: &str = "mov,mp3,flac,ogg,wav,aac";
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -93,6 +96,10 @@ impl Source {
     }
 }
 
+/// The bit rate, in bits a second, that audio is converted to.
+pub const CONVERTED_BITRATE: u32 = 96_000;
+const CONVERTED_BITRATE_ARG: &str = "96000";
+
 #[derive(Debug, Clone)]
 pub struct AudioTools {
     pub ffprobe: String,
@@ -165,7 +172,16 @@ impl AudioTools {
         command.args(["-nostdin", "-filter_threads", "1", "-ss", &seconds(start_ms)]);
         source.add_to(&mut command);
         command
-            .args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "96k"])
+            .args([
+                "-map",
+                "0:a:0",
+                "-map_metadata",
+                "-1",
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                CONVERTED_BITRATE_ARG,
+            ])
             // No header frame or tag: a length can't be known for a pipe, and with neither, nothing
             // at all comes out from a point past the end.
             .args(["-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1"])
@@ -190,7 +206,16 @@ impl AudioTools {
         command.args(["-ss", &seconds(start_ms), "-t", &seconds(length_ms)]);
         source.add_to(&mut command);
         command
-            .args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "96k"])
+            .args([
+                "-map",
+                "0:a:0",
+                "-map_metadata",
+                "-1",
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                CONVERTED_BITRATE_ARG,
+            ])
             .args(["-muxdelay", "0", "-muxpreload", "0", "-output_ts_offset", &seconds(at_ms)])
             .args(["-f", "mpegts", "pipe:1"]);
         run(command, "ffmpeg", MAX_SEGMENT, TIMEOUT).await

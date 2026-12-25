@@ -1,10 +1,15 @@
 //! The native HTTP API. Handlers parse, authorize and delegate; rules live elsewhere.
 
+mod account;
 mod annotations;
 mod api_keys;
 mod app_passwords;
+mod audiobooks;
 mod bookmarks;
 mod content;
+mod dashboard;
+mod email;
+mod ereaders;
 mod files;
 mod fonts;
 mod goals;
@@ -92,7 +97,7 @@ impl Modify for Security {
 /// function returns, and Windows gives the main thread little of it.
 fn routes() -> OpenApiRouter<Shared> {
     let mut api = OpenApiRouter::with_openapi(Document::openapi());
-    for area in [accounts, libraries, catalog, personal, podcasts, discovery] {
+    for area in [accounts, libraries, catalog, audio, personal, podcasts, discovery] {
         api = area(api);
     }
     api
@@ -138,6 +143,18 @@ fn accounts(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(oidc::reset_provider_link))
         .routes(routes!(users::list, users::create))
         .routes(routes!(users::update, users::delete))
+        .routes(routes!(account::email, account::set_email))
+        .routes(routes!(account::confirm_email))
+        .routes(routes!(account::remove_email))
+        .routes(routes!(account::set_notifications))
+        .routes(routes!(account::recover))
+        .routes(routes!(account::reset_password))
+        .routes(routes!(email::settings, email::save, email::remove))
+        .routes(routes!(email::test))
+        .routes(routes!(ereaders::list, ereaders::add))
+        .routes(routes!(ereaders::history))
+        .routes(routes!(ereaders::remove))
+        .routes(routes!(ereaders::send))
 }
 
 fn libraries(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
@@ -157,6 +174,7 @@ fn libraries(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(system::pause_job))
         .routes(routes!(system::resume_job))
         .routes(routes!(system::info))
+        .routes(routes!(dashboard::get))
 }
 
 fn catalog(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
@@ -188,6 +206,16 @@ fn catalog(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(imports::preview))
         .routes(routes!(imports::apply))
         .routes(routes!(imports::discard))
+}
+
+fn audio(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
+    api.routes(routes!(audiobooks::get))
+        .routes(routes!(audiobooks::chapters))
+        .routes(routes!(audiobooks::track_order))
+        .routes(routes!(audiobooks::start))
+        .routes(routes!(audiobooks::job))
+        .routes(routes!(audiobooks::cancel))
+        .routes(routes!(audiobooks::output))
 }
 
 fn personal(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
@@ -342,7 +370,18 @@ mod tests {
             .filter(|path| !crate::auth::api_keys::reaches(path))
             .map(|path| path.split('/').nth(3).unwrap_or_default().to_owned())
             .collect();
-        let expected = ["auth", "fonts", "imports", "oidc", "setup", "users", "webhooks"];
+        let expected = [
+            "auth",
+            "dashboard",
+            "email",
+            "ereaders",
+            "fonts",
+            "imports",
+            "oidc",
+            "setup",
+            "users",
+            "webhooks",
+        ];
         assert_eq!(closed, expected.map(String::from).into());
         assert!(crate::auth::api_keys::reaches("/api/v1/auth/me"));
         assert!(!crate::auth::api_keys::reaches("/api/v1/auth/api-keys"));

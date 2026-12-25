@@ -23,6 +23,7 @@ use crate::jobs::{Control, Stop};
 use crate::webhooks::Event;
 use group::{FoundBook, FoundEdition};
 use read::ReadFailure;
+pub(crate) use read::{ReadFile, build_chapters, order_tracks};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(default)]

@@ -92,6 +92,28 @@ on the same page. Editions that were grouped by mistake can be separated there.
 
 You need the *Edit book details* permission.
 
+### Audiobook tools
+
+On an audiobook's page, **Audiobook tools** opens one of its audiobook editions. You need the
+*Edit book details* permission. Your own files are only read, never changed or removed.
+
+- **Report** lists chapters that are missing, overlap or run past the end, and files that appear
+  twice. **Check the files** reads every file to the end, to find damage and exact doubles.
+- **Chapters** can be renamed, retimed, added and removed. Times count from the start of the book,
+  such as `1:02:03`. Leave an end empty to run up to the next chapter.
+- **Track order** moves tracks up and down; their chapters move with them. Saved places and
+  bookmarks are times in the book, so they may point elsewhere afterwards.
+- Saved chapters and order are kept through later scans. **Restore from the files** undoes them.
+- **Combine into one M4B** makes a single file with chapters, details and the cover. The audio is
+  encoded again; **Even out the loudness** helps when tracks differ in volume.
+- **Write details into copies** keeps each track's audio as it is and writes details, chapters and
+  the cover into a copy of it. Ogg, Opus and WAV copies get no cover.
+
+Save your edits before making files. Large books take a while: **Recent work** shows how far a job
+is and lets you cancel it. New files go to a folder named after the author and title in the
+[output folder](configuration/README.md#output-folder), and nothing there is ever replaced. You can
+download them if you also have *Download files*. The server doesn't delete them.
+
 ### Looking up details
 
 Shelfphonic can search [Open Library](https://openlibrary.org) for a book. This is off until an
@@ -127,6 +149,11 @@ the year your book gives. Such a match fills empty details; everything else wait
 
 You have one lookup at a time. Finish reviewing it, or choose **Discard this lookup**, before
 starting another. Books keep what was already applied.
+
+Combining and writing copies need a system that can confine what FFmpeg writes (Linux 5.13 or
+later). On an older one, an administrator can allow it by setting `SHELFPHONIC_TOOL_SANDBOX=false`,
+which turns off all of FFmpeg's confinement. Keep the output folder outside your libraries: copies
+do not carry a book's age rating.
 
 ## The home page
 
@@ -531,7 +558,7 @@ with a link to the book where there is one. **Withdraw** takes a waiting request
 removes an answered one. You can have 20 waiting.
 
 When a request of yours is answered, the **Requests** button shows a number, and the answer is
-marked **New** the first time you look. Nothing is sent by email or to your phone.
+marked **New** the first time you look. You can also [be told by email](#email).
 
 Administrators see everyone's requests, and the number waiting on the **Requests** button.
 
@@ -542,7 +569,7 @@ Administrators see everyone's requests, and the number waiting on the **Requests
   format is on. It opens **Add books** and searches for the title. Adding the book does not answer
   the request: go back and mark it fulfilled.
 
-Nothing is searched for or downloaded by itself, and no one is sent a message.
+Nothing is searched for or downloaded by itself. Whoever asked is mailed only if they chose that.
 
 ## Activity
 
@@ -550,14 +577,30 @@ Shows every scan. A scan can be paused, resumed or cancelled; books already read
 Files that couldn't be read are counted here, and the book's page says what is wrong with
 each.
 
+Administrators also have **Activity, Server**, which updates every few seconds:
+
+- **Playing now**: the account, the app or browser, the device where an app names it, the format,
+  whether it is converted, where the file comes from, its bit rate and how fast it is being sent.
+  Titles are not shown. Something that hasn't been heard of for two minutes drops off.
+- **Bandwidth sent** now and at its peak, and the **machine**: uptime, processor, memory and disks.
+- **Storage**: whether each library folder, bucket or WebDAV server answers and how quickly, asked
+  at most once a minute while the page is open, and the cache of remote files.
+- **Background work**, **database** speed and size, **stream errors** and **failed requests**.
+
+Only what was measured is shown. "Not measured" means the system gave no answer. In a container,
+processor and memory are those of the whole host. A bandwidth peak is the fastest five seconds.
+The record of traffic and failures is kept for
+[`SHELFPHONIC_HISTORY_DAYS`](configuration/README.md) days and names no account, book or address.
+
 ## People
 
 Under **Settings, People**, each account can be allowed to download files, edit details, and
 see all libraries or only some. Changes apply immediately. An administrator can do everything.
 
 **Settings, Your account** changes your password and lists the devices you are signed in on.
-Changing your password signs out the others and revokes your app passwords and API keys. Someone who forgot theirs needs an administrator to
-set a new one. If that is you, run `shelfphonic reset-password USERNAME`, or with Docker:
+Changing your password signs out the others and revokes your app passwords and API keys. Someone who
+forgot theirs can [reset it by email](#forgotten-passwords), or needs an administrator to set a new one,
+which also removes their email address until they add it again. If that is you, run `shelfphonic reset-password USERNAME`, or with Docker:
 
 ```sh
 docker compose exec -it shelfphonic shelfphonic reset-password USERNAME
@@ -637,6 +680,64 @@ expected = "sha256=" + hmac.new(secret.encode(), f"{timestamp}.".encode() + body
 hmac.compare_digest(expected, signature)
 ```
 
+## Email
+
+With a mail server set up, people can send books to e-readers, choose to be told about things, and
+reset a forgotten password. No real mail service or device has been tried yet.
+
+### Setting up the mail server
+
+Under **Settings, Mail server** (administrators), enter the SMTP server, the security it uses, the
+port, a user name and password if it asks for them, and the address mail comes from. Then use
+**Send test**, which tries the saved settings at once and shows what the server answered.
+
+- Use **STARTTLS** (usually port 587) or **TLS** (usually 465). The certificate must be valid for
+  the name you typed.
+- **None** sends everything readably, and is only allowed to addresses listed in
+  [`SHELFPHONIC_SMTP_ALLOW`](configuration/README.md). A server on your own network must be listed
+  there whatever the security.
+- **Largest book to send** is 25 MB unless you change it. Mail servers have limits of their own.
+- Turning **Send email** off stops everything but the test, without forgetting the settings.
+
+The password is stored encrypted and never shown again. Changing the server, port, security or
+user name asks for it again.
+
+Mail waits in memory. A failure that may pass is tried twice more; a restart loses what was
+waiting.
+
+### Your email address
+
+Under **Settings, Email and e-readers**, type your address and your password, then the code that
+arrives there. Only a confirmed address is used. There you also choose what to be told about:
+a book you asked for being answered, or new podcast episodes (at most 20 messages a day). Nothing
+is chosen to begin with.
+
+### Sending to a Kindle or other e-reader
+
+Add the device's email address under **Settings, Email and e-readers** (up to five). On the page of
+an ebook or comic that is a single file, **Send to …** then mails it. You need the *Download files*
+permission. You can send 10 books an hour and 30 a day, three at a time, and removing a device stops what is
+still waiting to go to it.
+
+For a Kindle, the address is listed at Amazon under your devices, and the server's sender address
+has to be on Amazon's approved list, or the book is dropped without a word. Kindle takes only EPUB
+and PDF this way.
+
+**Sent lately** shows each attempt. *Accepted by the mail server* is all Shelfphonic can know: it
+doesn't learn whether the device got the book.
+
+### Forgotten passwords
+
+When email works and [`SHELFPHONIC_PUBLIC_URL`](configuration/README.md) is set, the sign-in page
+has **Forgot your password?** Give your user name or email address. If an account with a confirmed
+address matches, a link is mailed that works once, for 30 minutes. The page says the same whether or
+not there is such an account.
+
+With two-step sign-in on, the link also asks for a code from your authenticator, or a recovery
+code. Setting the new password signs you out everywhere and removes your app passwords and API
+keys. Disabled and expired accounts, and accounts that only sign in through a provider, can't be
+reset this way.
+
 ## Two-step sign-in
 
 Under **Settings, Your account**, **Set up** asks for your password and shows a QR code to scan
@@ -666,7 +767,10 @@ your password:
 docker compose exec shelfphonic shelfphonic reset-two-factor USERNAME
 ```
 
-A reset signs the account out and removes its app passwords. Changing or resetting a password leaves two-step sign-in on.
+A reset signs the account out and removes its app passwords. Without two-step sign-in it also removes
+passkeys and the link to a sign-in provider, so that nobody who had the account keeps a way in; add
+them again afterwards. When you change your password yourself, untick the email address if it isn't
+yours. Changing or resetting a password leaves two-step sign-in on.
 
 A server can ask administrators for this (`SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR=true`). Until you
 turn it on, or sign in with a passkey, you can read but not manage anything; a banner says so.

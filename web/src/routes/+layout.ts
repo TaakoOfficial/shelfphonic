@@ -6,9 +6,11 @@ export const ssr = false;
 
 export async function load({ url }) {
 	await session.start();
-	const open = url.pathname === '/login' || url.pathname === '/setup';
+	const signedOutOnly = ['/login', '/setup', '/recover'].includes(url.pathname);
+	/** Reached from a mailed link, whether or not anyone is signed in on this device. */
+	const reset = url.pathname === '/reset-password';
 	if (session.user) {
-		if (open) redirect(307, '/');
+		if (signedOutOnly) redirect(307, '/');
 		return;
 	}
 	let needs_setup;
@@ -28,7 +30,7 @@ export async function load({ url }) {
 	}
 	if (needs_setup) {
 		if (url.pathname !== '/setup') redirect(307, '/setup');
-	} else if (url.pathname !== '/login') {
+	} else if (!reset && url.pathname !== '/login' && url.pathname !== '/recover') {
 		const target = url.pathname + url.search;
 		redirect(307, target === '/' ? '/login' : `/login?next=${encodeURIComponent(target)}`);
 	}

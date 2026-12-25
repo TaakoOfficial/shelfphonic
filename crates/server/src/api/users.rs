@@ -319,6 +319,13 @@ pub async fn update(
     if hash.is_some() {
         sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(&id).execute(&mut *tx).await?;
     }
+    // A password set for someone else may be to shut out whoever chose the recovery address.
+    if hash.is_some() && id != admin.user_id {
+        sqlx::query("DELETE FROM account_emails WHERE user_id = ?").bind(&id).execute(&mut *tx).await?;
+    }
+    if hash.is_some() || body.is_active == Some(false) {
+        sqlx::query("DELETE FROM password_resets WHERE user_id = ?").bind(&id).execute(&mut *tx).await?;
+    }
     if hash.is_some() || body.is_active == Some(false) {
         sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(&id).execute(&mut *tx).await?;
     }

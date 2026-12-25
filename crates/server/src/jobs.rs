@@ -120,6 +120,8 @@ pub struct Jobs {
     /// stop cannot slip between the two.
     running: Mutex<Option<(String, Arc<Control>)>>,
     stopping: std::sync::atomic::AtomicBool,
+    /// The other queue, for work on audiobooks' files. It stops when this one does.
+    pub audio: crate::audiobook::jobs::Queue,
 }
 
 fn not_found() -> AppError {
@@ -128,7 +130,8 @@ fn not_found() -> AppError {
 
 impl Jobs {
     pub fn new(db: Db) -> Self {
-        Self { db, wake: Notify::new(), running: Mutex::new(None), stopping: Default::default() }
+        let audio = crate::audiobook::jobs::Queue::new(db.clone());
+        Self { db, wake: Notify::new(), running: Mutex::new(None), stopping: Default::default(), audio }
     }
 
     /// Queues a scan, or returns the library's unfinished one.
@@ -245,6 +248,7 @@ impl Jobs {
             control.request(Stop::Shutdown);
         }
         self.wake.notify_one();
+        self.audio.shutdown().await;
     }
 
     /// Puts jobs interrupted by a crash back in the queue.

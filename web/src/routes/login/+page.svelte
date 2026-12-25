@@ -131,6 +131,9 @@
 			{/if}
 			{#if task.error}<Notice>{task.error}</Notice>{/if}
 			<button class="button button-main" disabled={task.busy}>Sign in</button>
+			{#if data.methods?.password_reset}
+				<a class="link self-center" href="/recover">Forgot your password?</a>
+			{/if}
 		</form>
 		{#if passkeys || provider}
 			<div class="mt-6 flex flex-col gap-3 border-t border-line pt-6">

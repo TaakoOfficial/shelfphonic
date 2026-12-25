@@ -10,6 +10,7 @@ use crate::audit;
 use crate::auth::Viewer;
 use crate::auth::extract::{Admin, ClientInfo};
 use crate::catalog::EditionKind;
+use crate::email::notify;
 use crate::error::{ErrorBody, Result};
 use crate::requests::{self, BookRequest, NewRequest, RequestCandidate, RequestPage};
 use crate::webhooks::Event;
@@ -172,6 +173,7 @@ pub async fn decline(
     let request = requests::decline(&app.db, &admin, &id, &body.reason).await?;
     record(&app, &admin, "request.declined", &id, &client).await;
     announce(&app, Event::RequestAnswered, &request);
+    notify::request_answered(&app, &admin.user_id, &id).await;
     Ok(Private(request))
 }
 
@@ -191,6 +193,7 @@ pub async fn fulfil(
     let request = requests::fulfil(&app.auth, &app.db, &admin, &id, body.work_id.as_deref()).await?;
     record(&app, &admin, "request.fulfilled", &id, &client).await;
     announce(&app, Event::RequestAnswered, &request);
+    notify::request_answered(&app, &admin.user_id, &id).await;
     Ok(Private(request))
 }
 

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use shelfphonic_media::MediaError;
-use shelfphonic_media::audio::{AudioTools, Input};
+use shelfphonic_media::audio::{AudioTools, Container, Encode, Input, Mux, metadata_chapters};
 use shelfphonic_media::launcher::{Launcher, Limits, Runner};
 use tokio::io::AsyncReadExt;
 
@@ -90,6 +90,7 @@ async fn tests() {
         a_relative_path_and_an_odd_name_are_still_read,
         playlists_in_disguise_open_nothing,
         only_this_machine_is_read_over_the_network,
+        new_files_are_made_inside_the_same_limits,
     );
     #[cfg(windows)]
     run!(dropping_a_forwarder_also_stops_the_tool);
@@ -100,6 +101,7 @@ async fn tests() {
         a_tool_can_start_no_process,
         a_tool_cannot_signal_or_set_limits_by_pid,
         a_tool_has_limited_memory_and_cpu_time,
+        a_tool_putting_a_file_together_writes_only_that_file,
         a_tool_that_cannot_start_is_unavailable,
     );
 }
@@ -331,6 +333,104 @@ async fn only_this_machine_is_read_over_the_network() {
         let result = tools.probe(Input::Http(address)).await;
         assert!(matches!(result, Err(MediaError::Io(_))), "{address}: {result:?}");
     }
+}
+
+/// Decoding, encoding, checking and putting a file together, as the audiobook tools do.
+async fn new_files_are_made_inside_the_same_limits() {
+    use tokio::io::AsyncWriteExt;
+
+    let bench = Bench::new();
+    let tools = bench.tools();
+    let source = bench.path("source.mp3");
+    make(&source, &[]);
+    tools.check(&source).await.expect("a sound file");
+
+    let mut decoder = tools.decode(&source, 1).expect("FFmpeg starts");
+    let mut pcm = Vec::new();
+    decoder.stdout.take().expect("its output").read_to_end(&mut pcm).await.expect("audio");
+    assert!(decoder.wait().await.expect("an exit").success());
+    // Three seconds of 16-bit mono.
+    assert!((250_000..280_000).contains(&pcm.len()), "{}", pcm.len());
+
+    let settings = Encode { channels: 1, bitrate_kbps: 64, normalise: true, length_ms: 60_000 };
+    let mut encoder = tools.encode(settings).expect("FFmpeg starts");
+    let mut input = encoder.stdin.take().expect("its input");
+    let mut output = encoder.stdout.take().expect("its output");
+    let mut aac = Vec::new();
+    let feed = async move {
+        input.write_all(&pcm).await.expect("taken");
+        drop(input);
+    };
+    let collect = output.read_to_end(&mut aac);
+    let ((), collected) = tokio::join!(feed, collect);
+    collected.expect("audio");
+    assert!(encoder.wait().await.expect("an exit").success());
+
+    let audio = bench.path("audio.aac");
+    std::fs::write(&audio, &aac).expect("a file");
+    let chapters = bench.path("chapters.txt");
+    let text = metadata_chapters([(0, 1000, "One"), (1000, 3000, "Two")]);
+    std::fs::write(&chapters, text).expect("a file");
+    let cover = bench.path("cover.jpg");
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "color=size=64x64", "-frames:v", "1"])
+        .arg(&cover)
+        .status()
+        .expect("these tests need FFmpeg");
+    assert!(status.success());
+    let tags = [("album", "Made".to_owned())];
+    let out = bench.path("book.m4b");
+    std::fs::File::create(&out).expect("a file");
+    let mux = Mux {
+        audio: &audio,
+        chapters: Some(&chapters),
+        cover: Some(&cover),
+        tags: &tags,
+        container: Container::Mp4,
+        out: &out,
+        most_bytes: 10 << 20,
+    };
+    tools.mux(&mux).await.expect("put together");
+    let info = tools.probe(&out).await.expect("readable");
+    assert_eq!(info.chapters.len(), 2);
+    assert!(info.has_cover);
+    assert_eq!(info.tags.book.title.as_deref(), Some("Made"));
+
+    // A playlist that names another file gives nothing away.
+    let secret = bench.path("secret.mp3");
+    make(&secret, &[]);
+    let hostile = bench.path("hostile.mp3");
+    let name = secret.to_str().expect("a plain path").replace('\\', "/");
+    std::fs::write(&hostile, format!("ffconcat version 1.0\nfile 'file:{name}'\n")).expect("a file");
+    let out = bench.path("copy.mp3");
+    std::fs::File::create(&out).expect("a file");
+    let mux =
+        Mux { audio: &hostile, chapters: None, cover: None, container: Container::Mp3, out: &out, ..mux };
+    assert!(tools.mux(&mux).await.is_err() || std::fs::metadata(&out).expect("a file").len() < 4_000);
+    assert!(tools.check(&hostile).await.is_err());
+}
+
+#[cfg(target_os = "linux")]
+async fn a_tool_putting_a_file_together_writes_only_that_file() {
+    use shelfphonic_media::launcher::Reach;
+    let bench = Bench::new();
+    let text = |p: &Path| p.to_str().expect("a plain path").to_owned();
+    let [input, beside, out, other] = ["input", "beside", "out", "other"].map(|n| bench.path(n));
+    for path in [&input, &beside, &out, &other] {
+        std::fs::write(path, "x").expect("a file");
+    }
+    let read: [&Path; 2] = [&input, &beside];
+    let reach = Reach::Write { read: &read, write: &out, most: 1 << 20 };
+    assert_eq!(bench.says("write", &text(&out), reach).await, "done");
+    if !landlock(&bench).await {
+        return;
+    }
+    assert_eq!(bench.says("read", &text(&beside), reach).await, "done");
+    assert_eq!(bench.says("write", &text(&beside), reach).await, "refused");
+    assert_eq!(bench.says("read", &text(&other), reach).await, "refused");
+    assert_eq!(bench.says("write", &text(&other), reach).await, "refused");
+    assert_eq!(bench.says("write", &text(&bench.path("new")), reach).await, "refused");
+    assert_eq!(bench.says("write", "/proc/self/fd/0", reach).await, "refused");
 }
 
 /// Whether the kernel has Landlock. Without it the file checks can't be made, which is said

@@ -46,8 +46,7 @@ ones it showed, so one that arrives meanwhile is still news. Answering your own 
 Answers given before this was added don't count.
 
 The count is asked for as you move between pages, as the administrators' count of waiting requests
-is. There is nothing sent by email or to a phone, which would need addresses and a service to send
-through.
+is. Nothing is sent to a phone. Email was added later ([ADR 0041](0041-outgoing-email.md)).
 
 ## Left out
 

@@ -57,7 +57,7 @@ impl Outbound {
     }
 
     /// The same rules, but for the listed networks only.
-    pub(crate) fn only_listed(&self) -> Self {
+    pub fn only_listed(&self) -> Self {
         Self { only_allowed: true, ..self.clone() }
     }
 
