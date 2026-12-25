@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shelfphonic/car/car_art.dart';
 import 'package:shelfphonic/player/audio_handler.dart';
 
 void main() {
@@ -23,5 +24,20 @@ void main() {
       }
       expect(section, isNot(contains('<include')));
     }
+  });
+
+  test('Android Auto is offered the app, and only the covers are offered to other apps', () {
+    const main = 'android/app/src/main';
+    final manifest = File('$main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('android:name="com.google.android.gms.car.application"'));
+    expect(manifest, contains('android:authorities="$carArtAuthority"'));
+    expect(
+      File('$main/res/xml/automotive_app_desc.xml').readAsStringSync(),
+      contains('<uses name="media" />'),
+    );
+    final provider = File('$main/kotlin/app/shelfphonic/mobile/CarArtProvider.kt').readAsStringSync();
+    expect(provider, contains('File(requireNotNull(context).filesDir, "$carArtFolder")'));
+    // Found by name by the plugin, so a wrong one shows only on a phone.
+    expect(File('$main/res/${audioConfig.androidNotificationIcon}.xml').existsSync(), isTrue);
   });
 }

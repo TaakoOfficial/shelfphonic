@@ -96,8 +96,11 @@ instance per customer; no shared-database tenancy.
 
 ~~A Flutter app for Android and iOS: sign in, browse, play, progress and downloads~~ (done,
 [ADR 0047](../decisions/0047-mobile-app.md); **run it on real phones first**: sound, lock screen,
-long multi-file books, token renewal while playing, downloads, and iOS after a long pause). Open:
-Android Auto, CarPlay, ebook reading, podcasts, listening history, bookmarks, lists and the queue,
+long multi-file books, token renewal while playing, downloads, and iOS after a long pause).
+~~Android Auto~~ (done, ADR 0047; **try it in the Desktop Head Unit and a car**: starting with the
+app closed, covers, voice, the chapter list, what Android 12 and older show). Open:
+CarPlay (needs Apple's entitlement), an Android Automotive OS build, limiting which apps may browse
+(needs a change in `audio_service`), ebook reading, podcasts, listening history, bookmarks, lists and the queue,
 converted audio, background downloads, keeping iOS downloads out of backups, release signing and
 stores.
 

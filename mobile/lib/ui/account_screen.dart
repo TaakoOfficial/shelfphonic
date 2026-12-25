@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../account/app_state.dart';
@@ -34,6 +35,17 @@ class AccountScreen extends StatelessWidget {
     children: [
       ListTile(title: const Text('Signed in as'), subtitle: Text(account.me.username)),
       ListTile(title: const Text('Server'), subtitle: Text('${account.server}')),
+      if (defaultTargetPlatform == TargetPlatform.android)
+        SwitchListTile(
+          key: const Key('car'),
+          title: const Text('Android Auto'),
+          subtitle: const Text(
+            'Browse and play your books in the car. While this is on, other apps on this phone '
+            'can also see their titles, authors and covers, and start them.',
+          ),
+          value: state.carAllowed,
+          onChanged: state.setCarAllowed,
+        ),
       Padding(
         padding: const EdgeInsets.all(16),
         child: OutlinedButton(

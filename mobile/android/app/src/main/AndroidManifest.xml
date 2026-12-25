@@ -45,6 +45,19 @@
                 <action android:name="android.media.browse.MediaBrowserService"/>
             </intent-filter>
         </service>
+        <!-- Android Auto. The service above can be asked by any app what the books are:
+             audio_service can't tell callers apart, so it lists nothing until the person
+             turns it on in the app (docs/decisions/0047-mobile-app.md). -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <!-- Covers for the car, which is another app. Read-only, and only the copies made
+             for it, under names it has to have been told. -->
+        <provider
+            android:name=".CarArtProvider"
+            android:authorities="app.shelfphonic.mobile.art"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
         <receiver
             android:name="com.ryanheise.audioservice.MediaButtonReceiver"
             android:exported="true"

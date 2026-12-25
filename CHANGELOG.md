@@ -4,6 +4,10 @@
 
 First working version.
 
+- Android Auto in the mobile app, off until turned on under Account: browse what you started,
+  downloaded and your libraries, search, ask for a book by voice and pick a chapter. It has not been
+  tried in a car or with the Desktop Head Unit. CarPlay is not included. The app also has
+  Shelfphonic's own icon and launch screen.
 - A mobile app for Android and iOS, in `mobile/`: sign in (with two-step codes), browse and search,
   play in the background with lock screen controls, chapters, speed and a sleep timer, keep your
   place in step, and download books. It has not yet been run on a phone or emulator, and there is

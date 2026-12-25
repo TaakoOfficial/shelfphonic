@@ -522,6 +522,20 @@ the lock screen and in the notification. Your place is saved every ten seconds a
 a connection it is kept on the phone and sent later, and the latest thing you did counts, on
 whichever device, as in the browser.
 
+**Android Auto.** In the app, open **Account** and turn on **Android Auto**. The car then shows
+**Continue**, **Downloaded** and **Library**, a search and the chapters of what is playing, and you
+can say "play *title* on Shelfphonic". Long libraries are split into numbered ranges by title.
+Downloaded books play without a connection. The app need not be open. While the switch is on, other
+apps on your phone can also see your books' titles, authors and covers, and start them; they are
+never given your password, sign-in or server address. It is off again after signing out. If the car
+says to sign in or to turn it on, do that on the phone while parked.
+
+**This has not been tried in a car or with Google's Desktop Head Unit.** An app that isn't from the
+Play Store also has to be allowed in Android Auto: in its settings, tap **Version** ten times, then
+turn on **Unknown sources** in the developer settings in its menu. On Android 12 and older the car may show
+no 15 and 30 second skip buttons. There is no CarPlay: it needs an entitlement from Apple that this
+project does not have.
+
 **If the server refuses your sign-in without HTTPS,** the app keeps it, since the refusal could
 have come from someone else. Choose **Sign in again** if you ended the sign-in yourself; your
 downloads stay.
@@ -535,7 +549,7 @@ but can't be opened until you sign in again. Signing in to the same account by a
 keeps them. On an iPhone they are included in iCloud backups.
 
 Not in the app yet: ebook reading, podcasts, playlists, bookmarks, the play queue, listening
-statistics, Android Auto and CarPlay. It doesn't ask the server to convert audio, so a format your
+statistics and CarPlay. It doesn't ask the server to convert audio, so a format your
 phone can't play (WMA, or OGG and Opus on an iPhone) won't play.
 
 ## Libraries

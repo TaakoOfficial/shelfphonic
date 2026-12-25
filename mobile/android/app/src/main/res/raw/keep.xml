@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Found by name, not by reference, so shrinking a release build would remove them. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_car_*,@drawable/ic_notification,@drawable/audio_service_*" />

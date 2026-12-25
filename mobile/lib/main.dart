@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'account/app_state.dart';
 import 'account/vault.dart';
+import 'car/car_library.dart';
 import 'player/audio_handler.dart';
 import 'player/just_audio_engine.dart';
 import 'player/media_proxy.dart';
@@ -18,7 +19,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final session = await AudioSession.instance;
   await session.configure(const AudioSessionConfiguration.speech());
-  final handler = await AudioService.init(builder: ShelfphonicAudioHandler.new, config: audioConfig);
+  // A car starts this with no screen open (docs/decisions/0047-mobile-app.md): nothing here
+  // may wait for one. The state comes before the service, which may be asked at once.
+  late final ShelfphonicAudioHandler handler;
   final state = AppState(
     vault: SecureVault(),
     httpClient: IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15)),
@@ -35,7 +38,11 @@ Future<void> main() async {
         },
       );
     },
-    onAccount: handler.attach,
+    onAccount: (player) => handler.attach(player),
+  );
+  handler = await AudioService.init(
+    builder: () => ShelfphonicAudioHandler(CarLibrary(state)),
+    config: audioConfig,
   );
   unawaited(state.restore());
   runApp(ShelfphonicApp(state: state));

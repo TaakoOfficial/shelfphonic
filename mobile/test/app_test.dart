@@ -138,6 +138,12 @@ void main() {
         request.url.path.endsWith('/progress') ? failure(503, 'busy') : answer(request);
     await tester.tap(find.text('Account'));
     await tester.pumpAndSettle();
+    // Android Auto is off until asked for.
+    bool car() => tester.widget<SwitchListTile>(find.byKey(const Key('car'))).value;
+    expect(car(), isFalse);
+    await tester.tap(find.byKey(const Key('car')));
+    await tester.pumpAndSettle();
+    expect(car(), isTrue);
     await tester.tap(find.byKey(const Key('sign-out')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Sign out'));

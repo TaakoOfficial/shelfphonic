@@ -119,7 +119,8 @@ Before letting other computers reach it, read
 ## What is missing
 
 - The [mobile app](docs/user-guide.md#mobile-app) has not been run on a phone or an emulator. It
-  does not have ebook reading, podcasts, Android Auto or CarPlay.
+  does not have ebook reading, podcasts or CarPlay, and its Android Auto support has not been
+  tried in a car.
 - Tested support for Audiobookshelf apps. Podcasts, converted audio, smart collections and
   reading places are offered to them, but no real app has been tried with any of it.
 - Exact EPUB position translation between an app and the browser. Apps can save a place,

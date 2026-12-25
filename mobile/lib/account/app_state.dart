@@ -13,6 +13,7 @@ import '../api/client.dart';
 import '../api/errors.dart';
 import '../api/models.dart';
 import '../api/server_address.dart';
+import '../car/car_art.dart';
 import '../data/covers.dart';
 import '../data/json_file.dart';
 import '../downloads/downloads.dart';
@@ -86,6 +87,7 @@ class AppState extends ChangeNotifier {
 
   Account? _account;
   bool _restoring = true;
+  final _restored = Completer<void>();
 
   /// Something to tell the person once, such as why they were signed out.
   String? notice;
@@ -101,6 +103,33 @@ class AppState extends ChangeNotifier {
 
   Account? get account => _account;
   bool get restoring => _restoring;
+
+  /// Done once the saved sign-in has been opened, or found not to open. A car may ask for
+  /// the books before then.
+  Future<void> get restored => _restored.future;
+
+  /// The covers copied out for the car.
+  Directory get carArt => Directory('${directory.path}/$carArtFolder');
+
+  /// Whether this account's books may be listed to Android Auto, and with it to any app on
+  /// the phone. Off until the person turns it on.
+  bool get carAllowed => _account != null && _settings.read()['car'] == _account!.me.id;
+
+  void setCarAllowed(bool allowed) {
+    final account = _account;
+    if (account == null) return;
+    _settings.write({..._settings.read(), 'car': allowed ? account.me.id : null});
+    if (!allowed) _removeCarArt();
+    notifyListeners();
+  }
+
+  void _removeCarArt() {
+    try {
+      if (carArt.existsSync()) carArt.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Tried again when the account next leaves or the app starts signed out.
+    }
+  }
 
   Directory get _accounts => Directory('${directory.path}/accounts');
 
@@ -149,6 +178,8 @@ class AppState extends ChangeNotifier {
       restoreError = "Your saved sign-in couldn't be opened just now. It has not been removed.";
     } finally {
       _restoring = false;
+      if (_account == null) _removeCarArt();
+      if (!_restored.isCompleted) _restored.complete();
       notifyListeners();
     }
     unawaited(sync());
@@ -272,6 +303,7 @@ class AppState extends ChangeNotifier {
         if (_name(other) != _name(home)) other.deleteSync(recursive: true);
       }
     }
+    _removeCarArt();
     await _keep(server, grant.user, grant.refreshToken, grant.proof);
     final account = await _open(server, grant.user, grant.refreshToken, grant.proof);
     account.api.adopt(grant);
@@ -310,6 +342,8 @@ class AppState extends ChangeNotifier {
     _account = null;
     onAccount?.call(null);
     try {
+      _settings.write({..._settings.read(), 'car': null});
+      _removeCarArt();
       await vault.delete(_sessionKey);
       await _revokePending();
       if ((await _revocations()).any((item) => item['refresh_token'] == token)) {
@@ -347,6 +381,7 @@ class AppState extends ChangeNotifier {
     onAccount?.call(null);
     notice = why;
     try {
+      _removeCarArt();
       await vault.delete(_sessionKey);
       await account.player.close();
       notifyListeners();

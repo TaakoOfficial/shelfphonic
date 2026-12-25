@@ -69,10 +69,57 @@ The only change to the server is the proof of who it is, above.
 later don't let an app in the background start it again, as resuming after a call would. The
 notification can therefore be swiped away (`audio_service` allows no other combination).
 
+## Android Auto
+
+**The car reads the same service as the lock screen.** `audio_service`'s media browser service was
+already exported; `automotive_app_desc.xml` now offers it to Android Auto. The tree has three
+folders, **Continue**, **Downloaded** and **Library**. A car can't page, so more than 50 books are
+split into numbered ranges, and ranges into ranges. Search, "play *title*" and a chapter list (the
+media session's queue, at most 100 chapters around the current one) are there too. In a book without
+chapters, the next and previous buttons skip 30 seconds on and 15 back.
+
+**A car may start the app with no screen.** The service then runs `main()` in a new Flutter engine,
+which the app's screen joins if it is opened. Nothing on that path waits for a screen, and a car
+that asks before the saved sign-in is opened waits for it.
+
+**Any app on the phone can browse the service, so it lists nothing until asked to.** Android passes
+the caller's name to `onGetRoot`, but `audio_service` 0.18.19 ignores it, hands every caller the
+same root, and never passes it to Dart. The service can't be replaced by a subclass that checks,
+since the plugin names its own class where it connects and where it goes to the foreground. So
+there is no list of known callers. Instead **Account, Android Auto** is off until the person turns
+it on, for that account alone, and signing out turns it off.
+
+- *Off*, or signed out: a caller gets one sentence saying what to do on the phone. It can't list,
+  search or start a book.
+- *On*: any app on the phone can read the library names, the titles and authors of the account's
+  audiobooks and the covers of those it is shown, see which were started or downloaded, search them
+  and start them.
+- *Either way*, as before this: an app that connects can see the title, author, cover and position
+  of what is already playing, and pause, seek or stop it, much as apps with notification access
+  can. Chapter titles are added only while the switch is on.
+
+No caller is given a token, the server's address, the username or the loopback proxy's address,
+and the words shown for an error never name the server. Identifiers that come back are checked as
+those from the server are.
+
+**Covers are copies.** The car is another app: it can't read this app's files, and an address on
+the server or on the proxy would need a secret in it. `CarArtProvider` serves `content://`
+addresses, read-only, from one folder that holds only covers copied there while the switch is on.
+Their names are hashes of random identifiers, so only a caller that was told one can ask for it.
+The folder is emptied when the switch is turned off, on signing out and when the sign-in ends. It
+is exported without a permission, because which app of which car will ask can't be known.
+
+**CarPlay is not done.** An app needs Apple's CarPlay audio entitlement, which this project does not
+have, and `audio_service` would need a CarPlay scene written for it.
+
 ## What is not done
 
-- Android Auto, CarPlay, reading ebooks, podcasts, lists, bookmarks, the queue and what plays next.
+- CarPlay, reading ebooks, podcasts, lists, bookmarks, the queue and what plays next.
 - Listening history and statistics: the app reports positions, not listening time.
+- Android Auto has not been tried in a car or with the Desktop Head Unit. Cars with Android
+  Automotive OS built in would need a build of their own.
+- Skip buttons of 15 and 30 seconds in the car on Android 12 and older: there `audio_service` sends
+  them as standard actions, which Android Auto likely draws no buttons for.
 - Converting formats a phone can't decode (WMA anywhere, OGG and Opus on iOS, for example).
 - Downloads run only while the app does; a system that suspends it pauses them.
 - Passkeys and signing in with a provider. An account without a password can't use the app.

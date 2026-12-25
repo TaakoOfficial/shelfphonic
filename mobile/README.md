@@ -14,6 +14,10 @@ flutter test
 flutter run                     # on a connected phone or emulator
 ```
 
+Android Auto can be tried without a car with Google's
+[Desktop Head Unit](https://developer.android.com/training/cars/testing/dhu); turn it on in the app
+under **Account** first. That has not been done yet.
+
 `test/live_test.dart` runs against a real server, and is skipped unless one is named. It makes
 accounts and a library, so give it a throwaway server with no accounts yet, on this computer,
 and a folder of audio that server may read:
