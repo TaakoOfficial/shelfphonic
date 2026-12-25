@@ -401,10 +401,13 @@ test('converts what the browser cannot play, and says so when that fails too', a
 	await expect(bar.getByRole('alert')).toBeHidden();
 	await bar.getByRole('button', { name: 'Close player' }).click();
 	await page.getByRole('button', { name: 'Mark as not started' }).click();
+	// Until then this page still offers to listen again, as the one being gone back to does.
+	await expect(again).toBeHidden();
 
 	await page.route('**/converted*', (route) => route.fulfill(unreadable));
 	await page.goBack();
 	await page.goBack();
+	await expect(page.getByRole('heading', { level: 1, name: /Frankenstein/ })).toBeVisible();
 	await again.click();
 	await expect(bar.getByRole('alert')).toContainText("This browser can't play this M4B file");
 	await expect(bar.getByRole('link', { name: 'Download it instead' })).toBeVisible();
