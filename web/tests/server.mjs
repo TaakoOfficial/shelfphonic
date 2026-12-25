@@ -2,14 +2,17 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 
 const listen = process.env.E2E_PORT || '14284';
-const root = mkdtempSync(join(tmpdir(), 'shelfphonic-e2e-'));
+// One folder for each port, emptied first: the runner kills this process, so it can't tidy up after.
+const root = join(tmpdir(), `shelfphonic-e2e-${listen}`);
+rmSync(root, { recursive: true, force: true });
+mkdirSync(root);
 const media = join(root, 'media');
 
 /** @param {string} file @param {Record<string, string>} tags @param {string} [art] @param {number} [seconds] */
