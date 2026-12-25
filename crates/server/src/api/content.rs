@@ -173,6 +173,8 @@ pub async fn add(
     if !visible {
         return Err(AppError::not_found("library_not_found", "That library does not exist."));
     }
+    // Said at once, rather than after the book has waited its turn.
+    crate::instance::usage::check_room(&app, 0).await?;
     let target = format!("{} {}", body.provider, body.item_id);
     let turn = app.content.turn(&viewer.user_id)?;
     let (state, person) = (app.clone(), viewer.clone());

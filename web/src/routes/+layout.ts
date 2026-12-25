@@ -1,10 +1,15 @@
 import { redirect } from '@sveltejs/kit';
 import { api, ApiError, ok } from '#lib/api/client.ts';
+import { instance } from '#lib/instance.svelte.ts';
 import { session } from '#lib/session.svelte.ts';
 
 export const ssr = false;
 
 export async function load({ url }) {
+	// Asked on each page, so that a suspension or a used-up allowance is noticed.
+	await instance.load();
+	// A suspended server refuses everything else, signing in included.
+	if (instance.suspended) return;
 	await session.start();
 	const signedOutOnly = ['/login', '/setup', '/recover'].includes(url.pathname);
 	/** Reached from a mailed link, whether or not anyone is signed in on this device. */

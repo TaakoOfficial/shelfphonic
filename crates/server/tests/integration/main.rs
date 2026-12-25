@@ -1,5 +1,4 @@
 #![allow(clippy::unwrap_used)]
-
 mod access;
 mod annotations;
 mod api_keys;
@@ -21,7 +20,9 @@ mod koreader;
 mod library;
 mod listening;
 mod lists;
+
 mod mail_server;
+mod management;
 mod matching;
 mod metadata;
 mod metrics;

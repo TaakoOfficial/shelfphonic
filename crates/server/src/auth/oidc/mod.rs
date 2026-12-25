@@ -82,6 +82,8 @@ pub enum Problem {
     Disabled,
     Taken,
     TooMany,
+    /// The server has as many accounts as it may.
+    Full,
 }
 
 impl Problem {
@@ -95,6 +97,7 @@ impl Problem {
             Self::Disabled => "disabled",
             Self::Taken => "taken",
             Self::TooMany => "too_many",
+            Self::Full => "full",
         }
     }
 }
@@ -452,9 +455,14 @@ impl Auth {
         let mut account: Option<Account> =
             sqlx::query_as(find).bind(issuer).bind(&identity.subject).fetch_optional(&self.db.read).await?;
         if account.is_none() {
-            if !self.create_account(issuer, &identity, client).await? {
-                self.refuse_client(client, AppError::unauthorized()).await;
-                return refused(Problem::NotLinked);
+            match self.create_account(issuer, &identity, client).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.refuse_client(client, AppError::unauthorized()).await;
+                    return refused(Problem::NotLinked);
+                }
+                Err(error) if error.code() == "user_limit" => return refused(Problem::Full),
+                Err(error) => return Err(error),
             }
             account = sqlx::query_as(find)
                 .bind(issuer)
@@ -559,6 +567,7 @@ impl Auth {
             }
         }
         let Some(name) = name else { return Ok(false) };
+        crate::instance::check_users(&mut tx).await?;
         insert_link(&mut tx, &id, issuer, identity).await?;
         tx.commit().await?;
         audit::record(&self.db, Some((&id, &name)), "user.created_by_provider", Some(&id), Some(client))

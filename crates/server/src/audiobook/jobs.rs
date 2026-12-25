@@ -11,7 +11,7 @@ use sqlx::FromRow;
 use tokio::sync::{Mutex, Notify};
 use utoipa::ToSchema;
 
-use super::{load, produce, require_editor};
+use super::{Loaded, load, produce, require_editor};
 use crate::App;
 use crate::auth::Viewer;
 use crate::catalog::EditionStatus;
@@ -213,6 +213,18 @@ async fn folders(of: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// Roughly what a job that makes files will write: a copy of the book, or what its length
+/// comes to at the bitrate asked for, whichever is more.
+pub(super) fn made_size(book: &Loaded, kind: AudioJobKind, bitrate_kbps: Option<u32>) -> u64 {
+    let copied: u64 = book.files.iter().map(|f| u64::try_from(f.size).unwrap_or(0)).sum();
+    if kind != AudioJobKind::Combine {
+        return copied;
+    }
+    let seconds = u64::try_from(book.duration_ms() / 1000).unwrap_or(0);
+    let bitrate = u64::from(bitrate_kbps.unwrap_or(128));
+    copied.max(seconds.saturating_mul(bitrate).saturating_mul(125))
+}
+
 impl Queue {
     pub fn new(db: Db) -> Self {
         Self { db, wake: Notify::new(), running: Mutex::new(None), stopping: AtomicBool::default() }
@@ -250,6 +262,10 @@ impl Queue {
                 "unreadable_files",
                 "Some files of this book can't be read. See the report, replace them and scan again.",
             ));
+        }
+        if makes {
+            crate::instance::usage::check_room(app, made_size(&book, request.kind, request.bitrate_kbps))
+                .await?;
         }
         let waiting: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM audio_jobs WHERE state IN ('queued', 'running')")
@@ -482,7 +498,8 @@ pub(crate) async fn work(app: Weak<App>) {
         if queue.stopping.load(Ordering::Relaxed) {
             return;
         }
-        match queue.claim().await {
+        let next = if app.instance.suspended() { Ok(None) } else { queue.claim().await };
+        match next {
             Ok(Some((job, control))) => {
                 tracing::info!(job = %job.id, kind = ?job.kind, "audio job started");
                 let id = job.id.clone();

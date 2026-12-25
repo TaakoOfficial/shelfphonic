@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok } from '#lib/api/client.ts';
@@ -68,7 +69,7 @@
 	};
 </script>
 
-<svelte:head><title>Reading apps – Shelfphonic</title></svelte:head>
+<svelte:head><title>Reading apps – {instance.name}</title></svelte:head>
 <h1 class="title-page">Reading apps</h1>
 <p class="mt-2 text-soft">
 	E-reader apps can download your ebooks from here, and KOReader can keep your place in step with

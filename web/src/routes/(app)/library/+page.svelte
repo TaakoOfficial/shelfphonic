@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Shelf from '#lib/components/Shelf.svelte';
@@ -32,7 +33,7 @@
 	const change = (changes: Record<string, string>) => goto(address(changes), { reset: false });
 </script>
 
-<svelte:head><title>{data.heading} – Shelfphonic</title></svelte:head>
+<svelte:head><title>{data.heading} – {instance.name}</title></svelte:head>
 
 <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
 	<div>

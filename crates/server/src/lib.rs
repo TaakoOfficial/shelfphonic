@@ -23,6 +23,7 @@ mod format;
 mod goals;
 mod home;
 mod import;
+mod instance;
 pub mod jobs;
 mod koreader;
 mod listening;
@@ -68,6 +69,7 @@ pub struct App {
     pub db: Db,
     pub auth: Auth,
     pub jobs: Jobs,
+    instance: instance::Instance,
     storage: remote::Remotes,
     lookup: metadata::OpenLibrary,
     matching: matching::Matching,
@@ -137,7 +139,9 @@ impl App {
         import::clear(&config.imports_dir()).context("cannot remove old uploads")?;
         let db = Db::open(&config.database_path()).await?;
         let plugins = Arc::new(plugins::Plugins::new(&config, db.clone())?);
+        let instance = instance::Instance::load(db.clone()).await?;
         let app = Arc::new(Self {
+            instance,
             auth: Auth::new(db.clone(), &config.key_path(), &config.secrets_key_path())?
                 .serving(config.public_address(), Outbound::new(config.oidc_networks()?))
                 .requiring_admin_two_factor(config.require_admin_two_factor),
@@ -177,6 +181,7 @@ impl App {
         }
         tokio::spawn(jobs::work(Arc::downgrade(&app)));
         tokio::spawn(dashboard::work(Arc::downgrade(&app)));
+        tokio::spawn(count_transfer(Arc::downgrade(&app)));
         app.jobs.audio.recover(&app).await?;
         tokio::spawn(audiobook::jobs::work(Arc::downgrade(&app)));
         if app.config.backup_interval_hours > 0 {
@@ -194,6 +199,13 @@ impl App {
             tokio::spawn(watch::run(Arc::downgrade(&app)));
         }
         Ok(app)
+    }
+
+    /// Writes down what is only held in memory. Call before closing the database.
+    pub async fn save_counts(&self) {
+        if let Err(error) = self.instance.flush().await {
+            tracing::warn!(%error, "could not record the data sent");
+        }
     }
 
     fn audio_tools(&self) -> AudioTools {
@@ -246,6 +258,17 @@ impl App {
 
     pub fn router(self: &Arc<Self>) -> Router {
         metrics::counted(self.clone(), web::with_client(api::router(self.clone())))
+    }
+}
+
+/// How often the month's transfer is written down.
+const TRANSFER_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+async fn count_transfer(app: std::sync::Weak<App>) {
+    loop {
+        tokio::time::sleep(TRANSFER_EVERY).await;
+        let Some(app) = app.upgrade() else { return };
+        app.save_counts().await;
     }
 }
 

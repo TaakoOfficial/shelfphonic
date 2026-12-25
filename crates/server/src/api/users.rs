@@ -249,6 +249,7 @@ pub async fn create(
     .execute(&mut *tx)
     .await
     .map_err(name_taken)?;
+    crate::instance::check_users(&mut tx).await?;
     set_libraries(&mut tx, &id, &body.library_ids).await?;
     tx.commit().await?;
     audit::record(&app.db, Some((&admin.user_id, &admin.username)), "user.created", Some(&id), Some(&client))

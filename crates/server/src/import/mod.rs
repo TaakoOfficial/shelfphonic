@@ -188,6 +188,11 @@ pub fn clear(imports: &Path) -> std::io::Result<()> {
 pub async fn receive(app: &App, body: Body) -> Result<String> {
     let dir = app.config.imports_dir();
     tokio::fs::create_dir_all(&dir).await?;
+    // The upload is kept only until it is used, and still has to fit while it is.
+    let room = crate::instance::usage::room(app).await?;
+    if room == Some(0) {
+        return Err(AppError::storage_limit());
+    }
     // Both files delete themselves if anything goes wrong or the client goes away.
     let archive = tempfile::NamedTempFile::new_in(&dir)?;
     let mut writer = tokio::fs::File::from_std(archive.reopen()?);
@@ -200,6 +205,9 @@ pub async fn receive(app: &App, body: Body) -> Result<String> {
         size += chunk.len() as u64;
         if size > MAX_BYTES {
             return Err(AppError::invalid("too_large", "That file is over 4 GB."));
+        }
+        if room.is_some_and(|room| size > room) {
+            return Err(AppError::storage_limit());
         }
         writer.write_all(&chunk).await?;
     }
@@ -362,6 +370,10 @@ async fn import(
         tx.rollback().await?;
         return Ok(report);
     };
+    // Only when it adds someone: a limit lowered since then must not stop the rest.
+    if report.people.iter().any(|p| p.action == Action::Create) {
+        crate::instance::check_users(&mut tx).await?;
+    }
     tx.commit().await?;
     let actor = Some((admin.user_id.as_str(), admin.username.as_str()));
     for person in report.people.iter().filter(|p| p.action == Action::Create) {

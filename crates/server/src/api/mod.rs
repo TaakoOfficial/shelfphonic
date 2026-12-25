@@ -15,9 +15,11 @@ mod fonts;
 mod goals;
 mod home;
 mod imports;
+mod instance;
 mod libraries;
 mod listening;
 mod lists;
+mod management;
 mod matching;
 mod metadata;
 mod oidc;
@@ -43,6 +45,7 @@ use std::time::Duration;
 
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request};
 use axum::http::StatusCode;
+use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -98,7 +101,7 @@ impl Modify for Security {
 /// function returns, and Windows gives the main thread little of it.
 fn routes() -> OpenApiRouter<Shared> {
     let mut api = OpenApiRouter::with_openapi(Document::openapi());
-    for area in [accounts, libraries, catalog, audio, personal, podcasts, discovery, extensions] {
+    for area in [accounts, hosted, libraries, catalog, audio, personal, podcasts, discovery, extensions] {
         api = area(api);
     }
     api
@@ -156,6 +159,10 @@ fn accounts(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(ereaders::history))
         .routes(routes!(ereaders::remove))
         .routes(routes!(ereaders::send))
+}
+
+fn hosted(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
+    api.routes(routes!(instance::get)).routes(routes!(instance::logo)).routes(routes!(instance::limits))
 }
 
 fn libraries(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
@@ -333,9 +340,11 @@ pub fn router(app: Shared) -> Router {
         .merge(crate::opds::routes())
         .merge(crate::koreader::routes())
         .nest("/api/v1", api)
+        .nest("/management/v1", management::routes())
         .route("/health/live", get(|| async { "ok" }))
         .route("/health/ready", get(system::ready))
         .route("/metrics", get(crate::metrics::scrape))
+        .layer(from_fn_with_state(app.clone(), crate::instance::gate::gate))
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .layer(
             TraceLayer::new_for_http()
@@ -395,6 +404,7 @@ mod tests {
             "ereaders",
             "fonts",
             "imports",
+            "instance",
             "oidc",
             "plugins",
             "setup",

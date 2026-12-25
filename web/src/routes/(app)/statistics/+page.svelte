@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import Goals from '#lib/components/Goals.svelte';
 	import Ranking from '#lib/components/Ranking.svelte';
 	import Shelf from '#lib/components/Shelf.svelte';
@@ -41,7 +42,7 @@
 	const span = $derived(units.find((u) => u.value === unit)?.span);
 </script>
 
-<svelte:head><title>Statistics – Shelfphonic</title></svelte:head>
+<svelte:head><title>Statistics – {instance.name}</title></svelte:head>
 
 <h1 class="title-page">Statistics</h1>
 <p class="mt-1 text-soft">

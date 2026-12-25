@@ -288,7 +288,8 @@ pub async fn work(app: Weak<App>) {
     let Some(wake) = app.upgrade().map(|app| app.podcasts.feeds_waiting.clone()) else { return };
     loop {
         let Some(app) = app.upgrade() else { return };
-        match due(&app).await {
+        let next = if app.instance.suspended() { Ok(None) } else { due(&app).await };
+        match next {
             Ok(Some(id)) => {
                 if let Err(error) = refresh(&app, &id).await {
                     tracing::warn!(podcast = %id, %error, "cannot refresh a podcast");

@@ -78,6 +78,12 @@ Rules that protect the library:
 - SQLite has one writer connection and a pool of readers, so a transaction never
   fails while upgrading from read to write.
 
+## Hosting
+
+One server per customer. `hosting/` runs them on Docker hosts and talks to each only through
+its management API; the server has no tenants and knows nothing of the host. See
+[ADR 0043](../decisions/0043-hosting-management.md).
+
 ## Later deployment shapes
 
 Streaming nodes and transcoding workers (Phase 5) attach at two existing seams: the

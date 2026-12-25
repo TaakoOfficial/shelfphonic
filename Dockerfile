@@ -23,7 +23,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 1000 --user-group --no-create-home --shell /usr/sbin/nologin shelfphonic \
-    && install --directory --owner=shelfphonic --group=shelfphonic /data
+    && install --directory --owner=shelfphonic --group=shelfphonic /data /media
 COPY --from=server /shelfphonic /usr/local/bin/shelfphonic
 # The MALLOC settings make the C library return memory after a scan. See docs/performance.
 ENV SHELFPHONIC_DATA_DIR=/data \

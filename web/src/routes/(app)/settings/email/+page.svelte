@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { tick, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok } from '#lib/api/client.ts';
@@ -106,7 +107,7 @@
 	});
 </script>
 
-<svelte:head><title>Email and e-readers – Shelfphonic</title></svelte:head>
+<svelte:head><title>Email and e-readers – {instance.name}</title></svelte:head>
 <h1 class="title-page">Email and e-readers</h1>
 
 {#snippet prove()}

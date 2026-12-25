@@ -779,6 +779,24 @@ code. Setting the new password signs you out everywhere and removes your app pas
 keys. Disabled and expired accounts, and accounts that only sign in through a provider, can't be
 reset this way.
 
+## Hosted servers
+
+A server that someone else runs for you works like any other. Whoever hosts it may give it
+their own name, logo and colour, and may set limits. An administrator sees those under
+**Activity**, then **Server**, as **Plan limits**, and can't change them.
+
+| Limit | When it is reached |
+| --- | --- |
+| Accounts, libraries | No more can be added. |
+| Storage | Uploads and downloads are refused, and a scan leaves new books out and says how many. Nothing is removed. |
+| Transfer this month | Books and audio aren't sent until next month. Lists and settings still work, and a banner says why. |
+| Transfer speed | Everyone shares it. |
+| Conversions at once | A player that needs one is told the server is busy. |
+
+A suspended server shows the host's message and support address and does nothing else. Your
+books, accounts and places are kept. To run a server for others, see
+[hosting](../hosting/README.md).
+
 ## Two-step sign-in
 
 Under **Settings, Your account**, **Set up** asks for your password and shows a QR code to scan

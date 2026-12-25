@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { api, messageOf, ok } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import {
@@ -14,6 +15,7 @@
 	} from '#lib/dashboard.ts';
 	import { count, when } from '#lib/format.ts';
 	import Facts from './Facts.svelte';
+	import Plan from './Plan.svelte';
 	import Failures from './Failures.svelte';
 
 	let { data } = $props();
@@ -131,7 +133,7 @@
 	});
 </script>
 
-<svelte:head><title>Server – Shelfphonic</title></svelte:head>
+<svelte:head><title>Server – {instance.name}</title></svelte:head>
 
 <div class="max-w-4xl">
 	<h1 class="title-page">Server</h1>
@@ -140,6 +142,8 @@
 		few seconds.
 	</p>
 	{#if problem}<div class="mt-3"><Notice>{problem} These figures are old.</Notice></div>{/if}
+
+	{#if data.plan.managed}<Plan plan={data.plan} />{/if}
 
 	<section class="mt-6" aria-labelledby="playing">
 		<h2 id="playing" class="title-section mb-2">Playing now</h2>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { untrack } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { RefreshCw } from '@lucide/svelte';
@@ -67,7 +68,7 @@
 	});
 </script>
 
-<svelte:head><title>{podcast.title} – Shelfphonic</title></svelte:head>
+<svelte:head><title>{podcast.title} – {instance.name}</title></svelte:head>
 
 <div class="flex flex-col gap-5 sm:flex-row">
 	<div class="size-40 shrink-0 overflow-hidden rounded-lg">

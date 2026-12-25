@@ -70,7 +70,14 @@ pub(super) async fn run(app: &App, job: &Claimed, progress: &Progress) -> Result
         load(&mut conn, None, &job.edition_id).await?
     };
     match job.kind {
-        AudioJobKind::Combine | AudioJobKind::Embed => make(app, job, &book, progress).await,
+        AudioJobKind::Combine | AudioJobKind::Embed => {
+            // The room may have shrunk since the job was asked for.
+            let size = super::jobs::made_size(&book, job.kind, job.options.bitrate_kbps);
+            if crate::instance::usage::check_room(app, size).await.is_err() {
+                return Err(fail("This server's storage limit leaves no room for what this would make."));
+            }
+            make(app, job, &book, progress).await
+        }
         AudioJobKind::Check => check(app, &book, progress).await.map(|()| Vec::new()),
         AudioJobKind::RestoreChapters | AudioJobKind::RestoreTracks => {
             restore(app, job.kind, &book, progress).await.map(|()| Vec::new())

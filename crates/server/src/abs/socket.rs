@@ -78,6 +78,7 @@ async fn converse(app: Shared, mut socket: WebSocket, upgrading: bool) -> Result
     }
 
     let mut changes = app.changes();
+    let mut settings = app.instance.watch();
     let mut viewer: Option<Viewer> = None;
     let mut heard = true;
     let mut ping = interval_at(Instant::now() + PING_EVERY, PING_EVERY);
@@ -142,6 +143,8 @@ async fn converse(app: Shared, mut socket: WebSocket, upgrading: bool) -> Result
                 socket.send(Message::text(PING)).await?;
             }
             () = &mut sign_in_by, if viewer.is_none() => return Ok(()),
+            // A suspended server says nothing more.
+            () = async { drop(settings.wait_for(|s| s.suspension.is_some()).await) } => return Ok(()),
         }
     }
 }

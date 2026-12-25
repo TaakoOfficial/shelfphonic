@@ -163,6 +163,14 @@ async fn allowance(app: &App) -> std::result::Result<(u64, String), Failure> {
             .map_err(|_| Failure::Because("The database reported an error.".into()))?;
     let each = app.config.podcast_max_episode_mb.saturating_mul(MB);
     let left = app.config.podcast_max_mb.saturating_mul(MB).saturating_sub(u64::try_from(used).unwrap_or(0));
+    let room = crate::instance::usage::room(app)
+        .await
+        .map_err(|_| Failure::Because("The database reported an error.".into()))?;
+    if let Some(room) = room
+        && room < left.min(each)
+    {
+        return Ok((room, "This server's storage limit is reached, so there isn't room.".into()));
+    }
     Ok(if left < each {
         let full = format!(
             "Downloads may take {} MB in all, and there isn't room. Remove some, or raise \
@@ -289,7 +297,8 @@ pub async fn work(app: Weak<App>) {
     }
     loop {
         let Some(app) = app.upgrade() else { return };
-        match claim(&app).await {
+        let next = if app.instance.suspended() { Ok(None) } else { claim(&app).await };
+        match next {
             Ok(Some(episode)) => {
                 let id = episode.id.clone();
                 if let Err(error) = download(&app, episode).await {

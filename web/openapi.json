@@ -2171,6 +2171,27 @@
         }
       }
     },
+    "/api/v1/dashboard/limits": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "The limits on this server and how much of them is in use",
+        "description": "For administrators, who can't change them.",
+        "operationId": "instance_limits",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/editions/{id}": {
       "patch": {
         "tags": [
@@ -5033,6 +5054,57 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/instance": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "How this server is named and coloured, and whether it is suspended",
+        "operationId": "instance_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicInstance"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/instance/logo": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "The logo that replaces Shelfphonic's",
+        "operationId": "instance_logo",
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
       }
     },
     "/api/v1/jobs": {
@@ -11656,6 +11728,36 @@
         },
         "additionalProperties": false
       },
+      "Branding": {
+        "type": "object",
+        "properties": {
+          "accent_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Such as `#2f6f4f`.",
+            "default": null
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown in place of \"Shelfphonic\".",
+            "default": null
+          },
+          "support_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where people are sent for help. An `https` or `mailto` address.",
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
       "CacheUse": {
         "type": "object",
         "required": [
@@ -13649,6 +13751,72 @@
         },
         "additionalProperties": false
       },
+      "Limits": {
+        "type": "object",
+        "description": "A limit that is absent is no limit.",
+        "properties": {
+          "max_bytes_per_second": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How fast books, pages and audio are sent, all of them together.",
+            "default": null,
+            "minimum": 0
+          },
+          "max_conversions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Audio conversions for listeners at once. Never more than the server's own setting.",
+            "default": null,
+            "minimum": 0
+          },
+          "max_libraries": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null,
+            "minimum": 0
+          },
+          "max_storage_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes of books, downloaded episodes, fonts and made audio files.",
+            "default": null,
+            "minimum": 0
+          },
+          "max_users": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Accounts, administrators and accounts that are turned off included. At least 1.",
+            "default": null,
+            "minimum": 0
+          },
+          "monthly_transfer_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes this server may send in a calendar month (UTC). Beyond it, no books, pages or\naudio are sent until the next month.",
+            "default": null,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "List": {
         "type": "object",
         "required": [
@@ -15479,6 +15647,26 @@
           }
         }
       },
+      "PlanReport": {
+        "type": "object",
+        "required": [
+          "managed",
+          "limits",
+          "usage"
+        ],
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "managed": {
+            "type": "boolean",
+            "description": "True when something outside the server manages it, or has set a limit."
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        }
+      },
       "Playing": {
         "type": "object",
         "required": [
@@ -16087,6 +16275,42 @@
             "type": "boolean"
           }
         }
+      },
+      "PublicInstance": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Branding"
+          },
+          {
+            "type": "object",
+            "required": [
+              "suspended",
+              "transfer_exceeded"
+            ],
+            "properties": {
+              "logo_version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Set when there is a logo of its own, and changes with it."
+              },
+              "suspended": {
+                "type": "boolean"
+              },
+              "suspension_message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "transfer_exceeded": {
+                "type": "boolean",
+                "description": "True once nothing more of a book can be sent this month."
+              }
+            }
+          }
+        ]
       },
       "Purged": {
         "type": "object",
@@ -17610,6 +17834,75 @@
           "unread": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "Usage": {
+        "type": "object",
+        "required": [
+          "users",
+          "libraries",
+          "books",
+          "storage_bytes",
+          "library_bytes",
+          "podcast_bytes",
+          "font_bytes",
+          "made_bytes",
+          "transfer_bytes",
+          "month"
+        ],
+        "properties": {
+          "books": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "font_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "libraries": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "library_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files of books in the libraries, wherever they are kept. A file in two libraries is\ncounted once.",
+            "minimum": 0
+          },
+          "made_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the audiobook tools made, and books the server added, that no library holds.",
+            "minimum": 0
+          },
+          "month": {
+            "type": "string"
+          },
+          "podcast_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The sum of the four below, which the storage limit is compared with.",
+            "minimum": 0
+          },
+          "transfer_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sent this calendar month (UTC).",
+            "minimum": 0
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },

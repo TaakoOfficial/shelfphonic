@@ -455,3 +455,25 @@ async fn the_provider_settings_are_an_administrators_and_keep_their_secret() {
     let gone = visit(&server, "/api/v1/auth/oidc/start", "").await;
     assert_eq!(header_of(&gone, header::LOCATION), "/login?sso=off");
 }
+
+#[tokio::test]
+async fn the_provider_makes_no_account_past_the_limit() {
+    let token = "0123456789abcdef0123456789abcdef";
+    let fake = provider().await;
+    let mut server = Server::fresh(|config| {
+        config.public_url = Some(PUBLIC.into());
+        config.oidc_allow = vec!["127.0.0.1".into()];
+        config.management_token = Some(token.into());
+    })
+    .await;
+    let body = json!({ "username": "admin", "password": PASSWORD });
+    let session = server.send(Method::POST, "/setup", "", Some(body)).await.ok();
+    server.admin = session["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(save(&server, &fake, true).await.status, StatusCode::NO_CONTENT);
+    let limits = json!({ "max_users": 1 });
+    server.app(Method::PUT, "/management/v1/limits", token, Some(limits)).await.ok();
+
+    let reply = sign_in(&server, &fake, person("s-9")).await;
+    assert!(cookie(&reply, "shelfphonic_refresh").is_none(), "a session was started");
+    assert_eq!(accounts(&server).await.len(), 1);
+}

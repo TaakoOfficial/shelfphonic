@@ -49,6 +49,9 @@ services:
       SHELFPHONIC_SMTP_ALLOW: ${SHELFPHONIC_SMTP_ALLOW:-}
       # Addresses on your own network that a podcast feed may be at.
       SHELFPHONIC_PODCAST_ALLOW: ${SHELFPHONIC_PODCAST_ALLOW:-}
+      # Only for a server that someone else hosts and manages; see docs/user-guide.md#hosted-servers.
+      # Empty leaves /management off. At least 32 characters.
+      SHELFPHONIC_MANAGEMENT_TOKEN: ${SHELFPHONIC_MANAGEMENT_TOKEN:-}
       # Turns on /metrics for Prometheus.
       SHELFPHONIC_METRICS_TOKEN: ${SHELFPHONIC_METRICS_TOKEN:-}
       # true: administrators need two-step sign-in or a passkey before they can administer.

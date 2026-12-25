@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { api, ok } from '#lib/api/client.ts';
 	import Confirm from '#lib/components/Confirm.svelte';
@@ -34,7 +35,7 @@
 		});
 </script>
 
-<svelte:head><title>{smart.name} – Shelfphonic</title></svelte:head>
+<svelte:head><title>{smart.name} – {instance.name}</title></svelte:head>
 
 <h1 class="title-page break-words">{smart.name}</h1>
 <p class="mt-1 text-soft" role="status">

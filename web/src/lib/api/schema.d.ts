@@ -808,6 +808,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The limits on this server and how much of them is in use
+         * @description For administrators, who can't change them.
+         */
+        get: operations["instance_limits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/editions/{id}": {
         parameters: {
             query?: never;
@@ -1618,6 +1638,40 @@ export interface paths {
         put?: never;
         /** See what other choices would do */
         post: operations["imports_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/instance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How this server is named and coloured, and whether it is suspended */
+        get: operations["instance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/instance/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The logo that replaces Shelfphonic's */
+        get: operations["instance_logo"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3457,6 +3511,23 @@ export interface components {
         BookmarkTitle: {
             title: string;
         };
+        Branding: {
+            /**
+             * @description Such as `#2f6f4f`.
+             * @default null
+             */
+            accent_color?: string | null;
+            /**
+             * @description Shown in place of "Shelfphonic".
+             * @default null
+             */
+            name?: string | null;
+            /**
+             * @description Where people are sent for help. An `https` or `mailto` address.
+             * @default null
+             */
+            support_url?: string | null;
+        };
         CacheUse: {
             /** Format: int64 */
             copies: number;
@@ -4069,6 +4140,45 @@ export interface components {
              */
             scan_interval_minutes?: number | null;
         };
+        /** @description A limit that is absent is no limit. */
+        Limits: {
+            /**
+             * Format: int64
+             * @description How fast books, pages and audio are sent, all of them together.
+             * @default null
+             */
+            max_bytes_per_second?: number | null;
+            /**
+             * Format: int64
+             * @description Audio conversions for listeners at once. Never more than the server's own setting.
+             * @default null
+             */
+            max_conversions?: number | null;
+            /**
+             * Format: int64
+             * @default null
+             */
+            max_libraries?: number | null;
+            /**
+             * Format: int64
+             * @description Bytes of books, downloaded episodes, fonts and made audio files.
+             * @default null
+             */
+            max_storage_bytes?: number | null;
+            /**
+             * Format: int64
+             * @description Accounts, administrators and accounts that are turned off included. At least 1.
+             * @default null
+             */
+            max_users?: number | null;
+            /**
+             * Format: int64
+             * @description Bytes this server may send in a calendar month (UTC). Beyond it, no books, pages or
+             *     audio are sent until the next month.
+             * @default null
+             */
+            monthly_transfer_bytes?: number | null;
+        };
         List: {
             /** Format: int64 */
             created_at: number;
@@ -4641,6 +4751,12 @@ export interface components {
             /** Format: int64 */
             work_count: number;
         };
+        PlanReport: {
+            limits: components["schemas"]["Limits"];
+            /** @description True when something outside the server manages it, or has set a limit. */
+            managed: boolean;
+            usage: components["schemas"]["Usage"];
+        };
         Playing: {
             /** @description False while paused, so that the place may be taken by something else. */
             playing: boolean;
@@ -4825,6 +4941,14 @@ export interface components {
             /** @description What the button on the sign-in page calls it. */
             label: string;
             new_accounts_all_libraries: boolean;
+        };
+        PublicInstance: components["schemas"]["Branding"] & {
+            /** @description Set when there is a logo of its own, and changes with it. */
+            logo_version?: string | null;
+            suspended: boolean;
+            suspension_message?: string | null;
+            /** @description True once nothing more of a book can be sent this month. */
+            transfer_exceeded: boolean;
         };
         Purged: {
             /** Format: int64 */
@@ -5325,6 +5449,40 @@ export interface components {
         UnreadAnswers: {
             /** Format: int64 */
             unread: number;
+        };
+        Usage: {
+            /** Format: int64 */
+            books: number;
+            /** Format: int64 */
+            font_bytes: number;
+            /** Format: int64 */
+            libraries: number;
+            /**
+             * Format: int64
+             * @description Files of books in the libraries, wherever they are kept. A file in two libraries is
+             *     counted once.
+             */
+            library_bytes: number;
+            /**
+             * Format: int64
+             * @description What the audiobook tools made, and books the server added, that no library holds.
+             */
+            made_bytes: number;
+            month: string;
+            /** Format: int64 */
+            podcast_bytes: number;
+            /**
+             * Format: int64
+             * @description The sum of the four below, which the storage limit is compared with.
+             */
+            storage_bytes: number;
+            /**
+             * Format: int64
+             * @description Sent this calendar month (UTC).
+             */
+            transfer_bytes: number;
+            /** Format: int64 */
+            users: number;
         };
         User: components["schemas"]["Account"] & {
             /** @description Libraries this account may see when `all_libraries` is false. */
@@ -7270,6 +7428,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Report"];
+                };
+            };
+        };
+    };
+    instance_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanReport"];
                 };
             };
         };
@@ -9535,6 +9712,52 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    instance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicInstance"];
+                };
+            };
+        };
+    };
+    instance_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

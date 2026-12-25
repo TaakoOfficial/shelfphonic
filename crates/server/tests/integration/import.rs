@@ -484,3 +484,23 @@ async fn a_backup_from_before_book_lengths_were_stored_adds_up_the_files() {
     // The length agrees with the book here, so the position comes over.
     assert_eq!(person(&trial, "admin")["positions_saved"], 1);
 }
+
+#[tokio::test]
+async fn an_import_cannot_take_the_server_past_its_limit_on_accounts() {
+    let token = "0123456789abcdef0123456789abcdef";
+    let mut server = Server::fresh(|config| config.management_token = Some(token.into())).await;
+    let body = json!({ "username": "admin", "password": crate::support::PASSWORD });
+    let session = server.send(Method::POST, "/setup", "", Some(body)).await.ok();
+    server.admin = session["access_token"].as_str().unwrap().to_owned();
+    let limits = json!({ "max_users": 2 });
+    server.app(Method::PUT, "/management/v1/limits", token, Some(limits)).await.ok();
+
+    let rows = user("a", "anna", "password one", OPEN, "[]") + &user("b", "ben", "password two", OPEN, "[]");
+    let trial = server.upload(&server.admin, backup(&rows).await).await.ok();
+    server.apply(&trial, json!({})).await.fails(409, "user_limit");
+    // All or nothing.
+    assert_eq!(server.get("/users").await.ok().as_array().unwrap().len(), 1);
+    server.app(Method::PUT, "/management/v1/limits", token, Some(json!({ "max_users": 3 }))).await.ok();
+    server.apply(&trial, json!({})).await.ok();
+    assert_eq!(server.get("/users").await.ok().as_array().unwrap().len(), 3);
+}

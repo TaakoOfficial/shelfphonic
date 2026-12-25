@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import Proof from '../Proof.svelte';
@@ -74,7 +75,7 @@
 	const expired = (at: number | null | undefined) => at != null && at <= Date.now();
 </script>
 
-<svelte:head><title>API keys – Shelfphonic</title></svelte:head>
+<svelte:head><title>API keys – {instance.name}</title></svelte:head>
 <h1 class="title-page">API keys</h1>
 <p class="mt-2 text-soft">
 	A key lets a script use this server as you, without your password. It can reach your libraries,

@@ -9,7 +9,8 @@ const messages: Record<string, string> = {
 		'No account here is linked to that one. Sign in another way, then link it under Settings, Your account.',
 	disabled: 'This account is turned off. Ask an administrator.',
 	taken: 'That provider account is already linked to another account here.',
-	too_many: 'Too many failed attempts. Wait ten minutes and try again.'
+	too_many: 'Too many failed attempts. Wait ten minutes and try again.',
+	full: 'This server has as many accounts as it may. Ask an administrator.'
 };
 
 export function problemWith(result: string | null): string {

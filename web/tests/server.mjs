@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 
+const listen = process.env.E2E_PORT || '14284';
 const root = mkdtempSync(join(tmpdir(), 'shelfphonic-e2e-'));
 const media = join(root, 'media');
 
@@ -476,7 +477,6 @@ standIn.unref();
 const { port } = /** @type {import('node:net').AddressInfo} */ (standIn.address());
 writeFileSync(join(import.meta.dirname, '.issuer'), `http://127.0.0.1:${port}/idp`);
 
-const listen = process.env.E2E_PORT ?? '14284';
 const binary = resolve(import.meta.dirname, '../../target/debug/shelfphonic');
 const server = spawn(binary, [], {
 	stdio: 'inherit',
@@ -486,6 +486,8 @@ const server = spawn(binary, [], {
 		SHELFPHONIC_LISTEN: `127.0.0.1:${listen}`,
 		// Passkeys need a name, not a number. Some tests open the app at this one.
 		SHELFPHONIC_PUBLIC_URL: `http://localhost:${listen}`,
+		// The hosting tests manage the server with this.
+		SHELFPHONIC_MANAGEMENT_TOKEN: 'e2e-management-token-0123456789abcdef',
 		SHELFPHONIC_OIDC_ALLOW: '127.0.0.1',
 		SHELFPHONIC_OPENLIBRARY_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OPENLIBRARY_COVERS_URL: `http://127.0.0.1:${port}`,

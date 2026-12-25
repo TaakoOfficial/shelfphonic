@@ -1,0 +1,2 @@
+# One file for each instance with a domain of its own.
+import sites/*.caddy

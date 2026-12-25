@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok, type Job } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
@@ -53,7 +54,7 @@
 	}
 </script>
 
-<svelte:head><title>Activity – Shelfphonic</title></svelte:head>
+<svelte:head><title>Activity – {instance.name}</title></svelte:head>
 <div class="max-w-3xl">
 	<h1 class="title-page">Activity</h1>
 	{#if task.error}<div class="mt-4"><Notice>{task.error}</Notice></div>{/if}

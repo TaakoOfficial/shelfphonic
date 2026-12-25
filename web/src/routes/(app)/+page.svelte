@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import {
 		Play,
 		BookOpen,
@@ -98,7 +99,7 @@
 	);
 </script>
 
-<svelte:head><title>Home – Shelfphonic</title></svelte:head>
+<svelte:head><title>Home – {instance.name}</title></svelte:head>
 <QueueLink />
 
 {#snippet hero()}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { ArrowDown, ArrowLeft, ArrowUp, Download, Plus, Trash2 } from '@lucide/svelte';
 	import { api, ok, type AudioJob, type AudiobookView } from '#lib/api/client.ts';
 	import { drafts, editableTime, moved, toChapters, type Draft } from '#lib/audiobook.ts';
@@ -108,7 +109,7 @@
 	}
 </script>
 
-<svelte:head><title>Audiobook tools: {view.title} – Shelfphonic</title></svelte:head>
+<svelte:head><title>Audiobook tools: {view.title} – {instance.name}</title></svelte:head>
 
 <div class="mx-auto max-w-3xl min-w-0">
 	<a class="link inline-flex min-h-11 items-center gap-2" href="/book/{view.work_id}">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok, upload, type ImportReport } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
@@ -69,7 +70,7 @@
 	const receiving = $derived(report?.people.filter((p) => p.action !== 'skip') ?? []);
 </script>
 
-<svelte:head><title>Import – Shelfphonic</title></svelte:head>
+<svelte:head><title>Import – {instance.name}</title></svelte:head>
 <h1 class="title-page">Import from Audiobookshelf</h1>
 
 {#if !report}

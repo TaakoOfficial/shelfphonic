@@ -212,6 +212,7 @@ fn check_kindle(address: &str, format: &str) -> Result<()> {
 
 /// Checks everything, records the sending and queues it.
 pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str) -> Result<Sending> {
+    app.instance.check_transfer()?;
     let settings = email::settings(app).await?.filter(|s| s.enabled).ok_or_else(not_set_up)?;
     let (device, address): (String, String) =
         sqlx::query_as("SELECT name, address FROM ereader_devices WHERE id = ? AND user_id = ?")
@@ -363,6 +364,11 @@ async fn attempt(app: &App, id: &str) -> std::result::Result<(), Failure> {
         .ok_or_else(|| stopped("Outgoing email was turned off.".into()))??;
     let book = book(app, &viewer, &edition_id, ready.max_attachment).await.map_err(gone)?;
     check_kindle(&address, &book.file.format).map_err(gone)?;
+    // It may have been queued before either of these.
+    if app.instance.suspended() {
+        return Err(stopped("This server is suspended.".into()));
+    }
+    app.instance.check_transfer().map_err(gone)?;
     let bytes = read(app, &book).await.map_err(gone)?;
     let format = book.file.format.as_str();
     // A Kobo file is an EPUB with more in it, and keeps the name that says so.
@@ -375,7 +381,9 @@ async fn attempt(app: &App, id: &str) -> std::result::Result<(), Failure> {
     let text = "Sent to your reading device by Shelfphonic.\n";
     let letter = message::build(&ready.from, &address, &book.title, text, Some(file))
         .ok_or_else(|| stopped("The message could not be built.".into()))?;
-    smtp::send(&app.mail.outbound, &ready.server, &letter, BOOK_WITHIN).await
+    smtp::send(&app.mail.outbound, &ready.server, &letter, BOOK_WITHIN).await?;
+    app.instance.sent(book.size);
+    Ok(())
 }
 
 /// Sends a queued book and records how it went.

@@ -23,6 +23,7 @@
 		Users
 	} from '@lucide/svelte';
 	import Player from '#lib/components/Player.svelte';
+	import { instance } from '#lib/instance.svelte.ts';
 	import { picked } from '#lib/matching.svelte.ts';
 	import { downloads } from '#lib/offline/downloads.svelte.ts';
 	import { outbox } from '#lib/outbox.ts';
@@ -131,10 +132,10 @@
 			<a
 				href="/"
 				class="flex items-center gap-2.5 px-3 pt-1 pb-4 font-serif text-lg font-semibold"
-				aria-label="Shelfphonic home"
+				aria-label="{instance.name} home"
 			>
-				<img src="/icon.svg" alt="" width="30" height="30" />
-				Shelfphonic
+				<img src={instance.logo} alt="" width="30" height="30" class="size-7.5 object-contain" />
+				<span class="min-w-0 truncate">{instance.name}</span>
 			</a>
 			<nav aria-label="Main">
 				{#each links as { href, label, icon: Icon } (href)}
@@ -196,9 +197,9 @@
 				<a
 					href="/"
 					class={['shrink-0 pl-2 md:hidden', { spare: waiting }]}
-					aria-label="Shelfphonic home"
+					aria-label="{instance.name} home"
 				>
-					<img src="/icon.svg" alt="" width="30" height="30" />
+					<img src={instance.logo} alt="" width="30" height="30" class="size-7.5 object-contain" />
 				</a>
 				<form role="search" class="relative w-full max-w-sm" onsubmit={search}>
 					<Search size={17} class="absolute top-3.5 left-3 text-soft" aria-hidden="true" />
@@ -259,6 +260,17 @@
 						This server asks administrators for a second step. Turn on two-step sign-in in
 						<a class="link underline" href="/settings">your account</a>, or sign in with a passkey.
 						Until then you can use the library but not manage it.
+					</p>
+				{/if}
+				{#if instance.transferExceeded}
+					<p class="panel mb-4 px-4 py-3" role="status">
+						This month's transfer allowance is used up, so books and audio aren't being sent until
+						next month or until your host raises it.
+						{#if instance.supportUrl}
+							<a class="link underline" href={instance.supportUrl} rel="noreferrer">
+								Contact support
+							</a>
+						{/if}
 					</p>
 				{/if}
 				{#if session.offline || !connected}

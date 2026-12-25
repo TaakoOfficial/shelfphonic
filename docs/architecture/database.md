@@ -81,5 +81,9 @@ linked, the work. See [ADR 0022](../decisions/0022-book-requests.md).
 and history of added books; `libraries.added_books_folder` is where they go. See
 [ADR 0019](../decisions/0019-content-sources.md).
 
+**Hosting.** `instance` is one row with the limits, suspension and branding that a host set,
+and `instance_transfer` the bytes sent each month. See
+[ADR 0043](../decisions/0043-hosting-management.md).
+
 Planned tables, not present: `provider_credentials`, `cache_entries`
 (Phase 3); `annotations` (Phase 4).

@@ -8,6 +8,12 @@ First working version.
   books, notifications, automations and import or export formats. An administrator approves what
   each may do; a private address must be listed in `SHELFPHONIC_PLUGIN_ALLOW`. Comes with an
   example plugin and an author guide. Storage can't be added by plugin.
+- For people who host Shelfphonic for others: a management API, off unless
+  `SHELFPHONIC_MANAGEMENT_TOKEN` is set, with limits on accounts, libraries, storage, monthly
+  transfer, transfer rate and conversions; suspension; a name, logo, colour and support address;
+  and health, version, use and backups. Tools under `hosting/` run one server per customer on
+  Docker hosts, with domains, moves between hosts, a controller API and a WHMCS module that has
+  not been tried inside WHMCS.
 - A server page for administrators, under Activity: what is playing and how it is sent, bandwidth
   now and at its peak, processor, memory and disks, cache size and hit rate, storage health,
   background work, database health, stream errors and failed requests. Traffic and failures are

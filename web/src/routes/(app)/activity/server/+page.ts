@@ -2,5 +2,9 @@ import { api, ok } from '#lib/api/client.ts';
 
 export async function load({ parent }) {
 	await parent();
-	return { report: await ok(api.GET('/api/v1/dashboard')) };
+	const [report, plan] = await Promise.all([
+		ok(api.GET('/api/v1/dashboard')),
+		ok(api.GET('/api/v1/dashboard/limits'))
+	]);
+	return { report, plan };
 }

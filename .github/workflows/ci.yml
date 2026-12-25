@@ -98,3 +98,8 @@ jobs:
       - run: python3 scripts/smoke_container.py shelfphonic:ci
       - name: WebDAV scan, playback and recovery against rclone
         run: python3 scripts/smoke_webdav.py shelfphonic:ci
+      - name: Hosting tool and WHMCS module against real instances
+        working-directory: hosting
+        env:
+          SHELFHOST_TEST_IMAGE: shelfphonic:ci
+        run: python3 -m unittest discover -s tests -v

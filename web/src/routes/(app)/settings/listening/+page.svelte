@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import Cover from '#lib/components/Cover.svelte';
 	import { device, duration, localDay, names } from '#lib/format.ts';
 
@@ -45,7 +46,7 @@
 			: [client, agent].filter(Boolean).join(' on ') || 'An app';
 </script>
 
-<svelte:head><title>Listening history – Shelfphonic</title></svelte:head>
+<svelte:head><title>Listening history – {instance.name}</title></svelte:head>
 <h1 class="title-page">Listening history</h1>
 
 {#if data.history.days.length === 0}

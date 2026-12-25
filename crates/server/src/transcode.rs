@@ -16,6 +16,7 @@ use crate::App;
 use crate::catalog::FileLocation;
 use crate::delivery::storage_error;
 use crate::error::{AppError, Result};
+use crate::instance::Conversion;
 use crate::streams::Media;
 
 const CHUNK: usize = 64 * 1024;
@@ -92,7 +93,7 @@ impl Drop for Turn {
 /// How long a file plays, for a playlist of its segments.
 pub async fn duration(app: &App, user: &str, file: &FileLocation) -> Result<i64> {
     let _turn = Turn::take(app, user)?;
-    let _permit = place(app).await?;
+    let _place = place(app).await?;
     let path = on_this_machine(app, file).await?;
     let info = app.audio_tools().probe(path.as_path()).await.map_err(|_| cannot())?;
     Ok(info.duration_ms)
@@ -100,14 +101,28 @@ pub async fn duration(app: &App, user: &str, file: &FileLocation) -> Result<i64>
 
 /// A place among the conversions. A player asks for segments one after another, so a short
 /// wait is better than a refusal.
-async fn place(app: &App) -> Result<OwnedSemaphorePermit> {
-    if app.config.max_transcodes == 0 {
+async fn place(app: &App) -> Result<(OwnedSemaphorePermit, Conversion)> {
+    check_on(app)?;
+    let waiting = async {
+        let permit = Arc::clone(&app.transcodes).acquire_owned().await.map_err(AppError::internal)?;
+        // The limit set from outside, which may be lower and may change.
+        let counted = loop {
+            match app.instance.conversion() {
+                Some(counted) => break counted,
+                None => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        };
+        Ok((permit, counted))
+    };
+    tokio::time::timeout(WAIT, waiting).await.map_err(|_| AppError::busy())?
+}
+
+fn check_on(app: &App) -> Result<()> {
+    let limit = app.instance.settings().limits.max_conversions;
+    if app.config.max_transcodes == 0 || limit == Some(0) {
         return Err(AppError::not_found("conversion_off", "Converting audio is turned off."));
     }
-    tokio::time::timeout(WAIT, Arc::clone(&app.transcodes).acquire_owned())
-        .await
-        .map_err(|_| AppError::busy())?
-        .map_err(AppError::internal)
+    Ok(())
 }
 
 /// One stretch of a file as MPEG-TS, for players that take audio in segments. `at_ms` is
@@ -121,10 +136,10 @@ pub async fn segment(
     at_ms: i64,
 ) -> Result<Response> {
     let _turn = Turn::take(app, user)?;
-    let permit = place(app).await?;
+    let place = place(app).await?;
     let path = on_this_machine(app, &file).await?;
     let made = app.audio_tools().segment(&path, start_ms, length_ms, at_ms).await;
-    drop(permit);
+    drop(place);
     // From a point past the end, nothing comes out.
     let bytes = made.ok().filter(|bytes| !bytes.is_empty()).ok_or_else(|| {
         AppError::not_found("segment_not_found", "That part of the recording does not exist.")
@@ -136,12 +151,11 @@ pub async fn segment(
 }
 
 pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Response> {
-    if app.config.max_transcodes == 0 {
-        return Err(AppError::not_found("conversion_off", "Converting audio is turned off."));
-    }
+    check_on(app)?;
     // Taken before anything is fetched, so that this also limits downloads from a bucket.
     let permit: OwnedSemaphorePermit =
         Arc::clone(&app.transcodes).try_acquire_owned().map_err(|_| AppError::busy())?;
+    let counted = app.instance.conversion().ok_or_else(AppError::busy)?;
     let path = on_this_machine(app, &file).await?;
     let mut child = app.audio_tools().convert(&path, start_ms.max(0)).map_err(AppError::internal)?;
     // A file made to seem endless stops here.
@@ -161,6 +175,7 @@ pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Respo
         }
         drop(child); // Stops FFmpeg if it is still running.
         drop(permit);
+        drop(counted);
     });
     let body = stream::unfold(receive, async |mut receive| {
         let piece = receive.recv().await?;

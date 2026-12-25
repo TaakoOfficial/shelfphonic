@@ -132,6 +132,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     if let Ok(result) = tokio::time::timeout(Duration::from_secs(8), server).await {
         result??;
     }
+    app.save_counts().await;
     if let Err(error) = app.db.optimize().await {
         tracing::warn!(%error, "could not refresh database statistics");
     }

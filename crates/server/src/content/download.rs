@@ -462,6 +462,8 @@ struct Progress<'a> {
     files_done: usize,
     /// The most the whole book may take.
     most: u64,
+    /// Whether that is what is left under the storage limit.
+    full: bool,
 }
 
 async fn fetch_file(
@@ -487,6 +489,9 @@ async fn fetch_file(
     };
     let limit = each.min(progress.most.saturating_sub(progress.bytes));
     let too_large = || {
+        if progress.full {
+            return because("This server's storage limit is reached, so there isn't room for this book.");
+        }
         because(format!(
             "The book is larger than this server accepts ({} MB for a whole book, \
              SHELFPHONIC_CONTENT_MAX_BOOK_MB).",
@@ -595,12 +600,11 @@ async fn fetch_book(app: &App, job: &Waiting, folder: &Path) -> std::result::Res
     folder_at(&staging).await?;
     let work = staging.join(&job.id);
     tokio::fs::create_dir(&work).await?;
-    let mut progress = Progress {
-        id: &job.id,
-        bytes: 0,
-        files_done: 0,
-        most: app.config.content_max_book_mb.saturating_mul(MB),
-    };
+    let most = app.config.content_max_book_mb.saturating_mul(MB);
+    let room = crate::instance::usage::room(app).await.map_err(|error| because(error.to_string()))?;
+    let full = room.is_some_and(|room| room < most);
+    let mut progress =
+        Progress { id: &job.id, bytes: 0, files_done: 0, most: room.map_or(most, |r| r.min(most)), full };
     for file in &plan.files {
         if !note(app, &job.id, progress.bytes, progress.files_done).await {
             return Err(Stopped::Unwanted);
@@ -630,6 +634,16 @@ async fn fetch_book(app: &App, job: &Waiting, folder: &Path) -> std::result::Res
         return Err(exists());
     }
     tokio::fs::rename(&work, &target).await?;
+    // Remembered, so that it counts towards a storage limit even once no library holds it.
+    if let Some(path) = target.to_str() {
+        let noted = sqlx::query("INSERT OR IGNORE INTO added_folders (path) VALUES (?)")
+            .bind(path)
+            .execute(&app.db.write)
+            .await;
+        if let Err(error) = noted {
+            tracing::error!(%error, "cannot record an added book's folder");
+        }
+    }
     Ok(target)
 }
 
@@ -736,7 +750,8 @@ pub async fn work(weak: Weak<App>) {
         if let Err(error) = forget_old(&app).await {
             tracing::warn!(%error, "cannot tidy the list of added books");
         }
-        match claim(&app).await {
+        let next = if app.instance.suspended() { Ok(None) } else { claim(&app).await };
+        match next {
             Ok(Some(job)) => {
                 let id = job.id.clone();
                 if let Err(error) = download(&weak, &app, job).await {

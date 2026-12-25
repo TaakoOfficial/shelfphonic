@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import Gate from '#lib/components/Gate.svelte';
+	import { instance } from '#lib/instance.svelte.ts';
 	import { downloads } from '#lib/offline/downloads.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import '../app.css';
@@ -30,7 +31,18 @@
 
 <svelte:window ononline={back} />
 
-{#if data.unreachable}
+{#if instance.suspended}
+	<Gate
+		title="This server is suspended"
+		intro={instance.suspensionMessage ??
+			'Nothing has been deleted. Ask whoever hosts it to turn it back on.'}
+	>
+		{#if instance.supportUrl}
+			<a class="button" href={instance.supportUrl} rel="noreferrer">Contact support</a>
+		{/if}
+		<button class="button button-main" onclick={() => location.reload()}>Try again</button>
+	</Gate>
+{:else if data.unreachable}
 	<Gate
 		title="Can't reach your server"
 		intro="Check your connection, and that the server is running. This page tries again when your connection returns."

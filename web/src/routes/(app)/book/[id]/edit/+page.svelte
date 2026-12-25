@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { api, ok, type WorkDetail, type WorkSummary } from '#lib/api/client.ts';
@@ -115,7 +116,7 @@
 		}, 'That edition is now a book of its own.');
 </script>
 
-<svelte:head><title>Edit {work.title} – Shelfphonic</title></svelte:head>
+<svelte:head><title>Edit {work.title} – {instance.name}</title></svelte:head>
 
 <div class="max-w-2xl">
 	<h1 class="title-page">Edit details</h1>

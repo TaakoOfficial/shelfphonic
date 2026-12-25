@@ -88,6 +88,27 @@ with `…/{id}/apply`. For administrators.
 repurposed. Until 1.0.0 of the server, breaking changes are possible and are listed in
 the changelog.
 
+## Management API: `/management/v1`
+
+For whoever hosts the server, and not part of the OpenAPI document. It answers 404 until
+`SHELFPHONIC_MANAGEMENT_TOKEN` is set, and then wants `Authorization: Bearer <that value>`.
+Keep it off the public internet.
+
+| Request | What it does |
+| --- | --- |
+| `GET /status` | `version`, `uptime_seconds`, `healthy`, `suspension`, `checks`, `usage` and `limits` |
+| `GET /limits`, `PUT /limits` | `max_users`, `max_libraries`, `max_storage_bytes`, `monthly_transfer_bytes`, `max_bytes_per_second` (16384 or more), `max_conversions`. `PUT` replaces all: one left out or `null` is no limit. |
+| `POST /suspend` `{"message"?}`, `POST /reactivate` | Stop and resume serving |
+| `GET /branding`, `PUT /branding` | `name`, `accent_color` (`#rrggbb`), `support_url` (`https`, `http` or `mailto`). `PUT` replaces all three. |
+| `PUT /branding/logo`, `DELETE /branding/logo` | The body is a PNG or JPEG of at most 256 KiB |
+| `GET /backups`, `POST /backups` | List database snapshots, or take one now |
+| `GET /backups/{name}` | Download one. It holds every account. |
+
+The server's users meet these as `403 instance_suspended`, `403 transfer_limit`,
+`409 user_limit`, `409 library_limit` and `409 storage_limit`. `GET /api/v1/instance` needs no
+sign-in and gives the branding and whether it is suspended or out of transfer;
+`GET /api/v1/dashboard/limits` gives administrators the limits and use.
+
 ## OPDS catalogue
 
 For e-reader apps: OPDS 1.2 (Atom) at `/opds` and OPDS 2.0 (JSON) at `/opds/v2`, both outside

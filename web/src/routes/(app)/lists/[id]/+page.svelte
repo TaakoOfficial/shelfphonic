@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { tick } from 'svelte';
 	import { ArrowDown, ArrowUp, Play, X } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
@@ -84,7 +85,7 @@
 		});
 </script>
 
-<svelte:head><title>{list.name} – Shelfphonic</title></svelte:head>
+<svelte:head><title>{list.name} – {instance.name}</title></svelte:head>
 
 <div class="max-w-3xl">
 	<h1 class="title-page break-words outline-none" tabindex="-1" bind:this={heading}>{list.name}</h1>

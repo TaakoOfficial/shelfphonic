@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { count } from '#lib/format.ts';
 	let { data } = $props();
 </script>
 
-<svelte:head><title>Series – Shelfphonic</title></svelte:head>
+<svelte:head><title>Series – {instance.name}</title></svelte:head>
 <h1 class="title-page mb-6">Series</h1>
 
 {#if data.series.length === 0}

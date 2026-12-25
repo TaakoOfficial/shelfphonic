@@ -1,0 +1,44 @@
+# One customer's server. Every instance is its own Compose project, with its own database,
+# files, keys and network. `shelfhost` fills in the values; see hosting/README.md.
+services:
+  shelfphonic:
+    image: ${SP_IMAGE:?}
+    restart: unless-stopped
+    ports:
+      # Reached by the provisioning tool, and by people when there is no proxy.
+      - "${SP_BIND:?}:${SP_PORT:?}:8484"
+    networks:
+      default:
+        aliases:
+          - ${SP_PROJECT:?}
+    volumes:
+      - data:/data
+      - media:/media
+    environment:
+      SHELFPHONIC_MEDIA_ROOTS: /media
+      SHELFPHONIC_MANAGEMENT_TOKEN: ${SP_MANAGEMENT_TOKEN:?}
+      SHELFPHONIC_SETUP_TOKEN: ${SP_SETUP_TOKEN:?}
+      SHELFPHONIC_BACKUP_INTERVAL_HOURS: ${SP_BACKUP_HOURS:-24}
+      SHELFPHONIC_BACKUP_KEEP: ${SP_BACKUP_KEEP:-7}
+      SHELFPHONIC_PUBLIC_URL: ${SP_PUBLIC_URL:-}
+      SHELFPHONIC_TRUSTED_PROXIES: ${SP_TRUSTED_PROXIES:-127.0.0.1/32}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${SP_MEMORY:-1g}
+    cpus: ${SP_CPUS:-1}
+    pids_limit: 512
+
+volumes:
+  data:
+  media:
+
+networks:
+  default:
+    # Made by the tool, which needs to know its address range to trust the proxy in it.
+    external: true
+    name: ${SP_PROJECT:?}

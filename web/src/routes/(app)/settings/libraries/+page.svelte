@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { api, ok } from '#lib/api/client.ts';
 	import BucketFields from '#lib/components/BucketFields.svelte';
@@ -38,7 +39,7 @@
 	}
 </script>
 
-<svelte:head><title>Libraries – Shelfphonic</title></svelte:head>
+<svelte:head><title>Libraries – {instance.name}</title></svelte:head>
 <h1 class="title-page">Libraries</h1>
 
 {#if !data.system.ffmpeg_available}

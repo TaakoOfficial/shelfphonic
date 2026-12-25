@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { tick, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -76,7 +77,7 @@
 			.join(' · ');
 </script>
 
-<svelte:head><title>Requests – Shelfphonic</title></svelte:head>
+<svelte:head><title>Requests – {instance.name}</title></svelte:head>
 <h1 class="title-page">Requests</h1>
 <p class="mt-2 max-w-2xl text-soft">
 	Ask for a book that isn't here. An administrator of this server answers.

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { invalidateAll } from '$app/navigation';
 	import Passkeys from './Passkeys.svelte';
 	import ProviderAccount from './ProviderAccount.svelte';
@@ -57,7 +58,7 @@
 		});
 </script>
 
-<svelte:head><title>Your account – Shelfphonic</title></svelte:head>
+<svelte:head><title>Your account – {instance.name}</title></svelte:head>
 <div class="flex flex-wrap items-center justify-between gap-4">
 	<h1 class="title-page">{session.user?.username}</h1>
 	<button class="button" onclick={signOut} disabled={devices.busy}>Sign out</button>

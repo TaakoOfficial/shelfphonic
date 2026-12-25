@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import FolderChoice from './FolderChoice.svelte';
 	import SourceSwitch from './SourceSwitch.svelte';
 
 	let { data } = $props();
 </script>
 
-<svelte:head><title>Content sources – Shelfphonic</title></svelte:head>
+<svelte:head><title>Content sources – {instance.name}</title></svelte:head>
 <h1 class="title-page">Content sources</h1>
 <p class="mt-2 text-soft">
 	Outside services that offer free books. All are off until you turn them on. When one is on, you

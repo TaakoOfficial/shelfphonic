@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok } from '#lib/api/client.ts';
@@ -73,7 +74,7 @@
 	}
 </script>
 
-<svelte:head><title>Mail server – Shelfphonic</title></svelte:head>
+<svelte:head><title>Mail server – {instance.name}</title></svelte:head>
 <h1 class="title-page">Mail server</h1>
 <p class="mt-2 text-soft">
 	An SMTP server lets people send books to e-readers, be told about things, and reset a forgotten

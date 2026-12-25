@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { ListFilter, ListMusic } from '@lucide/svelte';
 	import { count } from '#lib/format.ts';
 	import { summary } from '#lib/smart.ts';
@@ -25,7 +26,7 @@
 	const libraryName = (id: string) => data.libraries.find((l) => l.id === id)?.name;
 </script>
 
-<svelte:head><title>Lists – Shelfphonic</title></svelte:head>
+<svelte:head><title>Lists – {instance.name}</title></svelte:head>
 <h1 class="title-page mb-6">Lists</h1>
 
 {#each groups as group (group.kind)}

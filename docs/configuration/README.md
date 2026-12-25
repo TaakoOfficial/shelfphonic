@@ -24,6 +24,7 @@ the browser.
 | `SHELFPHONIC_MEDIA_ROOTS` | none | Folders, separated by commas. When set, libraries must be inside one of them. |
 | `SHELFPHONIC_SETUP_TOKEN` | none | When set, creating the first account requires this value |
 | `SHELFPHONIC_METRICS_TOKEN` | none | At least 16 characters. When set, [`/metrics`](#metrics) answers requests that carry it. |
+| `SHELFPHONIC_MANAGEMENT_TOKEN` | none | At least 32 characters. Only for a [server someone else manages](../user-guide.md#hosted-servers): turns on the [management API](../api/README.md#management-api-managementv1) under `/management`. |
 | `SHELFPHONIC_HISTORY_DAYS` | 7 | Days that the [server page](../user-guide.md#activity) keeps its record of traffic and failed requests in the database, at most 90. 0 keeps it in memory only and removes what was there. |
 | `SHELFPHONIC_REQUIRE_ADMIN_TWO_FACTOR` | `false` | `true` keeps administrators from [administering](../user-guide.md#two-step-sign-in) until they have two-step sign-in, or signed in with a passkey |
 | `SHELFPHONIC_APP_API` | `true` | `false` turns off the [API for Audiobookshelf apps](../abs-compatibility/README.md) |

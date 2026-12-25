@@ -86,6 +86,11 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_METRICS_TOKEN", hide_env_values = true, global = true)]
     pub metrics_token: Option<String>,
 
+    /// When set, the management API under `/management/v1` answers requests that carry this
+    /// value. For whoever hosts the server; no account reaches it.
+    #[arg(long, env = "SHELFPHONIC_MANAGEMENT_TOKEN", hide_env_values = true, global = true)]
+    pub management_token: Option<String>,
+
     /// Days that the dashboard's record of traffic and failed requests is kept in the
     /// database. 0 keeps nothing there.
     #[arg(long, env = "SHELFPHONIC_HISTORY_DAYS", default_value_t = 7, global = true)]
@@ -353,6 +358,11 @@ impl Config {
         ensure!(
             self.metrics_token.as_ref().is_none_or(|t| t.len() >= 16),
             "SHELFPHONIC_METRICS_TOKEN must be at least 16 characters"
+        );
+        self.management_token = self.management_token.take().filter(|t| !t.is_empty());
+        ensure!(
+            self.management_token.as_ref().is_none_or(|t| t.len() >= 32),
+            "SHELFPHONIC_MANAGEMENT_TOKEN must be at least 32 characters"
         );
         self.media_roots.retain(|r| !r.as_os_str().is_empty());
         for root in &mut self.media_roots {

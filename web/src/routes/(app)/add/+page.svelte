@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ok, type QueuedBook } from '#lib/api/client.ts';
@@ -55,7 +56,7 @@
 	}
 </script>
 
-<svelte:head><title>Add books – Shelfphonic</title></svelte:head>
+<svelte:head><title>Add books – {instance.name}</title></svelte:head>
 <h1 class="title-page">Add books</h1>
 
 {#if sources.length === 0}

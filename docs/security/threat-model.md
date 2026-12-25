@@ -146,9 +146,19 @@ shell access to the host is out of scope.
 | Forged or replayed request to a plugin | HMAC-SHA-256 over time and body; the plugin has to check it | Done, plugin's part |
 | A failing or slow plugin holding up the server | Events are queued and never waited for; bounded queues; four requests at once; left alone after repeated failures | Done |
 | Plugin addresses, secrets and settings read from a copy of the database | Sealed with `secrets.key`, bound to the plugin; secret settings are never returned | Done |
+| Management of a hosted server by someone else | Off without a token of 32 characters or more, compared in constant time; accounts, sessions and API keys don't open it; refusals are logged and actions audited; the hosting proxy refuses `/management` from outside; see [ADR 0043](../decisions/0043-hosting-management.md) | Done |
+| A customer lifting their own limits | No route but the management API changes them; counted inside the creating transaction for accounts and libraries; a route that sends files is limited unless known not to | Done, see accepted risk on exactness |
+| One customer of a host reaching another's data | A server, database, keys, volumes and network each; no shared database | Done |
+| A hostile logo or colour from the host | The logo is decoded and written again as PNG; colour and address are checked; names are shown as text | Done |
 
 ## Accepted risks
 
+- Whoever hosts a server can read all of it: the management token fetches the database, and the
+  host holds the disks. The hosting inventory holds every instance's token, so whoever reads it
+  controls every customer. The controller API's token does the same, short of reading data.
+- The hosting tool reaches instances over plain HTTP and expects a private network.
+- A storage limit can be passed by work that runs at the same time, and restoring an older
+  database brings back its limits and suspension.
 - Any client can fill the list of failed requests and push older ones out. The server log has
   them all.
 - What a client calls itself and its device is shown to administrators as it was said, and can't be

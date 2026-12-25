@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import {
 		BookOpen,
 		Download,
@@ -126,7 +127,7 @@
 	}
 </script>
 
-<svelte:head><title>{work.title} – Shelfphonic</title></svelte:head>
+<svelte:head><title>{work.title} – {instance.name}</title></svelte:head>
 
 <article class="grid gap-x-12 gap-y-8 md:grid-cols-[minmax(12rem,19rem)_minmax(0,1fr)]">
 	<div class="max-md:max-w-60">

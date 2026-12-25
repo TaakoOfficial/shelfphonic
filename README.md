@@ -158,6 +158,7 @@ The [backlog](docs/development/backlog.md) says what comes next.
 
 - [Installation](docs/installation/README.md): Docker, from source, HTTPS, backups, upgrades
 - [Configuration](docs/configuration/README.md)
+- [Hosting for others](hosting/README.md): one server per customer, limits and WHMCS
 - [User and administrator guide](docs/user-guide.md)
 - [Troubleshooting](docs/troubleshooting/README.md)
 - [Performance](docs/performance/README.md): measurements, and how to repeat them

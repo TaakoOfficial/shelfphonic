@@ -69,6 +69,20 @@ pub fn preview(bytes: &[u8]) -> Result<Vec<u8>, MediaError> {
     jpeg(&image, CoverSize::Small)
 }
 
+/// An untrusted picture as a PNG of our own making, no larger than a logo needs to be.
+/// Blocking and CPU-heavy.
+pub fn logo(bytes: &[u8]) -> Result<Vec<u8>, MediaError> {
+    let image = decode(bytes)?;
+    let image = if image.width() > 512 || image.height() > 512 {
+        image.resize(512, 512, FilterType::Lanczos3)
+    } else {
+        image
+    };
+    let mut out = Cursor::new(Vec::new());
+    image.write_to(&mut out, image::ImageFormat::Png).map_err(corrupt)?;
+    Ok(out.into_inner())
+}
+
 fn jpeg(image: &DynamicImage, size: CoverSize) -> Result<Vec<u8>, MediaError> {
     let width = size.width();
     let resized = if image.width() > width {

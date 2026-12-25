@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import Reader from '#lib/components/reader/Reader.svelte';
 
 	let { data } = $props();
 </script>
 
-<svelte:head><title>{data.work.title} – Shelfphonic</title></svelte:head>
+<svelte:head><title>{data.work.title} – {instance.name}</title></svelte:head>
 
 {#key data.edition}
 	<Reader

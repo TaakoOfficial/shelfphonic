@@ -364,6 +364,7 @@ pub async fn create(
         .execute(&mut *tx)
         .await
         .map_err(name_taken)?;
+    crate::instance::check_libraries(&mut tx).await?;
     for path in paths {
         sqlx::query(
             "INSERT INTO storage_locations (id, library_id, provider, path, created_at) VALUES (?, ?, 'local', ?, ?)",

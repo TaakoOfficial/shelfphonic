@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { api, messageOf, ok, type MatchStatus } from '#lib/api/client.ts';
@@ -74,7 +75,7 @@
 	const looked = $derived(counts ? counts.total - counts.waiting : 0);
 </script>
 
-<svelte:head><title>Look up many books – Shelfphonic</title></svelte:head>
+<svelte:head><title>Look up many books – {instance.name}</title></svelte:head>
 
 <div class="max-w-3xl">
 	<h1 class="title-page">Look up many books</h1>

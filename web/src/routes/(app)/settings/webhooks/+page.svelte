@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import WebhookForm from './WebhookForm.svelte';
@@ -97,7 +98,7 @@
 		copying.run(() => navigator.clipboard.writeText(made?.secret ?? ''), 'Secret copied.');
 </script>
 
-<svelte:head><title>Webhooks – Shelfphonic</title></svelte:head>
+<svelte:head><title>Webhooks – {instance.name}</title></svelte:head>
 <h1 class="title-page">Webhooks</h1>
 <p class="mt-2 text-soft">
 	The server sends a small JSON message to an address of yours when something happens. Each message

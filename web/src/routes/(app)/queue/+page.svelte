@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { tick } from 'svelte';
 	import { ArrowDown, ArrowUp, Play, X } from '@lucide/svelte';
 	import { player } from '#lib/player.svelte.ts';
@@ -40,7 +41,7 @@
 	}
 </script>
 
-<svelte:head><title>Play queue – Shelfphonic</title></svelte:head>
+<svelte:head><title>Play queue – {instance.name}</title></svelte:head>
 
 <div class="max-w-3xl">
 	<h1 class="title-page outline-none" tabindex="-1" bind:this={heading}>Play queue</h1>

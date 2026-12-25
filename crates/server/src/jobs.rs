@@ -241,6 +241,18 @@ impl Jobs {
         self.stopping.load(Ordering::Relaxed)
     }
 
+    /// Puts a running scan back in the queue, to be taken up again later.
+    pub async fn hold(&self) {
+        if let Some((_, control)) = &*self.running.lock().await {
+            control.request(Stop::Shutdown);
+        }
+    }
+
+    /// Looks at the queue again now.
+    pub fn wake(&self) {
+        self.wake.notify_one();
+    }
+
     /// Stops the worker. A running job goes back to the queue.
     pub async fn shutdown(&self) {
         self.stopping.store(true, Ordering::Relaxed);
@@ -349,7 +361,8 @@ pub async fn work(app: Weak<App>) {
         if let Err(error) = app.jobs.enqueue_due_scans().await {
             tracing::error!(%error, "cannot queue scheduled scans");
         }
-        match app.jobs.claim().await {
+        let next = if app.instance.suspended() { Ok(None) } else { app.jobs.claim().await };
+        match next {
             Ok(Some((request, control))) => {
                 tracing::info!(job = %request.job_id, library = %request.library_id, "scan started");
                 let result = scanner::run(&app, &request, &control).await;

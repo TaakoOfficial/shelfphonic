@@ -82,6 +82,17 @@ async fn count(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
     let route = request.extensions().get::<MatchedPath>().map(|path| path.as_str().to_owned());
     let response = next.run(request).await;
     let status = response.status();
+    // A transfer limit counts what people of this server are sent. What anyone at all can ask
+    // for (the web app, the sign-in page's name and logo, refusals) is left out, or a stranger
+    // could use the month up.
+    let counts = status.is_success()
+        && route.as_deref().is_some_and(|r| {
+            !(r.starts_with("/management/")
+                || r.starts_with("/health/")
+                || r == "/metrics"
+                || r == "/api/v1/instance"
+                || r == "/api/v1/instance/logo")
+        });
     app.metrics.observe(&method, status, started.elapsed());
     let route = route.unwrap_or_else(|| "unknown address".into());
     // A token that has run out is renewed and the request repeated, which is not a failure.
@@ -91,7 +102,12 @@ async fn count(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
     }
     tap::watch(response, move |seen| {
         match seen {
-            Seen::Sent(bytes) => add(&app.metrics.sent, bytes as u64),
+            Seen::Sent(bytes) => {
+                add(&app.metrics.sent, bytes as u64);
+                if counts {
+                    app.instance.sent(bytes as u64);
+                }
+            }
             Seen::Broke => {
                 app.dashboard.failed(method.as_str(), &route, status.as_u16(), Some("interrupted"));
             }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { BookOpen, Play } from '@lucide/svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Cover from '#lib/components/Cover.svelte';
@@ -58,7 +59,7 @@
 
 <svelte:window ononline={() => (connected = true)} onoffline={() => (connected = false)} />
 
-<svelte:head><title>On this device – Shelfphonic</title></svelte:head>
+<svelte:head><title>On this device – {instance.name}</title></svelte:head>
 <QueueLink />
 
 <div class="flex flex-wrap items-center justify-between gap-4">

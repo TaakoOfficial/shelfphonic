@@ -19,6 +19,7 @@ use utoipa::ToSchema;
 use crate::App;
 use crate::catalog::{EditionKind, EditionStatus, write};
 use crate::db::now_ms;
+use crate::instance::usage;
 use crate::jobs::{Control, Stop};
 use crate::webhooks::Event;
 use group::{FoundBook, FoundEdition};
@@ -308,6 +309,22 @@ async fn scan(
         ));
     }
 
+    // Under a storage limit, what each book would add is checked against what is left. Books
+    // that have gone make room at once.
+    let limit = app.instance.settings().limits.max_storage_bytes;
+    let mut stored = match limit {
+        Some(_) => {
+            let gone: u64 =
+                known.iter().filter(|k| k.present && vanished.contains(k.id.as_str())).map(known_size).sum();
+            usage::stored_bytes(app)
+                .await
+                .map_err(|error| ScanError::Failed(error.to_string()))?
+                .saturating_sub(gone)
+        }
+        None => 0,
+    };
+    let mut refused = 0u64;
+
     let covers = app.config.covers_dir();
     let mut results = futures::stream::iter(tasks.into_iter().map(|task| {
         let (tools, covers) = (&tools, &covers);
@@ -335,6 +352,25 @@ async fn scan(
                 continue;
             }
         };
+        if let Some(limit) = limit {
+            let (mut added, mut replaced) = (0u64, 0u64);
+            for edition in &read.editions {
+                added += edition.files.iter().map(|f| f.meta.size).sum::<u64>();
+                let root = task.book.editions[edition.index].root.as_str();
+                if let Some(known) = by_root.get(&(task.location_id.as_str(), root)).filter(|k| k.present) {
+                    replaced += known_size(known);
+                }
+            }
+            let after = stored.saturating_add(added).saturating_sub(replaced);
+            // A book that takes no more than before is stored even on a server that is over.
+            if added > replaced && after > limit {
+                refused += 1;
+                report.progress.processed += 1;
+                report.tick().await?;
+                continue;
+            }
+            stored = after;
+        }
         report.progress.unreadable_files += read.unreadable_files();
         let outcome = apply::store_book(
             &app.db,
@@ -367,6 +403,9 @@ async fn scan(
             unfetched.len()
         ));
     }
+    if refused > 0 {
+        problems.push(format!("{refused} book(s) weren't added: the storage limit is reached."));
+    }
     if problems.is_empty() {
         sqlx::query("UPDATE libraries SET last_scan_at = ? WHERE id = ?")
             .bind(now_ms())
@@ -377,6 +416,10 @@ async fn scan(
     } else {
         Err(ScanError::Failed(problems.join("\n")))
     }
+}
+
+fn known_size(known: &Known) -> u64 {
+    known.files.values().map(|&(size, _)| u64::try_from(size).unwrap_or(0)).sum()
 }
 
 fn same_files(known: &Known, found: &FoundEdition) -> bool {

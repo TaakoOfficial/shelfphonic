@@ -41,6 +41,7 @@ pub async fn add(
     body: axum::body::Body,
 ) -> Result<Private<Font>> {
     let data = axum::body::to_bytes(body, MAX_BYTES).await.map_err(|_| fonts::too_large())?;
+    crate::instance::usage::check_room(&app, data.len() as u64).await?;
     fonts::add(&app.db, &viewer, &query.name, data.into()).await.map(Private)
 }
 

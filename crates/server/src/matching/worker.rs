@@ -249,6 +249,9 @@ async fn look_up(app: &App, viewer: &Viewer, next: &Next) -> Result<()> {
 
 /// Does one thing. False when there is nothing to do.
 async fn step(app: &App) -> Result<bool> {
+    if app.instance.suspended() {
+        return Ok(false);
+    }
     // While lookups are off nothing is sent, and the run waits.
     if !metadata::enabled(&app.db).await? {
         return Ok(false);

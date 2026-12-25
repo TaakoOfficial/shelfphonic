@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { goto } from '$app/navigation';
 	import { api, ok } from '#lib/api/client.ts';
 	import SmartForm, { type Draft } from '#lib/components/SmartForm.svelte';
@@ -11,7 +12,7 @@
 	}
 </script>
 
-<svelte:head><title>New smart collection – Shelfphonic</title></svelte:head>
+<svelte:head><title>New smart collection – {instance.name}</title></svelte:head>
 <h1 class="title-page">New smart collection</h1>
 <p class="mt-1 mb-6 max-w-lg text-soft">
 	It holds whatever matches its rules at the moment you look, so there is nothing to keep up to

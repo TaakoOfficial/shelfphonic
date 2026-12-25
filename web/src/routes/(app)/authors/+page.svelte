@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	let { data } = $props();
 	let filter = $state('');
 	const LIMIT = 600;
@@ -7,7 +8,7 @@
 	);
 </script>
 
-<svelte:head><title>Authors – Shelfphonic</title></svelte:head>
+<svelte:head><title>Authors – {instance.name}</title></svelte:head>
 <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
 	<h1 class="title-page">Authors</h1>
 	{#if data.authors.length > 20}

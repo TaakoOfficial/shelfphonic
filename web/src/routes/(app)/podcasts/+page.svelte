@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { Download, Plus, Upload } from '@lucide/svelte';
 	import { api, ok } from '#lib/api/client.ts';
@@ -65,7 +66,7 @@
 	});
 </script>
 
-<svelte:head><title>Podcasts – Shelfphonic</title></svelte:head>
+<svelte:head><title>Podcasts – {instance.name}</title></svelte:head>
 
 <div class="mb-6 flex flex-wrap items-center gap-3">
 	<h1 class="title-page mr-auto">Podcasts</h1>

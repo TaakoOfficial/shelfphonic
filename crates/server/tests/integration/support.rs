@@ -100,7 +100,10 @@ impl Server {
     pub async fn restart(self, change: impl FnOnce(&mut Config)) -> Self {
         self.inner.jobs.shutdown().await;
         for _ in 0..200 {
-            let running = self.jobs().await.iter().any(|j| j["state"] == "running");
+            // A suspended server lists nothing, and runs nothing either.
+            let listed = self.get("/jobs").await;
+            let running = listed.status == StatusCode::OK
+                && listed.json().as_array().unwrap().iter().any(|j| j["state"] == "running");
             if !running {
                 break;
             }

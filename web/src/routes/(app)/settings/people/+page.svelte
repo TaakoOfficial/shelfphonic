@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { instance } from '#lib/instance.svelte.ts';
 	import { invalidateAll } from '$app/navigation';
 	import PersonForm from './PersonForm.svelte';
 	import { count, localDay, when } from '#lib/format.ts';
@@ -29,7 +30,7 @@
 	}
 </script>
 
-<svelte:head><title>People – Shelfphonic</title></svelte:head>
+<svelte:head><title>People – {instance.name}</title></svelte:head>
 <div class="flex flex-wrap items-center justify-between gap-4">
 	<h1 class="title-page">People</h1>
 	{#if open !== 'new'}

@@ -51,7 +51,12 @@ pub(super) async fn work(app: Weak<App>) {
 }
 
 fn timestamp(name: &str) -> Option<i64> {
-    let (ms, id) = name.strip_prefix("auto-")?.strip_suffix(".db")?.split_once('-')?;
+    taken(name, "auto-")
+}
+
+/// When a snapshot with a name of ours, beginning so, was taken.
+fn taken(name: &str, prefix: &str) -> Option<i64> {
+    let (ms, id) = name.strip_prefix(prefix)?.strip_suffix(".db")?.split_once('-')?;
     if ms.len() != 13 || !ms.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -60,6 +65,68 @@ fn timestamp(name: &str) -> Option<i64> {
         return None;
     }
     ms.parse().ok()
+}
+
+/// Snapshots asked for through the management API, which are kept apart from scheduled ones.
+const ASKED: &str = "manual-";
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct Snapshot {
+    pub name: String,
+    pub created_at: i64,
+    pub size: u64,
+}
+
+/// Every verified snapshot in the data folder, newest first.
+pub(crate) async fn list(app: &App) -> anyhow::Result<Vec<Snapshot>> {
+    let dir = app.config.data_dir.join("backups");
+    let mut files = match fs::read_dir(&dir).await {
+        Ok(files) => files,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut found = Vec::new();
+    while let Some(entry) = files.next_entry().await? {
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        let Some(created_at) = timestamp(&name).or_else(|| taken(&name, ASKED)) else { continue };
+        let meta = entry.metadata().await?;
+        if meta.is_file() {
+            found.push(Snapshot { name, created_at, size: meta.len() });
+        }
+    }
+    found.sort_unstable_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.name.cmp(&a.name)));
+    Ok(found)
+}
+
+/// Where the snapshot of that name is. Only names this server makes are looked for, so a
+/// name can't lead anywhere else.
+pub(crate) async fn path_of(app: &App, name: &str) -> anyhow::Result<Option<PathBuf>> {
+    Ok(list(app)
+        .await?
+        .iter()
+        .any(|snapshot| snapshot.name == name)
+        .then(|| app.config.data_dir.join("backups").join(name)))
+}
+
+/// Takes a snapshot now. As many of these are kept as of the scheduled ones.
+pub(crate) async fn take(app: &App) -> anyhow::Result<Snapshot> {
+    let dir = app.config.data_dir.join("backups");
+    let now = db::now_ms();
+    // Makes the folder, if this is the first.
+    snapshots(&dir, now).await?;
+    let name = format!("{ASKED}{now}-{}.db", db::new_id());
+    let target = dir.join(&name);
+    app.db.backup(&target).await?;
+    let older: Vec<Snapshot> =
+        list(app).await?.into_iter().filter(|s| taken(&s.name, ASKED).is_some()).collect();
+    for old in older.into_iter().skip(app.config.backup_keep) {
+        if old.name != name
+            && let Err(error) = fs::remove_file(dir.join(&old.name)).await
+        {
+            tracing::warn!(%error, file = %old.name, "could not remove an old backup");
+        }
+    }
+    Ok(Snapshot { size: fs::metadata(&target).await?.len(), name, created_at: now })
 }
 
 async fn snapshots(dir: &Path, now: i64) -> anyhow::Result<Vec<(i64, PathBuf)>> {

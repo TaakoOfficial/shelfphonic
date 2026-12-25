@@ -168,6 +168,31 @@ impl AppError {
         )
     }
 
+    /// Nothing but health and management answers while a server is suspended.
+    pub fn suspended(message: Option<&str>) -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "instance_suspended",
+            message.unwrap_or("This server is suspended. Ask whoever provides it."),
+        )
+    }
+
+    pub fn transfer_limit() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "transfer_limit",
+            "This server has used its data transfer for the month, so books and audio can't be sent \
+             until next month.",
+        )
+    }
+
+    pub fn storage_limit() -> Self {
+        Self::conflict(
+            "storage_limit",
+            "This server's storage limit is reached. Remove something, or ask your provider for more.",
+        )
+    }
+
     pub fn internal(cause: impl std::fmt::Display) -> Self {
         tracing::error!(%cause, "internal error");
         Self::new(
