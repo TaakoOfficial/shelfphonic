@@ -25,3 +25,12 @@ and a folder of audio that server may read:
 ```sh
 python ../scripts/mobile_live_test.py
 ```
+
+`integration_test/screenshots_test.dart` uses the app on an emulator or simulator, against a
+server with invented demo books, and takes screenshots into `build/screenshots`. The
+[Screenshots workflow](../.github/workflows/screenshots.yml) does this for both. It needs the
+server built, ffmpeg and Pillow:
+
+```sh
+python ../scripts/mobile_screenshots.py android   # or ios, on a Mac
+```
