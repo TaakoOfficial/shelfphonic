@@ -1,0 +1,301 @@
+/// Who is signed in, and everything that belongs to that account.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../api/client.dart';
+import '../api/errors.dart';
+import '../api/models.dart';
+import '../api/server_address.dart';
+import '../data/covers.dart';
+import '../data/json_file.dart';
+import '../downloads/downloads.dart';
+import '../player/engine.dart';
+import '../player/player_controller.dart';
+import '../progress/progress_sync.dart';
+import 'vault.dart';
+
+const _sessionKey = 'session';
+const _revokeKey = 'revoke';
+
+/// What plays sound for one account, and how to let go of it.
+typedef EngineHandle = ({PlayerEngine engine, Future<void> Function() close});
+
+class Account {
+  Account({
+    required this.server,
+    required this.me,
+    required this.api,
+    required this.progress,
+    required this.downloads,
+    required this.covers,
+    required this.player,
+    required this.directory,
+    required this.closeEngine,
+  });
+  final ServerAddress server;
+  Me me;
+  final ApiClient api;
+  final ProgressSync progress;
+  final Downloads downloads;
+  final Covers covers;
+  final PlayerController player;
+  final Directory directory;
+  final Future<void> Function() closeEngine;
+  Timer? timer;
+
+  Future<void> close() async {
+    timer?.cancel();
+    api.close();
+    player.dispose();
+    await closeEngine();
+  }
+}
+
+class AppState extends ChangeNotifier {
+  AppState({
+    required this.vault,
+    required this.httpClient,
+    required this.directory,
+    required this.engineFor,
+    required this.userAgent,
+    this.onAccount,
+    this.periodic = true,
+  });
+
+  final Vault vault;
+  final http.Client httpClient;
+  final Directory directory;
+  final Future<EngineHandle> Function(ApiClient) engineFor;
+  final String userAgent;
+
+  /// Told of each account's player, for the lock screen.
+  final void Function(PlayerController?)? onAccount;
+
+  /// Whether to run timers: the player's tick, and trying again every minute to send what
+  /// is waiting. Off in tests.
+  final bool periodic;
+
+  Account? _account;
+  bool _restoring = true;
+
+  /// Something to tell the person once, such as why they were signed out.
+  String? notice;
+
+  Account? get account => _account;
+  bool get restoring => _restoring;
+
+  Directory get _accounts => Directory('${directory.path}/accounts');
+
+  JsonFile get _settings => JsonFile(File('${directory.path}/settings.json'));
+
+  Directory _directoryOf(ServerAddress server, String userId) => Directory(
+    '${_accounts.path}/${sha256.convert(utf8.encode('$userId $server')).toString().substring(0, 32)}',
+  );
+
+  static String _name(FileSystemEntity entry) => entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+
+  /// Signs in again from what was kept, without needing the server.
+  Future<void> restore() async {
+    try {
+      final kept = await vault.read(_sessionKey);
+      if (kept != null) {
+        final session = jsonDecode(kept) as Map<String, dynamic>;
+        await _open(
+          ServerAddress.parse(session['server'] as String),
+          session['user'] as Map<String, dynamic>,
+          session['refresh_token'] as String,
+        );
+      }
+    } on Exception {
+      notice = 'The saved sign-in could not be read. Sign in again.';
+      await vault.delete(_sessionKey);
+    } finally {
+      _restoring = false;
+      notifyListeners();
+    }
+    unawaited(sync());
+    unawaited(_revokePending());
+  }
+
+  Future<void> _keep(ServerAddress server, Map<String, dynamic> user, String refreshToken) => vault.write(
+    _sessionKey,
+    jsonEncode({'server': server.toString(), 'user': user, 'refresh_token': refreshToken}),
+  );
+
+  Future<Account> _open(ServerAddress server, Map<String, dynamic> user, String refreshToken) async {
+    final me = Me.fromJson(user);
+    final home = _directoryOf(server, me.id)..createSync(recursive: true);
+    var current = user;
+    late final Account account;
+    late final ApiClient api;
+    api = ApiClient(
+      server: server,
+      httpClient: httpClient,
+      refreshToken: refreshToken,
+      userAgent: userAgent,
+      saveRefreshToken: (token) => _keep(server, current, token),
+      onSessionEnded: () => unawaited(_sessionEnded(account)),
+      onUser: (user) {
+        current = user;
+        account.me = Me.fromJson(user);
+        unawaited(_keep(server, user, api.refreshToken));
+        notifyListeners();
+      },
+    );
+    final progress = ProgressSync(api: api, file: JsonFile(File('${home.path}/progress.json')));
+    final downloads = Downloads(api: api, directory: home);
+    final handle = await engineFor(api);
+    final speed = (_settings.read()['speed'] as num?)?.toDouble() ?? 1;
+    account = Account(
+      server: server,
+      me: me,
+      api: api,
+      progress: progress,
+      downloads: downloads,
+      covers: Covers(api: api, directory: Directory('${home.path}/covers')),
+      player: PlayerController(
+        engine: handle.engine,
+        progress: progress,
+        api: api,
+        downloads: downloads,
+        speed: speed,
+        ticking: periodic,
+        onSpeed: (speed) => _settings.write({..._settings.read(), 'speed': speed}),
+      ),
+      directory: home,
+      closeEngine: handle.close,
+    );
+    if (periodic) {
+      account.timer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(progress.flush()));
+    }
+    _account = account;
+    onAccount?.call(account.player);
+    return account;
+  }
+
+  /// Signs in. Errors are [ApiException] or [Unreachable]; `code_required` asks for the
+  /// second step.
+  Future<void> signInTo(
+    ServerAddress server, {
+    required String username,
+    required String password,
+    String? code,
+  }) async {
+    if (server.transport == Transport.refused) {
+      throw ApiException(
+        0,
+        'insecure',
+        'This address is not https, so your password would be sent in the open.',
+      );
+    }
+    final grant = await signIn(
+      httpClient,
+      server,
+      username: username,
+      password: password,
+      code: code,
+      userAgent: userAgent,
+    );
+    final home = _directoryOf(server, Me.fromJson(grant.user).id);
+    // Copies belong to one account: another one signing in removes them.
+    if (_accounts.existsSync()) {
+      for (final other in _accounts.listSync()) {
+        if (_name(other) != _name(home)) other.deleteSync(recursive: true);
+      }
+    }
+    await _keep(server, grant.user, grant.refreshToken);
+    final account = await _open(server, grant.user, grant.refreshToken);
+    account.api.adopt(grant);
+    notice = null;
+    notifyListeners();
+    unawaited(sync());
+    unawaited(_revokePending());
+  }
+
+  /// Sends what is waiting and checks that kept books may still be kept.
+  Future<void> sync() async {
+    final account = _account;
+    if (account == null) return;
+    await account.progress.flush();
+    final removed = await account.downloads.checkAccess();
+    if (removed.isNotEmpty && _account == account) {
+      notice = 'No longer available to your account, so removed from this phone: ${removed.join(', ')}';
+      notifyListeners();
+    }
+  }
+
+  /// Ends the sign-in on the server and removes this account's tokens and copies.
+  Future<void> signOut() async {
+    final account = _account;
+    if (account == null) return;
+    await account.player.close();
+    await account.progress.flush();
+    final token = account.api.refreshToken;
+    account.api.close();
+    await account.downloads.removeAll();
+    _account = null;
+    onAccount?.call(null);
+    await vault.delete(_sessionKey);
+    if (!await revokeSession(httpClient, account.server, token)) {
+      await _revokeLater(account.server, token);
+      notice =
+          'Signed out on this phone. The server could not be reached to end the sign-in there; '
+          'the app will try again when it is next opened.';
+    }
+    await account.close();
+    if (account.directory.existsSync()) account.directory.deleteSync(recursive: true);
+    notifyListeners();
+  }
+
+  /// The server ended the sign-in. Copies stay, out of reach until the same account signs
+  /// in again, so that a book is not lost to a month without a connection.
+  Future<void> _sessionEnded(Account account) async {
+    if (_account != account) return;
+    _account = null;
+    onAccount?.call(null);
+    notice = 'Your sign-in has ended. Sign in again.';
+    await vault.delete(_sessionKey);
+    await account.player.close();
+    notifyListeners();
+    await account.close();
+  }
+
+  Future<List<Map<String, dynamic>>> _revocations() async {
+    final kept = await vault.read(_revokeKey);
+    return kept == null ? [] : [for (final item in jsonDecode(kept) as List) item as Map<String, dynamic>];
+  }
+
+  Future<void> _revokeLater(ServerAddress server, String token) async => vault.write(
+    _revokeKey,
+    jsonEncode([
+      ...await _revocations(),
+      {'server': server.toString(), 'refresh_token': token},
+    ]),
+  );
+
+  Future<void> _revokePending() async {
+    final waiting = await _revocations();
+    if (waiting.isEmpty) return;
+    final left = [
+      for (final item in waiting)
+        if (!await revokeSession(
+          httpClient,
+          ServerAddress.parse(item['server'] as String),
+          item['refresh_token'] as String,
+        ))
+          item,
+    ];
+    if (left.isEmpty) {
+      await vault.delete(_revokeKey);
+    } else {
+      await vault.write(_revokeKey, jsonEncode(left));
+    }
+  }
+}

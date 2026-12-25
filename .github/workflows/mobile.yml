@@ -1,0 +1,69 @@
+name: Mobile
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - mobile/**
+      - scripts/mobile_live_test.py
+      - web/openapi.json # The API the app is written against.
+      - .github/workflows/mobile.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.4
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install --yes ffmpeg
+      - run: cargo build --locked --package shelfphonic-server
+        working-directory: .
+      - name: The app's client against a real server
+        run: python3 scripts/mobile_live_test.py
+        working-directory: .
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shelfphonic-debug-apk
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build ios --no-codesign

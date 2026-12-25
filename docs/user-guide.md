@@ -498,6 +498,38 @@ Podcasts, audio converted for a device that can't play a file, smart collections
 have read are offered to apps too, though no app has been seen using them.
 [What works and what doesn't](abs-compatibility/README.md).
 
+## Mobile app
+
+Shelfphonic's own app for Android and iOS is new. **It has not been run on a phone or an emulator
+yet**: its connection to the server, progress, downloads and playback rules are tested, but sound,
+the lock screen and everything about a real device are not. It is not in any app store. The
+[mobile workflow](../.github/workflows/mobile.yml) is set up to build a debug APK for Android; an
+iPhone needs you to build and sign it yourself. See [`mobile/`](../mobile/README.md).
+
+**Adding your server.** Type its address. `https://` is assumed. Without HTTPS the app refuses
+addresses on the internet, and for one on your home network asks first, because your password
+would travel in the open. A certificate your phone doesn't trust is refused. Then sign in with
+your username and password, and a code if you use [two-step sign-in](#two-step-sign-in). Accounts
+that only sign in with a passkey or a provider can't use the app.
+
+**Listening.** Pick up a book from **Continue listening** or find one by searching. The player has
+chapters, speeds from 0.75 to 3, skipping 15 seconds back and 30 forward, and a sleep timer by
+time or to the end of the chapter. It is meant to keep playing with the screen off, with controls on
+the lock screen and in the notification. Your place is saved every ten seconds and on pause. Without
+a connection it is kept on the phone and sent later, and the latest thing you did counts, on
+whichever device, as in the browser.
+
+**Downloading.** With the *Download files* permission, choose **Download** on a book. Books under
+**Downloads** play without a connection. A download stops if the system closes the app; choose
+**Resume** to carry on. Signing out removes the copies, and so does another account signing in. If
+you lose the permission or access to a book, it is removed the next time the app reaches the
+server. If your sign-in ends (after 30 days unused, or ended from another device), the copies stay
+but can't be opened until you sign in again. On an iPhone they are included in iCloud backups.
+
+Not in the app yet: ebook reading, podcasts, playlists, bookmarks, the play queue, listening
+statistics, Android Auto and CarPlay. It doesn't ask the server to convert audio, so a format your
+phone can't play (WMA, or OGG and Opus on an iPhone) won't play.
+
 ## Libraries
 
 Under **Settings, Libraries**, a library is a name and one or more folders. *Look for changes*

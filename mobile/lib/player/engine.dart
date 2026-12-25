@@ -1,0 +1,48 @@
+/// What the player needs from whatever makes the sound.
+library;
+
+import 'dart:io';
+
+/// One file to play: a copy on the phone, or one on the server.
+class EngineSource {
+  EngineSource({required this.fileId, required this.format, this.local});
+  final String fileId;
+  final String format;
+  final File? local;
+}
+
+enum EngineStatus { idle, loading, ready, completed }
+
+class EngineState {
+  const EngineState({
+    this.playing = false,
+    this.status = EngineStatus.idle,
+    this.index = 0,
+    this.offsetMs = 0,
+  });
+
+  /// Whether it has been asked to play, and not to pause, by the app or by the system.
+  final bool playing;
+  final EngineStatus status;
+  final int index;
+
+  /// Where in file [index].
+  final int offsetMs;
+}
+
+abstract class PlayerEngine {
+  EngineState get state;
+
+  /// Fires when playing, status or file changes.
+  Stream<void> get changes;
+
+  /// What stopped the sound.
+  Stream<Object> get errors;
+
+  Future<void> load(List<EngineSource> sources, {required int index, required int offsetMs});
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(int index, int offsetMs);
+  Future<void> setSpeed(double speed);
+  Future<void> stop();
+}

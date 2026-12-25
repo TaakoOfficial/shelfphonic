@@ -4,6 +4,10 @@
 
 First working version.
 
+- A mobile app for Android and iOS, in `mobile/`: sign in (with two-step codes), browse and search,
+  play in the background with lock screen controls, chapters, speed and a sleep timer, keep your
+  place in step, and download books. It has not yet been run on a phone or emulator, and there is
+  no release build.
 - Streaming nodes, optional: `shelfphonic node` on a second machine sends audio in place of the
   server, which still decides who may play what and still counts and cuts off what is sent.
   Addresses are signed and short-lived, nodes can be chosen by the listener's network, and may

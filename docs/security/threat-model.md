@@ -186,6 +186,17 @@ that replaces `Host` hides it: set `SHELFPHONIC_PUBLIC_URL`, and never give a no
 own host name, or browsers will send it their cookies. The web client's content security policy
 also allows the nodes' origins.
 
+## With the mobile app
+
+| Threat | Control |
+| --- | --- |
+| A password or token read on the network | HTTPS required; plain HTTP only to a home network address, after a warning |
+| The token sent to another host | No redirect is followed |
+| The token read from the phone or a backup of it | Kept in the Keychain or Keystore-encrypted storage, bound to the device; Android backup is off |
+| Another app reading audio through the player's local address | It listens on loopback under a random 256-bit path, and passes on only audio streams |
+| A hostile server writing files where it likes | Identifiers that become file names are checked |
+| A lost phone | End its sign-in under your account's devices. Downloaded files stay on it, and are only as safe as the phone's lock |
+
 ## Accepted risks
 
 - With PostgreSQL, whoever reaches the database with its password, or reads its disk or dumps,

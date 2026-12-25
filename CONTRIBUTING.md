@@ -42,6 +42,9 @@ picture of every page in `web/test-results`.
 Run them one at a time because both use port 14285 on loopback.
 `python scripts/benchmark.py IMAGE` measures performance.
 
+The mobile app in `mobile/` has [its own checks](mobile/README.md). After changing the API it
+uses, run `python scripts/mobile_live_test.py`, which needs Flutter.
+
 ## Where things go
 
 [The overview](docs/architecture/overview.md) lists what each part owns. Some rules matter

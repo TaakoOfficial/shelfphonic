@@ -94,7 +94,12 @@ instance per customer; no shared-database tenancy.
 
 ## Phase 6: native applications
 
-Decide after Phase 2 shows which gaps existing clients leave.
+~~A Flutter app for Android and iOS: sign in, browse, play, progress and downloads~~ (done,
+[ADR 0047](../decisions/0047-mobile-app.md); **run it on real phones first**: sound, lock screen,
+long multi-file books, token renewal while playing, downloads, and iOS after a long pause). Open:
+Android Auto, CarPlay, ebook reading, podcasts, listening history, bookmarks, lists and the queue,
+converted audio, background downloads, keeping iOS downloads out of backups, release signing and
+stores.
 
 ## Unscheduled
 

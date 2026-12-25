@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the app's own loopback proxy, which the audio player reads from, may be plain HTTP
+     for Android's own code. Requests to a server are made by Dart, which decides for itself
+     (lib/api/server_address.dart). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false"/>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>
