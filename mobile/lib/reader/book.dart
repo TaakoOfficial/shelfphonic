@@ -5,6 +5,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -67,7 +68,11 @@ class BookSource {
 
   Future<List<int>> _bytes(BookPart part) async {
     final file = kept(part.id);
-    return file != null ? file.readAsBytes() : api.bytes(part.path, part.query);
+    if (file == null) return api.bytes(part.path, part.query);
+    if (await file.length() > mostBytes) {
+      throw ApiException(200, 'too_large', 'This is too large for the app to show.');
+    }
+    return file.readAsBytes();
   }
 
   Future<BookOutline> outline() async => BookOutline.fromJson(
@@ -81,8 +86,8 @@ class BookSource {
   Future<Uint8List> page(int number) async => Uint8List.fromList(await _bytes(pagePart(editionId, number)));
 
   /// The whole file, for a PDF: the kept copy, or one put in [scratch] for as long as it is
-  /// being read.
-  Future<File> file(File scratch) async {
+  /// being read. It stops arriving once it is no longer [wanted].
+  Future<File> file(File scratch, {bool Function()? wanted}) async {
     final part = filePart(editionId);
     final here = kept(part.id);
     if (here != null) return here;
@@ -93,16 +98,64 @@ class BookSource {
       throw errorFrom(response.statusCode, await response.stream.bytesToString());
     }
     scratch.parent.createSync(recursive: true);
-    final sink = scratch.openWrite();
+    // A name of its own, so that two readers of one book never write into the same file.
+    final random = Random.secure();
+    final arriving = File('${scratch.path}.${random.nextInt(1 << 32)}.part');
     try {
-      await sink.addStream(response.stream.timeout(const Duration(seconds: 30)));
-    } on FileSystemException {
-      rethrow;
-    } on Exception {
-      throw Unreachable('The connection was lost while the book was arriving.');
+      final sink = arriving.openWrite();
+      try {
+        await sink.addStream(
+          response.stream.timeout(const Duration(seconds: 30)).takeWhile((_) => wanted?.call() ?? true),
+        );
+      } on FileSystemException {
+        rethrow;
+      } on Exception {
+        throw Unreachable('The connection was lost while the book was arriving.');
+      } finally {
+        await sink.close();
+      }
+      if (!(wanted?.call() ?? true)) throw Unreachable('The book was closed.');
+      return await arriving.rename(scratch.path);
     } finally {
-      await sink.close();
+      if (arriving.existsSync()) arriving.deleteSync();
     }
-    return scratch;
+  }
+}
+
+/// The pictures of a chapter already asked for, so that scrolling back does not ask again.
+/// The ones used longest ago are let go once their bytes pass [most]; what is on the screen
+/// is held by the screen.
+class Pictures {
+  Pictures(this._load, {this.most = 32 * 1024 * 1024});
+  final Future<Uint8List> Function(String path) _load;
+  final int most;
+
+  /// In the order they were last used.
+  final _held = <String, ({Future<Uint8List> picture, int size})>{};
+  int _size = 0;
+
+  /// Bytes held.
+  int get size => _size;
+
+  Future<Uint8List> get(String path) {
+    final held = _held.remove(path);
+    if (held != null) return (_held[path] = held).picture;
+    final picture = _load(path);
+    _held[path] = (picture: picture, size: 0);
+    picture.then((bytes) {
+      // Let go of while it was on its way.
+      if (!identical(_held[path]?.picture, picture)) return;
+      _held[path] = (picture: picture, size: bytes.length);
+      _size += bytes.length;
+      while (_size > most) {
+        _size -= _held.remove(_held.keys.first)!.size;
+      }
+    }, onError: (Object _) {});
+    return picture;
+  }
+
+  void clear() {
+    _held.clear();
+    _size = 0;
   }
 }

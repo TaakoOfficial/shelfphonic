@@ -154,7 +154,14 @@ screen. The price is that the book's own typography is lost: no publisher styles
 tables, SVG drawings or right-to-left page order in EPUB.
 
 Places are written as the web reader writes them, `chapter:offset` in characters of the same text,
-with the same rules for which is newest as listening places.
+with the same rules for which is newest as listening places. One
+difference: a book opened when the server could not be asked (no connection, or no answer within
+four seconds) does not write over a place the server has moved to meanwhile. The person is asked
+which to carry on from. Downloading a book fetches the place in it.
+
+A chapter is parsed on another isolate with a time limit, and one not well-formed is refused if it
+has too many elements or leaves too many open, since `html` slows with the square of that. A
+picture claiming more than 50 million pixels is not decoded.
 
 **PDF** is drawn by the phone's own renderer through `pdfx` (MIT); links in it are not followed.
 **Comics** come from the server a page at a time.

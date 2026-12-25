@@ -57,6 +57,21 @@ void main() {
     expect(kept.errors['e1'], isNotNull);
   });
 
+  test('a kept file is given the ending its player needs, and is still found', () async {
+    final kept = downloads(
+      () => http.StreamedResponse(Stream.value(List.filled(10, 1)), 200, contentLength: 10),
+    );
+    await kept.download(work, 'e1');
+    final file = kept.audioFor('e1', 'f1', 'MP3')!;
+    expect(file.path, endsWith('f1.mp3'));
+    expect(file.existsSync(), isTrue);
+    expect(kept.audioFor('e1', 'f1', 'mp3')!.path, endsWith('f1.mp3'));
+    expect(kept.fileFor('e1', 'f1')!.path, endsWith('f1.mp3'));
+    expect((kept.find('e1')!.complete, kept.find('e1')!.received), (true, 10));
+    await kept.download(work, 'e1');
+    expect(Directory('${folder.path}/books/e1').listSync(), hasLength(1), reason: 'not fetched again');
+  });
+
   test('a refusal that breaks off is reported, not thrown', () async {
     for (final status in [403, 416]) {
       final kept = downloads(

@@ -6,6 +6,10 @@
 /// (web/src/lib/reader/sanitize.ts), so that a place means the same in both.
 library;
 
+import 'dart:async';
+import 'dart:convert';
+import 'dart:isolate';
+
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
@@ -17,6 +21,14 @@ const longestChapter = 4 * 1024 * 1024;
 const _mostPictures = 500;
 const _mostDepth = 100;
 const _mostNodes = 200000;
+
+/// The most the lenient parser is given. What it does for each element grows with how many
+/// are open around it, so tags left open by the hundred thousand would keep it busy for hours.
+const _mostTags = 200000;
+const _mostOpen = 512;
+
+/// How long reading one chapter may take.
+const _patience = Duration(seconds: 10);
 
 /// Dropped with everything inside. Other unknown elements keep their contents.
 const _dropped = {
@@ -155,6 +167,92 @@ void _fromHtml(dom.Node from, _Node to, int depth, _Budget budget) {
   }
 }
 
+const _void = {
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr', //
+};
+
+/// Elements that close the one of their kind before them, so leaving them open nests nothing.
+const _selfEnding = {'a', 'body', 'dd', 'dt', 'head', 'html', 'li', 'option', 'p', 'td', 'th', 'tr'};
+
+/// Elements that an end tag for something around them ends too.
+const _inline = {
+  'a', 'b', 'big', 'cite', 'code', 'em', 'font', 'i', 'small', 'span', 'strong', 'sub', 'sup', 'u', //
+};
+
+final _tagName = RegExp(r'[^\s/>]+');
+final _letter = RegExp('[A-Za-z]');
+
+/// Whether [source] is small and flat enough for the lenient parser. A single pass, which
+/// counts tags and how many are left open.
+bool _manageable(String source) {
+  final open = <String>[];
+  var tags = 0;
+  var drawing = 0;
+  var at = 0;
+  while ((at = source.indexOf('<', at)) >= 0) {
+    at++;
+    if (source.startsWith('!--', at)) {
+      final end = source.indexOf('-->', at + 3);
+      if (end < 0) break;
+      at = end + 3;
+      continue;
+    }
+    final closing = source.startsWith('/', at);
+    if (closing) at++;
+    if (at >= source.length || !_letter.hasMatch(source[at])) continue;
+    final found = _tagName.matchAsPrefix(source, at)!;
+    final name = found[0]!.toLowerCase();
+    // To the end of the tag, over any quoted value that holds a `>`.
+    var end = found.end;
+    var value = false;
+    var slash = false;
+    for (; end < source.length && source[end] != '>'; end++) {
+      final c = source[end];
+      if (value && (c == '"' || c == "'")) {
+        end = source.indexOf(c, end + 1);
+        if (end < 0) return true;
+        value = false;
+        slash = false;
+        continue;
+      }
+      if (c == '=') {
+        value = true;
+      } else if (c.trim().isNotEmpty) {
+        value = false;
+      }
+      slash = c == '/';
+    }
+    at = end;
+    if (++tags > _mostTags) return false;
+    if (closing) {
+      for (var i = open.length - 1; i >= 0 && i >= open.length - 16; i--) {
+        if (open[i] == name) {
+          for (var j = i; j < open.length; j++) {
+            if (open[j] == 'svg' || open[j] == 'math') drawing--;
+          }
+          open.length = i;
+          break;
+        }
+        if (!_inline.contains(open[i])) break;
+      }
+    } else if (name == 'script' || name == 'style') {
+      // What is inside is not markup.
+      final close = RegExp('</$name', caseSensitive: false).allMatches(source, at).firstOrNull;
+      if (close == null) break;
+      at = close.start;
+    } else if (!_void.contains(name) && !_selfEnding.contains(name) && !(slash && drawing > 0)) {
+      // Outside a drawing `<div/>` opens an element like any other.
+      if (name == 'svg' || name == 'math') {
+        if (slash) continue;
+        drawing++;
+      }
+      open.add(name);
+      if (open.length > _mostOpen) return false;
+    }
+  }
+  return true;
+}
+
 _Node _read(String source) {
   final text = source.replaceAll('\r\n', '\n').replaceFirst('\uFEFF', '');
   final body = _Node('body');
@@ -166,6 +264,7 @@ _Node _read(String source) {
     _fromXml(found, body, 0, _Budget());
   } on XmlException {
     // Many books are not quite well-formed. This parser runs nothing either.
+    if (!_manageable(text)) throw const FormatException('Too many elements to read.');
     final parsed = html.parse(text).body;
     if (parsed != null) _fromHtml(parsed, body, 0, _Budget());
   } on StateError {
@@ -311,6 +410,32 @@ class _Builder {
     }
   }
 }
+
+/// [parseChapter] away from the thread that draws the screen, given up on after [within].
+/// Throws [FormatException] for a chapter that can't be read.
+Future<Chapter> readChapter(List<int> bytes, String path, {Duration within = _patience}) async {
+  final port = ReceivePort();
+  Isolate? apart;
+  try {
+    apart = await Isolate.spawn(
+      _readApart,
+      (to: port.sendPort, bytes: bytes, path: path),
+      onError: port.sendPort,
+      onExit: port.sendPort,
+    );
+    final answer = await port.first.timeout(within);
+    if (answer is Chapter) return answer;
+    throw const FormatException('The chapter could not be read.');
+  } on TimeoutException {
+    throw const FormatException('The chapter took too long to read.');
+  } finally {
+    apart?.kill(priority: Isolate.immediate);
+    port.close();
+  }
+}
+
+void _readApart(({SendPort to, List<int> bytes, String path}) job) =>
+    Isolate.exit(job.to, parseChapter(utf8.decode(job.bytes, allowMalformed: true), job.path));
 
 /// Reads the chapter at [path] in the book.
 Chapter parseChapter(String source, String path) {

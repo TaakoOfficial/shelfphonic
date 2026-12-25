@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -86,6 +87,91 @@ void main() {
     expect(both.map((f) => f!.readAsBytesSync()), everyElement([1, 2, 3]));
     await covers.file(work);
     expect(server.calls.where((c) => c.contains('/cover')), hasLength(1));
+  });
+
+  // Widget tests, for a clock that can be moved by hand.
+  testWidgets('a whole file may take as long as it keeps arriving, up to a size', (tester) async {
+    late StreamController<List<int>> body;
+    int? length;
+    final api = ApiClient(
+      server: ServerAddress.parse('https://books.example.com'),
+      httpClient: MockClient.streaming((request, _) async {
+        if (request.url.path.endsWith('/auth/refresh')) {
+          return http.StreamedResponse(Stream.value(utf8.encode(jsonEncode(grant(1)))), 200);
+        }
+        body = StreamController<List<int>>();
+        return http.StreamedResponse(body.stream, 200, contentLength: length);
+      }),
+      refreshToken: 'refresh-0',
+      userAgent: 'test',
+      saveRefreshToken: (_) async {},
+      onSessionEnded: () {},
+    );
+    Object? got;
+    // Ending a stream finishes on the real event loop, which the test's clock does not turn.
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+
+    Future<void> ask() async {
+      got = null;
+      unawaited(() async {
+        try {
+          got = await api.bytes('/a', null, 5);
+        } on Exception catch (error) {
+          got = error;
+        }
+      }());
+      await tester.pump();
+    }
+
+    await ask();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(seconds: 15));
+      body.add([i]);
+    }
+    unawaited(body.close());
+    await settle();
+    expect(got, [0, 1, 2, 3, 4]);
+
+    await ask();
+    await tester.pump(const Duration(seconds: 21));
+    await settle();
+    expect(got, isA<Unreachable>());
+
+    await ask();
+    body.add([1, 2, 3]);
+    body.add([4, 5, 6]);
+    await settle();
+    expect(got, isA<ApiException>().having((e) => e.code, 'code', 'too_large'));
+
+    length = 6;
+    await ask();
+    await settle();
+    expect(got, isA<ApiException>().having((e) => e.code, 'code', 'too_large'));
+  });
+
+  testWidgets('converted audio is given longer to begin', (tester) async {
+    final server = StandIn(
+      (_) => Future.delayed(const Duration(seconds: 45), () => json(<String, Object>{})),
+    );
+    final api = apiFor(server);
+    final got = <String, Object?>{};
+    for (final path in ['/files/f1/hls/seg-0.ts', '/files/f1/stream']) {
+      unawaited(() async {
+        try {
+          got[path] = (await api.open('GET', path)).statusCode;
+        } on Exception catch (error) {
+          got[path] = error;
+        }
+      }());
+    }
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(got['/files/f1/hls/seg-0.ts'], 200);
+    expect(got['/files/f1/stream'], isA<Unreachable>());
   });
 
   group('without https', () {

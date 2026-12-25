@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
@@ -17,6 +18,13 @@ import 'errors.dart';
 import 'server_address.dart';
 
 const _patience = Duration(seconds: 20);
+
+/// How long converted audio may take to begin: the server waits up to 20 seconds for a turn,
+/// and then converts the whole segment before it answers.
+const _conversionPatience = Duration(seconds: 90);
+
+/// The most one part of a book may be: the largest picture or page the server gives.
+const mostBytes = 32 * 1024 * 1024;
 
 /// What the server gave at signing in to show later that it is the same server
 /// (docs/decisions/0047-mobile-app.md). Needed only without HTTPS.
@@ -51,10 +59,14 @@ class SessionGrant {
 }
 
 /// Sends one request and turns failures of the network into [Unreachable].
-Future<http.StreamedResponse> _send(http.Client client, http.BaseRequest request) async {
+Future<http.StreamedResponse> _send(
+  http.Client client,
+  http.BaseRequest request, [
+  Duration patience = _patience,
+]) async {
   request.followRedirects = false;
   try {
-    final response = await client.send(request).timeout(_patience);
+    final response = await client.send(request).timeout(patience);
     if (response.statusCode >= 300 && response.statusCode < 400 && response.statusCode != 304) {
       unawaited(response.stream.listen(null).cancel());
       throw ApiException(
@@ -336,7 +348,7 @@ class ApiClient {
           ..headers['content-type'] = 'application/json'
           ..body = jsonEncode(json);
       }
-      final response = await _send(_http, request);
+      final response = await _send(_http, request, path.contains('/hls/') ? _conversionPatience : _patience);
       if (response.statusCode != 401) _doubt(null);
       if (response.statusCode != 401 || attempt > 0) return response;
       await _text(response);
@@ -373,14 +385,27 @@ class ApiClient {
 
   Future<void> delete(String path) => _call('DELETE', path);
 
-  /// A whole file held in memory, for covers.
-  Future<List<int>> bytes(String path, [Map<String, String>? query]) async {
+  /// A whole file held in memory, for covers and the parts of a book. It may take as long as
+  /// it keeps arriving, and be at most [most] bytes.
+  Future<List<int>> bytes(String path, [Map<String, String>? query, int most = mostBytes]) async {
     final response = await open('GET', path, query: query);
     if (response.statusCode != 200) throw errorFrom(response.statusCode, await _text(response));
+    Never refuse() => throw ApiException(200, 'too_large', 'This is too large for the app to show.');
+    if ((response.contentLength ?? 0) > most) {
+      unawaited(response.stream.listen(null).cancel());
+      refuse();
+    }
+    final body = BytesBuilder(copy: false);
     try {
-      return await response.stream.toBytes().timeout(_patience);
+      await for (final chunk in response.stream.timeout(_patience)) {
+        if (body.length + chunk.length > most) refuse();
+        body.add(chunk);
+      }
+    } on ApiException {
+      rethrow;
     } on Exception {
       throw Unreachable('The connection was lost while the server was answering.');
     }
+    return body.takeBytes();
   }
 }

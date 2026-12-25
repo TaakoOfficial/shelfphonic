@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -14,6 +14,8 @@ import '../data/json_file.dart';
 import '../reader/book.dart';
 import '../reader/chapter.dart';
 import '../reader/location.dart';
+import '../reader/reading_sync.dart';
+import 'bounded_image.dart';
 import 'widgets.dart';
 
 /// How long after the listener stops moving their place is kept.
@@ -37,7 +39,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     editionId: widget.edition.id,
     kept: (part) => widget.account.downloads.fileFor(widget.edition.id, part),
   );
-  late final _scratch = File('${widget.account.directory.path}/reading/${widget.edition.id}.pdf');
+  // A name of its own: a reader just closed may still be letting go of one for this book.
+  late final _scratch = File(
+    '${widget.account.directory.path}/reading/${widget.edition.id}-${Random().nextInt(1 << 32)}.pdf',
+  );
 
   BookOutline? _book;
   String? _location;
@@ -46,6 +51,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Where the reader has moved to and not yet been written down.
   ({String location, double fraction})? _moved;
   Timer? _saving;
+
+  /// Whether the person is being asked which place to carry on from.
+  bool _asking = false;
+
+  /// Counted up to open the book afresh at another place.
+  int _jumps = 0;
 
   @override
   void initState() {
@@ -78,15 +89,15 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       final reading = widget.account.reading;
       final id = widget.edition.id;
       // A slow network must not hold up a book that is on the phone.
-      final place = await reading
-          .latest(id)
-          .timeout(const Duration(seconds: 4), onTimeout: () => reading.local(id));
+      final place = await reading.open(id, onElsewhere: _elsewhere);
       if (!mounted) return;
       setState(() {
         _book = book;
         // A finished book starts again.
         _location = place == null || place.finished ? null : place.location;
       });
+      final other = reading.conflict(id);
+      if (other != null) _elsewhere(other);
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } on Unreachable catch (error) {
@@ -107,8 +118,53 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final moved = _moved;
     _moved = null;
     if (moved != null) {
-      unawaited(widget.account.reading.record(widget.edition.id, moved.location, moved.fraction));
+      final reading = widget.account.reading;
+      unawaited(
+        reading.record(widget.edition.id, moved.location, moved.fraction).then((_) {
+          final other = reading.conflict(widget.edition.id);
+          if (other != null) _elsewhere(other);
+        }),
+      );
     }
+  }
+
+  /// The server has another place than the one read from here.
+  Future<void> _elsewhere(ReadingPlace theirs) async {
+    if (!mounted || _asking) return;
+    _asking = true;
+    final take = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Read elsewhere'),
+        content: Text(
+          'Your account has this book at ${(theirs.fraction * 100).round()}%, '
+          'which this phone did not know.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Stay here')),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text('Go to ${(theirs.fraction * 100).round()}%'),
+          ),
+        ],
+      ),
+    );
+    _asking = false;
+    // Put aside without an answer: asked again when the book is next opened.
+    if (take == null || !mounted) return;
+    final reading = widget.account.reading;
+    if (!take) {
+      _save();
+      await reading.keepMine(widget.edition.id);
+      return;
+    }
+    _saving?.cancel();
+    _moved = null;
+    reading.takeTheirs(widget.edition.id, theirs);
+    setState(() {
+      _location = theirs.finished ? null : theirs.location;
+      _jumps++;
+    });
   }
 
   @override
@@ -123,8 +179,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             : Retry(message: _error!, onRetry: _load),
       );
     }
+    final here = ValueKey(_jumps);
     return switch (book.format) {
       'epub' => _EpubReader(
+        key: here,
         account: widget.account,
         title: title,
         book: book,
@@ -133,6 +191,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         onMoved: _at,
       ),
       'comic' => _Pages(
+        key: here,
         title: title,
         pages: book.pages,
         location: _location,
@@ -140,8 +199,16 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         picture: _source.page,
         onMoved: _at,
       ),
-      _ => _Pdf(title: title, file: () => _source.file(_scratch), location: _location, onMoved: _at),
+      _ => _Pdf(key: here, title: title, file: _pdf, location: _location, onMoved: _at),
     };
+  }
+
+  Future<File> _pdf() async {
+    if (_scratch.existsSync()) return _scratch;
+    final file = await _source.file(_scratch, wanted: () => mounted);
+    // Closed while it was arriving, so nothing else will remove it.
+    if (!mounted && file.path == _scratch.path) file.deleteSync();
+    return file;
   }
 }
 
@@ -149,6 +216,7 @@ typedef _Moved = void Function(String location, double fraction);
 
 class _EpubReader extends StatefulWidget {
   const _EpubReader({
+    super.key,
     required this.account,
     required this.title,
     required this.book,
@@ -185,8 +253,7 @@ class _EpubReaderState extends State<_EpubReader> {
   final _scroll = ScrollController(keepScrollOffset: false);
   final _keys = <int, GlobalKey>{};
 
-  /// Pictures already asked for, so that scrolling back does not ask again.
-  final _pictures = <String, Future<Uint8List>>{};
+  late final _pictures = Pictures(widget.source.picture);
   int _turn = 0;
 
   @override
@@ -211,6 +278,7 @@ class _EpubReaderState extends State<_EpubReader> {
     }
     final at = number.clamp(0, chapters.length - 1);
     final turn = ++_turn;
+    _pictures.clear();
     setState(() {
       _chapter = null;
       _number = at;
@@ -221,7 +289,7 @@ class _EpubReaderState extends State<_EpubReader> {
       if (bytes.length > longestChapter) {
         throw const FormatException();
       }
-      final chapter = parseChapter(utf8.decode(bytes, allowMalformed: true), chapters[at].path);
+      final chapter = await readChapter(bytes, chapters[at].path);
       if (turn != _turn || !mounted) return;
       final from = within == null ? offset : (within * chapter.length).round();
       final first = (anchor == null ? null : chapter.blockOf(anchor)) ?? chapter.blockAt(from);
@@ -232,7 +300,7 @@ class _EpubReaderState extends State<_EpubReader> {
       });
       _place(first, moved: moved);
     } on FormatException {
-      if (turn == _turn && mounted) setState(() => _error = 'This chapter is too large to show.');
+      if (turn == _turn && mounted) setState(() => _error = 'This chapter is too large or tangled to show.');
     } on ApiException catch (error) {
       if (turn == _turn && mounted) setState(() => _error = error.message);
     } on Unreachable catch (error) {
@@ -318,9 +386,7 @@ class _EpubReaderState extends State<_EpubReader> {
       child: _BlockView(
         block: block,
         onLink: _follow,
-        picture: block.image == null
-            ? null
-            : _pictures.putIfAbsent(block.image!, () => widget.source.picture(block.image!)),
+        picture: block.image == null ? null : () => _pictures.get(block.image!),
       ),
     );
   }
@@ -416,7 +482,7 @@ class _BlockView extends StatefulWidget {
   const _BlockView({required this.block, required this.onLink, required this.picture});
   final Block block;
   final void Function(({String path, String anchor})) onLink;
-  final Future<Uint8List>? picture;
+  final Future<Uint8List> Function()? picture;
 
   @override
   State<_BlockView> createState() => _BlockViewState();
@@ -424,6 +490,10 @@ class _BlockView extends StatefulWidget {
 
 class _BlockViewState extends State<_BlockView> {
   final _taps = <TapGestureRecognizer>[];
+
+  /// Asked for once, so that a picture let go of elsewhere stays while it is shown.
+  late final Future<Uint8List>? _picture = widget.picture?.call();
+  ImageProvider? _image;
 
   void _forget() {
     for (final tap in _taps) {
@@ -435,6 +505,8 @@ class _BlockViewState extends State<_BlockView> {
   @override
   void dispose() {
     _forget();
+    // Flutter's cache of drawn pictures would otherwise keep the bytes too.
+    _image?.evict();
     super.dispose();
   }
 
@@ -450,19 +522,14 @@ class _BlockViewState extends State<_BlockView> {
       return Padding(
         padding: padding,
         child: FutureBuilder(
-          future: widget.picture,
+          future: _picture,
           builder: (context, found) => found.hasError
               ? missing
               : found.data == null
               ? const SizedBox(height: 48)
               // Decoded no larger than a screen, whatever size the file claims to be.
               : Image(
-                  image: ResizeImage(
-                    MemoryImage(found.data!),
-                    width: 1600,
-                    height: 2400,
-                    policy: ResizeImagePolicy.fit,
-                  ),
+                  image: _image ??= BoundedImage(found.data!, width: 1600, height: 2400),
                   semanticLabel: block.alt.isEmpty ? null : block.alt,
                   errorBuilder: (_, _, _) => missing,
                 ),
@@ -518,6 +585,7 @@ int _pageAt(String? location, int pages) =>
 /// A comic, a page at a time.
 class _Pages extends StatefulWidget {
   const _Pages({
+    super.key,
     required this.title,
     required this.pages,
     required this.location,
@@ -578,12 +646,7 @@ class _PagesState extends State<_Pages> {
             maxScale: 4,
             child: Center(
               child: Image(
-                image: ResizeImage(
-                  MemoryImage(found.data!),
-                  width: 2400,
-                  height: 3600,
-                  policy: ResizeImagePolicy.fit,
-                ),
+                image: BoundedImage(found.data!, width: 2400, height: 3600),
                 semanticLabel: 'Page ${index + 1}',
                 errorBuilder: (_, _, _) => const Text('This page could not be shown.'),
               ),
@@ -603,7 +666,13 @@ class _PagesState extends State<_Pages> {
 
 /// A PDF, drawn a page at a time by the phone's own renderer.
 class _Pdf extends StatefulWidget {
-  const _Pdf({required this.title, required this.file, required this.location, required this.onMoved});
+  const _Pdf({
+    super.key,
+    required this.title,
+    required this.file,
+    required this.location,
+    required this.onMoved,
+  });
   final String title;
   final Future<File> Function() file;
   final String? location;

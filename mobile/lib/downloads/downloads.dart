@@ -84,12 +84,15 @@ Stream<T> _until<T>(Stream<T> source, Future<void> stop) {
 }
 
 class Downloads extends ChangeNotifier {
-  Downloads({required this.api, required this.directory})
+  Downloads({required this.api, required this.directory, this.onBook})
     : _manifest = JsonFile(File('${directory.path}/downloads.json'));
 
   final ApiClient api;
   final Directory directory;
   final JsonFile _manifest;
+
+  /// Told of each ebook as it is fetched, so that the person's place in it can be kept too.
+  final Future<void> Function(String editionId)? onBook;
 
   /// Editions being fetched now.
   final Map<String, _Running> _running = {};
@@ -125,12 +128,12 @@ class Downloads extends ChangeNotifier {
       files = _filesOf(editionId, work);
     }
     for (final file in files) {
-      final done = _fileOf(editionId, file.id);
-      if (done.existsSync()) {
+      final done = fileFor(editionId, file.id);
+      if (done != null) {
         received += done.lengthSync();
       } else {
         complete = false;
-        final part = File('${done.path}.part');
+        final part = File('${_fileOf(editionId, file.id).path}.part');
         if (part.existsSync()) received += part.lengthSync();
       }
     }
@@ -158,7 +161,30 @@ class Downloads extends ChangeNotifier {
   /// The file of a kept book, or null if it is not all here.
   File? fileFor(String editionId, String fileId) {
     final file = _fileOf(editionId, fileId);
-    return file.existsSync() ? file : null;
+    if (file.existsSync()) return file;
+    // It may have been given an ending since, see [audioFor].
+    if (!file.parent.existsSync()) return null;
+    final named = '${safeId(fileId)}.';
+    for (final other in file.parent.listSync().whereType<File>()) {
+      final name = other.uri.pathSegments.last;
+      if (name.startsWith(named) && _ending.hasMatch(name.substring(named.length))) return other;
+    }
+    return null;
+  }
+
+  static final _ending = RegExp(r'^(?!part$|etag$)[a-z0-9]{1,5}$');
+
+  /// [fileFor] for a player. AVPlayer tells what a file holds by the ending of its name, so
+  /// the kept file is given the one of its [format].
+  File? audioFor(String editionId, String fileId, String format) {
+    final file = fileFor(editionId, fileId);
+    final ending = format.toLowerCase();
+    if (file == null || !_ending.hasMatch(ending) || file.path.endsWith('.$ending')) return file;
+    try {
+      return file.renameSync('${_fileOf(editionId, fileId).path}.$ending');
+    } on FileSystemException {
+      return file;
+    }
   }
 
   /// Keeps a book, or carries on keeping it. Returns when it is done or has stopped; why it
@@ -175,6 +201,8 @@ class Downloads extends ChangeNotifier {
   /// same way with a connection and without.
   Future<List<_Wanted>> _partsOfBook(String editionId, Future<File> Function(_Wanted) fetch) async {
     final id = safeId(editionId);
+    // Without it, a book first opened with no connection would start at the beginning.
+    await onBook?.call(id);
     final outline = BookOutline.fromJson(
       jsonDecode(await (await fetch(outlinePart(id))).readAsString()) as Map<String, dynamic>,
     );
@@ -189,8 +217,11 @@ class Downloads extends ChangeNotifier {
       parts.add(part);
       final file = await fetch(part);
       if (file.lengthSync() > longestChapter) continue;
-      final text = utf8.decode(await file.readAsBytes(), allowMalformed: true);
-      pictures.addAll(parseChapter(text, chapter.path).images);
+      try {
+        pictures.addAll((await readChapter(await file.readAsBytes(), chapter.path)).images);
+      } on FormatException {
+        // The reader will not show this chapter either.
+      }
     }
     for (final path in pictures) {
       final part = resourcePart(id, path);
@@ -198,8 +229,9 @@ class Downloads extends ChangeNotifier {
         await fetch(part);
         parts.add(part);
       } on ApiException catch (error) {
-        // A picture the book names and does not hold is shown as missing, as it is online.
-        if (error.status != 404) rethrow;
+        // A picture the book names and does not hold, or holds damaged, is shown as missing,
+        // as it is online.
+        if (error.status != 404 && error.code != 'unreadable_book') rethrow;
       }
     }
     return parts;

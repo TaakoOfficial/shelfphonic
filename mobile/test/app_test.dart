@@ -328,6 +328,7 @@ void main() {
     ];
     work['kinds'] = ['ebook'];
     final places = <String>[];
+    Map<String, dynamic>? there;
     String chapter(int number) =>
         '<html><body><h1>Part $number</h1>${'<p>Line of part $number.</p>' * 80}</body></html>';
     server.answer = (request) {
@@ -352,7 +353,7 @@ void main() {
         return http.Response(chapter(request.url.queryParameters['path'] == '1.xhtml' ? 1 : 2), 200);
       }
       if (path == '/editions/e1/reading') {
-        if (request.method == 'GET') return json(null);
+        if (request.method == 'GET') return json(there);
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         places.add(body['location'] as String);
         return json({
@@ -375,8 +376,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('play')), findsNothing);
 
+    // A chapter is read on another thread, which the test's own clock does not move.
+    Future<void> read() async {
+      for (var i = 0; i < 100; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+        if (find.byType(CustomScrollView).evaluate().isNotEmpty) break;
+      }
+      await tester.pumpAndSettle();
+    }
+
     await tester.tap(find.byKey(const Key('read')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await read();
     expect(find.text('Part 1', findRichText: true), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     expect(places, isEmpty, reason: 'opening a book is not reading further in it');
@@ -390,11 +403,33 @@ void main() {
     await tester.tap(find.byTooltip('Contents'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Second part'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await read();
     expect(find.text('Part 2', findRichText: true), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(places.last, '1:0');
+
+    // Read from the start without the server's place, which was further on.
+    there = {'location': '1:0', 'fraction': 0.8, 'finished': false, 'updated_at': 2};
+    File('${state.account!.directory.path}/reading.json').writeAsStringSync(
+      jsonEncode({
+        'e1': {'location': '0:0', 'fraction': 0.0, 'finished': false, 'pending': true, 'unsure': true},
+      }),
+    );
+    final sent = places.length;
+    await tester.tap(find.byKey(const Key('read')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await read();
+    expect(find.text('Part 1', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('Go to 80%'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await read();
+    expect(find.text('Part 2', findRichText: true), findsOneWidget);
+    expect(places, hasLength(sent), reason: 'the server place was not written over');
   });
 
   testWidgets('signing out without a connection revokes when the app next starts', (tester) async {

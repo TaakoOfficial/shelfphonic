@@ -177,7 +177,9 @@ class PlayerController extends ChangeNotifier {
         format: track.format,
         episode: _current!.isEpisode,
         converted: needsConversion(track.format),
-        local: needsConversion(track.format) ? null : downloads.fileFor(_current!.id, track.fileId),
+        local: needsConversion(track.format)
+            ? null
+            : downloads.audioFor(_current!.id, track.fileId, track.format),
       ),
   ];
 

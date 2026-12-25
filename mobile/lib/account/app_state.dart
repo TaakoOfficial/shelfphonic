@@ -264,9 +264,9 @@ class AppState extends ChangeNotifier {
       },
     );
     final progress = ProgressSync(api: api, file: JsonFile(File('${home.path}/progress.json')));
-    final downloads = Downloads(api: api, directory: home);
     final listening = ListeningLog(api: api, file: JsonFile(File('${home.path}/listening.json')));
     final reading = ReadingSync(api: api, file: JsonFile(File('${home.path}/reading.json')));
+    final downloads = Downloads(api: api, directory: home, onBook: reading.latest);
     // A book left behind from being read without a connection to keep it.
     final scratch = Directory('${home.path}/reading');
     if (scratch.existsSync()) scratch.deleteSync(recursive: true);
