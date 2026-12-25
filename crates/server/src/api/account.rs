@@ -120,6 +120,7 @@ pub async fn set_email(
     );
     app.mail
         .post(Letter {
+            user_id: viewer.user_id.clone(),
             kind: "address confirmation",
             to: address,
             subject: "Confirm your email address".into(),
@@ -147,6 +148,7 @@ pub async fn confirm_email(
         );
         app.mail
             .post(Letter {
+                user_id: viewer.user_id.clone(),
                 kind: "address changed",
                 to: old,
                 subject: "Your Shelfphonic email address was changed".into(),
@@ -193,6 +195,7 @@ async fn mail_link(app: &Shared, address: &str, link: ResetLink) {
     );
     app.mail
         .post(Letter {
+            user_id: link.user_id,
             kind: "password reset",
             to: link.address,
             subject: "Choose a new Shelfphonic password".into(),
@@ -267,6 +270,7 @@ pub async fn reset_password(
     );
     app.mail
         .post(Letter {
+            user_id: done.user_id,
             kind: "password changed",
             to: done.address,
             subject: "Your Shelfphonic password was changed".into(),

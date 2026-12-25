@@ -283,3 +283,27 @@ async fn there_is_no_recovery_without_mail_and_a_public_address() {
     server.put("/email", off).await.ok();
     ask(&server, "admin").await.fails(409, "recovery_unavailable");
 }
+
+#[tokio::test]
+async fn a_waiting_link_goes_with_the_account_it_is_for() {
+    let (server, mail, _) = with_ada().await;
+    let waiting = || async {
+        db::query_scalar::<i64>("SELECT COUNT(*) FROM outgoing_letters")
+            .fetch_one(&server.inner.db.read)
+            .await
+            .unwrap()
+    };
+    // Turned away for now, so the letter stays.
+    mail.answers(&["451 later"; 3]);
+    assert_eq!(ask(&server, "ada@example.com").await.status, StatusCode::ACCEPTED);
+    for _ in 0..100 {
+        if waiting().await == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(waiting().await, 1);
+    let id = user_id(&server, "ada").await;
+    assert_eq!(server.delete(&format!("/users/{id}")).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(waiting().await, 0);
+}

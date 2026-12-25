@@ -37,6 +37,7 @@ pub struct AccountEmail {
 
 /// A link to be mailed.
 pub struct ResetLink {
+    pub user_id: String,
     pub username: String,
     pub address: String,
     pub token: String,
@@ -44,6 +45,7 @@ pub struct ResetLink {
 
 /// Whose password was just set.
 pub struct Reset {
+    pub user_id: String,
     pub username: String,
     pub address: String,
 }
@@ -64,8 +66,16 @@ pub(super) async fn forget_links(conn: &mut Conn, user_id: &str) -> Result<()> {
         .await?;
     db::query("UPDATE account_emails SET pending = NULL, code_hash = NULL WHERE user_id = ?")
         .bind(user_id)
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+    // Waiting letters with a link or a code that no longer works.
+    db::query(
+        "DELETE FROM outgoing_letters
+         WHERE user_id = ? AND kind IN ('password reset', 'address confirmation')",
+    )
+    .bind(user_id)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -245,7 +255,7 @@ impl Auth {
             .await?;
             if made.rows_affected() > 0 {
                 audit::record(&self.db, None, "password.reset_requested", Some(&user_id), Some(client)).await;
-                links.push(ResetLink { username, address, token });
+                links.push(ResetLink { user_id, username, address, token });
             }
         }
         Ok(links)
@@ -340,6 +350,6 @@ impl Auth {
         self.limiter.forget(client.ip, &row.username);
         let actor = Some((row.user_id.as_str(), row.username.as_str()));
         audit::record(&self.db, actor, "password.reset", None, Some(client)).await;
-        Ok(Reset { username: row.username, address: row.address })
+        Ok(Reset { user_id: row.user_id, username: row.username, address: row.address })
     }
 }

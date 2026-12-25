@@ -56,7 +56,9 @@ fn footer(app: &App) -> String {
 
 async fn send(app: &App, user_id: &str, kind: &'static str, to: String, subject: String, body: String) {
     if app.mail.allows_notice(user_id) {
-        app.mail.post(Letter { kind, to, subject, text: body + &footer(app) }).await;
+        app.mail
+            .post(Letter { kind, to, subject, text: body + &footer(app), user_id: user_id.to_owned() })
+            .await;
     }
 }
 

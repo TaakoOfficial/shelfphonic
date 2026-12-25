@@ -56,6 +56,8 @@ pub struct Letter {
     pub to: String,
     pub subject: String,
     pub text: String,
+    /// Whose it is, so that it goes when they do.
+    pub user_id: String,
 }
 
 /// What of a letter is sealed while it waits.
@@ -174,8 +176,8 @@ impl Mailer {
         let held = Sealed { to: letter.to, subject: letter.subject, text: letter.text };
         let sealed = self.secrets.seal(&serde_json::to_vec(&held)?, &letter_owner(&id))?;
         let added = db::query(
-            "INSERT INTO outgoing_letters (id, kind, sealed, created_at, expires_at)
-             SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM outgoing_letters) < ?6",
+            "INSERT INTO outgoing_letters (id, kind, sealed, created_at, expires_at, user_id)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?7 WHERE (SELECT COUNT(*) FROM outgoing_letters) < ?6",
         )
         .bind(&id)
         .bind(letter.kind)
@@ -183,6 +185,7 @@ impl Mailer {
         .bind(now)
         .bind(now + good_for)
         .bind(LETTERS_WAITING)
+        .bind(&letter.user_id)
         .execute(&self.db.write)
         .await?;
         Ok(added.rows_affected() > 0)
@@ -452,20 +455,21 @@ async fn step(app: &Arc<App>, id: &str) -> Result<Option<Duration>> {
     Ok(None)
 }
 
-async fn deliver(app: Weak<App>, id: &str) {
+/// False if the letter is still waiting because this server could not deal with it.
+async fn deliver(app: Weak<App>, id: &str) -> bool {
     loop {
         let next = {
-            let Some(app) = app.upgrade() else { return };
+            let Some(app) = app.upgrade() else { return true };
             step(&app, id).await
         };
         match next {
             Ok(Some(wait)) => tokio::time::sleep(wait).await,
-            Ok(None) => return,
+            Ok(None) => return true,
             Err(error) => {
                 // Left where it is, and taken up again after a while.
                 tracing::warn!(%error, "cannot send a waiting letter");
                 tokio::time::sleep(Duration::from_secs(60)).await;
-                return;
+                return false;
             }
         }
     }
@@ -497,11 +501,15 @@ async fn send_letters(app: Weak<App>, wake: Arc<Notify>) {
             wake.notified().await;
             continue;
         };
-        let (app, in_hand) = (app.clone(), in_hand.clone());
+        let (app, in_hand, wake) = (app.clone(), in_hand.clone(), wake.clone());
         tokio::spawn(async move {
             let _place = place;
-            deliver(app, &id).await;
+            let dealt_with = deliver(app, &id).await;
             in_hand.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+            // Or nothing would look at it again before another letter was posted.
+            if !dealt_with {
+                wake.notify_one();
+            }
         });
     }
 }

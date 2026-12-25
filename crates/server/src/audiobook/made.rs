@@ -99,7 +99,16 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 
 async fn folders(app: &App) -> Result<Vec<MadeFolder>> {
     let output = app.config.output_root();
-    blocking(move || scan(&output)).await
+    blocking(move || match std::fs::read_dir(&output) {
+        // An unreadable folder is not an empty one.
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(scan(&output)),
+    })
+    .await?
+    .map_err(|error| {
+        tracing::warn!(%error, "cannot read the folder of made files");
+        AppError::conflict("output_unreadable", format!("The made files can't be read: {}.", error.kind()))
+    })
 }
 
 /// Bytes the made files take now.

@@ -289,11 +289,11 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
     Ok(sending)
 }
 
-/// Sorts out what a restart interrupted. What the mail server may already have taken is not
+/// Sorts out what a restart or a failure here interrupted. What the mail server may already have taken is not
 /// sent again by itself, since the person can ask for that. The rest goes back in the queue.
 pub async fn recover(app: &App) -> Result<()> {
     for (which, why) in [
-        ("handed_over", "The server restarted while it was being sent. It may or may not have arrived."),
+        ("handed_over", "Sending it was interrupted. It may or may not have arrived."),
         ("attempts >= 3", "The server stopped each time it was tried."),
     ] {
         db::query(sqlx::AssertSqlSafe(format!(
@@ -497,6 +497,12 @@ pub async fn work(app: Weak<App>, wake: Arc<Notify>) {
         if let Err(error) = sent {
             tracing::error!(%error, "cannot send a queued book");
             tokio::time::sleep(Duration::from_secs(60)).await;
+            // Nothing else sends books, so one still marked as being sent was left behind.
+            if let Some(app) = app.upgrade()
+                && let Err(error) = recover(&app).await
+            {
+                tracing::error!(%error, "cannot put an interrupted book back");
+            }
         }
     }
 }
