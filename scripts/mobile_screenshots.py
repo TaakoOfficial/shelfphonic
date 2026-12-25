@@ -738,7 +738,7 @@ def run_test(name, flutter, phone, out, control, port):
     for attempt in (1, 2):
         control.contacted = False
         try:
-            return subprocess.run(command, cwd=ROOT / "mobile", timeout=1500).returncode
+            return subprocess.run(command, cwd=ROOT / "mobile", timeout=1500, check=False).returncode
         except subprocess.TimeoutExpired:
             # What the phone shows and what the app said, to tell where it stopped.
             print(f"The {name} test did not finish in time.", file=sys.stderr, flush=True)
