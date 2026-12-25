@@ -26,11 +26,18 @@ and a folder of audio that server may read:
 python ../scripts/mobile_live_test.py
 ```
 
-`integration_test/screenshots_test.dart` uses the app on an emulator or simulator, against a
-server with invented demo books, and takes screenshots into `build/screenshots`. The
-[Screenshots workflow](../.github/workflows/screenshots.yml) does this for both. It needs the
-server built, ffmpeg and Pillow:
+The tests in `integration_test` use the app on an emulator or simulator, against a server with
+invented books, and take screenshots into `build/screenshots`:
+
+- `screenshots_test.dart`: sign in, browse, listen, download and sign out.
+- `reading_test.dart`: an EPUB, a PDF and a comic, online, downloaded and with no connection.
+- `listening_test.dart`: a podcast, bookmarks, a playlist, the play queue, a series, converted
+  audio and the Account settings.
+
+The [Screenshots workflow](../.github/workflows/screenshots.yml) runs them all on both. It needs
+the server built, ffmpeg and Pillow:
 
 ```sh
 python ../scripts/mobile_screenshots.py android   # or ios, on a Mac
+python ../scripts/mobile_screenshots.py android --only reading
 ```

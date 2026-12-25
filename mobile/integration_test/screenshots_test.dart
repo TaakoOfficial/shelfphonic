@@ -3,18 +3,13 @@
 /// its demo books, and takes the screenshots.
 library;
 
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shelfphonic/main.dart' as app;
 
-const server = String.fromEnvironment('SHELFPHONIC_URL');
-const camera = String.fromEnvironment('CAMERA_URL');
-const user = String.fromEnvironment('DEMO_USER');
-const password = String.fromEnvironment('DEMO_PASSWORD');
+import 'support.dart';
 
 const streamed = 'The Lantern Coast';
 const kept = 'Night Ferry to Aulis';
@@ -25,38 +20,21 @@ void main() {
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('sign in, browse, listen, download and sign out', (tester) async {
-    expect(server, isNotEmpty, reason: 'run scripts/mobile_screenshots.py');
+    expect(environment.server, isNotEmpty, reason: 'run scripts/mobile_screenshots.py');
     WidgetsApp.debugAllowBannerOverride = false;
     addTearDown(() => WidgetsApp.debugAllowBannerOverride = true);
 
-    Future<void> pass([Duration time = const Duration(milliseconds: 1500)]) async {
-      final end = DateTime.now().add(time);
-      while (DateTime.now().isBefore(end)) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    }
-
-    /// Spinners never settle, so this waits for what should appear instead.
-    Future<void> until(bool Function() done, String what) async {
-      final end = DateTime.now().add(const Duration(seconds: 60));
-      while (!done()) {
-        if (DateTime.now().isAfter(end)) fail('Timed out waiting for $what');
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    }
-
-    Future<void> see(Finder finder) => until(() => finder.evaluate().isNotEmpty, '$finder');
-
-    Future<void> tap(Finder finder) async {
-      await see(finder);
-      // A keyboard on its way up or down would move what is about to be tapped.
-      FocusManager.instance.primaryFocus?.unfocus();
-      await pass(const Duration(milliseconds: 500));
-      await tester.ensureVisible(finder);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(finder);
-      await pass(const Duration(milliseconds: 600));
-    }
+    final d = Driver(tester, environment);
+    final (pass, until, see, tap, shot, heard, position, tab) = (
+      d.pass,
+      d.until,
+      d.see,
+      d.tap,
+      d.shot,
+      d.heard,
+      d.position,
+      d.tab,
+    );
 
     Future<void> covers(int atLeast) => until(
       () =>
@@ -64,38 +42,20 @@ void main() {
       'at least $atLeast covers',
     );
 
-    Future<void> shot(String name) async {
-      FocusManager.instance.primaryFocus?.unfocus();
-      await pass(const Duration(seconds: 2));
-      final answer = await http.post(Uri.parse('$camera/$name'));
-      expect(answer.statusCode, 204, reason: 'screenshot $name');
-    }
-
-    double position() => tester.widget<Slider>(find.byType(Slider)).value;
-
-    /// The phone's own player has to move the place on.
-    Future<void> heard() async {
-      await see(find.byTooltip('Pause'));
-      await until(() => find.byType(LinearProgressIndicator).evaluate().isEmpty, 'the book to load');
-      final from = position();
-      await until(() => position() > from + 2000, 'the audio to play from $from');
-    }
-
     Finder tile(String title) => find.text(title).first;
-    Finder tab(String label) => find.widgetWithText(NavigationDestination, label);
 
     Future<void> run() async {
       await app.main();
       await see(find.byKey(const Key('address')));
       await shot('01-add-server');
 
-      await tester.enterText(find.byKey(const Key('address')), server);
+      await tester.enterText(find.byKey(const Key('address')), environment.server);
       await tap(find.byKey(const Key('continue')));
       // The server is on this computer and has no https, which the app points out.
       await tap(find.text('Use it anyway'));
       await see(find.byKey(const Key('password')));
-      await tester.enterText(find.byKey(const Key('username')), user);
-      await tester.enterText(find.byKey(const Key('password')), password);
+      await tester.enterText(find.byKey(const Key('username')), environment.user);
+      await tester.enterText(find.byKey(const Key('password')), environment.password);
       await tap(find.byKey(const Key('continue')));
 
       await see(find.text('Continue listening'));
@@ -139,7 +99,7 @@ void main() {
       await see(find.byTooltip('Play'));
       final reached = position();
       await pass(const Duration(seconds: 3));
-      expect(await savedPosition(streamed), closeTo(reached, 5000), reason: 'the server has the place');
+      expect(await savedPosition(d, streamed), closeTo(reached, 5000), reason: 'the server has the place');
 
       await tester.pageBack();
       await pass();
@@ -171,7 +131,7 @@ void main() {
       await pass();
 
       await tap(tab('Account'));
-      await see(find.text(user));
+      await see(find.text(environment.user));
       await shot('09-account');
       await tap(find.byKey(const Key('sign-out')));
       await tap(find.widgetWithText(TextButton, 'Sign out'));
@@ -182,26 +142,14 @@ void main() {
       await run();
     } on Object {
       // What was on the screen when it went wrong.
-      await http.post(Uri.parse('$camera/failure'));
+      await http.post(Uri.parse('${environment.control}/failure'));
       rethrow;
     }
   }, timeout: const Timeout(Duration(minutes: 10)));
 }
 
 /// Where the server says the listener is, asked as another device would.
-Future<int> savedPosition(String title) async {
-  Uri api(String path, [Map<String, String>? query]) =>
-      Uri.parse('$server/api/v1$path').replace(queryParameters: query);
-  final login = await http.post(
-    api('/auth/login'),
-    headers: {'content-type': 'application/json'},
-    body: jsonEncode({'username': user, 'password': password}),
-  );
-  final headers = {'authorization': 'Bearer ${(jsonDecode(login.body) as Map)['access_token']}'};
-  Future<Map<String, dynamic>> get(Uri uri) async =>
-      jsonDecode((await http.get(uri, headers: headers)).body) as Map<String, dynamic>;
-  final works = await get(api('/works', {'q': title}));
-  final work = await get(api('/works/${((works['items'] as List).first as Map)['id']}'));
-  final edition = ((work['editions'] as List).first as Map)['id'];
-  return (await get(api('/editions/$edition/progress')))['position_ms'] as int;
+Future<int> savedPosition(Driver d, String title) async {
+  final edition = await d.edition(title);
+  return (await d.api('/editions/$edition/progress') as Map)['position_ms'] as int;
 }
