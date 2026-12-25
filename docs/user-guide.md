@@ -500,9 +500,10 @@ have read are offered to apps too, though no app has been seen using them.
 
 ## Mobile app
 
-Shelfphonic's own app for Android and iOS is new. **It has not been run on a phone or an emulator
-yet**: its connection to the server, progress, downloads and playback rules are tested, but sound,
-the lock screen and everything about a real device are not. It is not in any app store. The
+Shelfphonic's own app for Android and iOS is new. **It has not been run on a real phone.** On an
+Android emulator and an iPhone simulator it signs in, browses, searches, plays, downloads, plays the
+download and signs out. What you hear, the lock screen, calls, ebooks and podcasts have not been
+tried on either. It is not in any app store. The
 [mobile workflow](../.github/workflows/mobile.yml) is set up to build a debug APK for Android; an
 iPhone needs you to build and sign it yourself. See [`mobile/`](../mobile/README.md).
 

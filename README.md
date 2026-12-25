@@ -25,7 +25,11 @@ account to run. Larger installations can keep the database in
 | --- | --- |
 | ![An ebook chapter open in the browser reader](docs/images/reader.png) | <img src="docs/images/phone.png" alt="The home page on a phone" width="260"> |
 
-<sub>Screenshots of the web app with a demonstration library. The books, people and covers in it are invented.</sub>
+| The app: library | A book | Playing |
+| --- | --- | --- |
+| <img src="docs/images/mobile-library.png" alt="The mobile app's library, with books to carry on listening to" width="240"> | <img src="docs/images/mobile-book.png" alt="A book in the mobile app, with buttons to play and download it" width="240"> | <img src="docs/images/mobile-player.png" alt="The mobile app's player, with a sleep timer, chapters, queue and bookmarks" width="240"> |
+
+<sub>Screenshots of the web app, and of the [mobile app](docs/user-guide.md#mobile-app) on an iPhone simulator, with a demonstration library. The books, people and covers in it are invented.</sub>
 
 ## What works
 
@@ -118,9 +122,9 @@ Before letting other computers reach it, read
 
 ## What is missing
 
-- The [mobile app](docs/user-guide.md#mobile-app) has not been run on a phone or an emulator. It
-  does not have ebook reading, podcasts or CarPlay, and its Android Auto support has not been
-  tried in a car.
+- The [mobile app](docs/user-guide.md#mobile-app) has been run on an Android emulator and an
+  iPhone simulator, not on a real phone, and is not in an app store. It has no CarPlay, and its
+  Android Auto support has not been tried in a car.
 - Tested support for Audiobookshelf apps. Podcasts, converted audio, smart collections and
   reading places are offered to them, but no real app has been tried with any of it.
 - Exact EPUB position translation between an app and the browser. Apps can save a place,

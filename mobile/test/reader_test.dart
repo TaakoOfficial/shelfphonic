@@ -130,8 +130,10 @@ void main() {
     final dot = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
     );
-    // A PNG of which only the header is read: 30000 by 30000.
-    final header = base64Decode('iVBORw0KGgoAAAANSUhEUgAAdTAAAHUwCAIAAACd0sTuAAAACklEQVR42mNgAAAAAgAB');
+    // A well-formed PNG that says it is 8000 by 8000, with next to nothing in it.
+    final header = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAH0AAAB9ACAIAAACJkzqjAAAADElEQVR4nGNgoAwAAABAAAG3NHzvAAAAAElFTkSuQmCC',
+    );
     Future<Object?> decoded(Uint8List bytes) async {
       Object? refused;
       final done = Completer<void>();

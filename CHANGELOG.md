@@ -4,6 +4,9 @@
 
 First working version.
 
+- The mobile app now runs on an Android emulator and an iPhone simulator, which also takes its
+  screenshots. That found downloaded audio not playing on iPhone, which is fixed. It has still not
+  been run on a real phone; the entries below were written before it had run at all.
 - The mobile app gained listening history and statistics (also for time heard offline), bookmarks,
   lists and a play queue with continuous listening, podcasts, conversion of formats the phone can't
   play, and reading of EPUB, PDF and comics with offline copies. None of it has been tried on a
