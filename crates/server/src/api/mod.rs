@@ -112,6 +112,7 @@ fn accounts(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(session::login))
         .routes(routes!(session::refresh))
         .routes(routes!(session::logout))
+        .routes(routes!(session::prove))
         .routes(routes!(session::me))
         .routes(routes!(session::change_password))
         .routes(routes!(session::list_sessions))

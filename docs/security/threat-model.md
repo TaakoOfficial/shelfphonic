@@ -191,14 +191,20 @@ also allows the nodes' origins.
 | Threat | Control |
 | --- | --- |
 | A password or token read on the network | HTTPS required; plain HTTP only to a home network address, after a warning |
+| Another machine at the same home address, on another network, collecting the token | Without HTTPS the server must answer a challenge with a key given at sign-in before any token is sent |
+| A forged "signed out" over plain HTTP, leaving the token usable and unrevoked | A 401 without HTTPS ends nothing; a sign-out is queued before it is tried and sent only to the proven server |
 | The token sent to another host | No redirect is followed |
-| The token read from the phone or a backup of it | Kept in the Keychain or Keystore-encrypted storage, bound to the device; Android backup is off |
+| The token read from the phone or a backup of it | Kept in the Keychain or Keystore-encrypted storage, bound to the device; nothing is backed up or moved to a new Android phone |
 | Another app reading audio through the player's local address | It listens on loopback under a random 256-bit path, and passes on only audio streams |
 | A hostile server writing files where it likes | Identifiers that become file names are checked |
 | A lost phone | End its sign-in under your account's devices. Downloaded files stay on it, and are only as safe as the phone's lock |
 
 ## Accepted risks
 
+- The mobile app over plain HTTP, on a home network only and after a warning, can be read and
+  changed by others on that network. The server check does not help against someone who saw the
+  sign-in, or who relays the challenge to the real server, or a network change between the check
+  and the next request. Use HTTPS.
 - With PostgreSQL, whoever reaches the database with its password, or reads its disk or dumps,
   has what a copy of the SQLite file would give. Secrets sealed with `secrets.key` stay sealed.
 - Whoever hosts a server can read all of it: the management token fetches the database, and the

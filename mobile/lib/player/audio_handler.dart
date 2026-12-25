@@ -5,6 +5,18 @@ import 'package:audio_service/audio_service.dart';
 
 import 'player_controller.dart';
 
+/// The service stays in the foreground while paused. Android 12 and later don't let an app in
+/// the background start it again, as playing on after a phone call would have to.
+/// `audio_service` then requires a notification that can be swiped away.
+const audioConfig = AudioServiceConfig(
+  androidNotificationChannelId: 'app.shelfphonic.playback',
+  androidNotificationChannelName: 'Playback',
+  androidNotificationOngoing: false,
+  androidStopForegroundOnPause: false,
+  fastForwardInterval: skipForward,
+  rewindInterval: skipBack,
+);
+
 class ShelfphonicAudioHandler extends BaseAudioHandler {
   PlayerController? _player;
 

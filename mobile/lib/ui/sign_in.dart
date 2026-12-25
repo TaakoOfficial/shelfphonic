@@ -63,8 +63,11 @@ class _SignInScreenState extends State<SignInScreen> {
         builder: (context) => AlertDialog(
           title: const Text('This connection is not private'),
           content: Text(
-            '$server does not use https. Your password and what you listen to can be read by '
-            'anyone on the same network. Only continue on a network you trust.',
+            '$server does not use https. Anyone on the same network can read your password, your '
+            'sign-in and what you listen to, or change what the app receives. Before sending your '
+            'sign-in the app checks that your server is answering, but that does not stop someone who '
+            'watched you sign in, or who passes traffic on to your server. Only continue on a '
+            'network you trust, and use https if you can.',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),

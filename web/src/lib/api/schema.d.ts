@@ -456,6 +456,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/prove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show that this is the server a device signed in to
+         * @description For an app on a connection without HTTPS, before it sends a token. It says nothing about
+         *     whether the sign-in still holds.
+         */
+        post: operations["session_prove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/recovery": {
         parameters: {
             query?: never;
@@ -4962,6 +4983,15 @@ export interface components {
              */
             position_ms: number;
         };
+        ProveRequest: {
+            /** @description Random, and new each time. */
+            nonce: string;
+            session_id: string;
+        };
+        ProveResponse: {
+            /** @description HMAC-SHA256 of the nonce with the sign-in's proof key, in hex. */
+            proof: string;
+        };
         ProviderButton: {
             label: string;
             /** @description Where to send the browser, on the address the provider sends people back to. */
@@ -5321,6 +5351,14 @@ export interface components {
             /** Format: int64 */
             work_count: number;
         };
+        /**
+         * @description What a device keeps to check later, with `/auth/prove`, that it is talking to the server
+         *     that signed it in.
+         */
+        ServerProof: {
+            key: string;
+            session_id: string;
+        };
         Session: {
             /** @description The client's user agent. */
             client_name: string;
@@ -5342,6 +5380,7 @@ export interface components {
             expires_in: number;
             /** @description Present only with `"token_delivery": "body"`. */
             refresh_token?: string | null;
+            server_proof?: components["schemas"]["ServerProof"] | null;
             user: components["schemas"]["Me"];
         };
         /** @description Changes to the address need the password, and a code where the account asks for one. */
@@ -6759,6 +6798,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    session_prove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProveResponse"];
+                };
             };
             422: {
                 headers: {

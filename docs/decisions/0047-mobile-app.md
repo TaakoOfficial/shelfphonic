@@ -24,6 +24,21 @@ OPDS.
 or link-local IP, `.local`, `.home.arpa`, a name without a dot), and there only after a warning
 is accepted. Certificates the phone doesn't trust are refused.
 
+**Without HTTPS the server is checked before any token is sent.** A home address such as
+`192.168.1.10` or `nas` is someone else's machine on another network, and the phone keeps trying
+it there. Signing in with `token_delivery: body` therefore also gives a key for that session:
+HMAC-SHA256 of the session's id with the server's own signing key, so nothing is stored. Before
+every request that carries a token over plain HTTP, the app sends a random nonce to
+`POST /auth/prove` and requires its HMAC with that key; queued revocations do the same. The key
+answers for the server even after the session has ended. A 401 over plain HTTP is not taken as
+final, since anyone on the way could have written it: the app says so, keeps the sign-in and the
+copies, and offers **Sign in again**. A server without the route can't be used over plain HTTP.
+
+This is not a substitute for HTTPS. Whoever watched the sign-in has the password, the token and
+the key. Someone who can reach the real server while posing as it (on the same network, or
+because it is also public) can pass the challenge on to it, and then read what follows. The
+network can also change between the check and the request after it.
+
 **Redirects are never followed.** Every request carries `Authorization`, which the server never
 redirects ([ADR 0046](0046-streaming-nodes.md)), so a redirect comes from something else, and the
 token must not follow it. A streaming node therefore never serves the app.
@@ -44,7 +59,15 @@ when the server says the account may no longer have them. One thing differs: whe
 a sign-in, the copies stay on the phone, unreachable until the same account signs in again, so
 that a month without a connection doesn't cost the books.
 
-No change to the server was needed.
+An account's folder is named for its user id alone, which is random and the same by whatever
+address the server is reached, so signing in by another address keeps the books and unsent
+progress.
+
+The only change to the server is the proof of who it is, above.
+
+**Playback service.** On Android it stays in the foreground while paused, because Android 12 and
+later don't let an app in the background start it again, as resuming after a call would. The
+notification can therefore be swiped away (`audio_service` allows no other combination).
 
 ## What is not done
 
@@ -59,7 +82,8 @@ No change to the server was needed.
 
 ## Consequences
 
-- On iOS, downloads are part of the device's iCloud backup. Android backup is turned off.
+- On iOS, downloads are part of the device's iCloud backup. On Android nothing is backed up or
+  moved to a new phone.
 - Downloaded files are not encrypted by the app; they rely on the phone's own protection.
 - A kept copy doesn't change when the file on the server does.
 - The AGPL and Apple's App Store terms are commonly held to conflict. Publishing there needs the

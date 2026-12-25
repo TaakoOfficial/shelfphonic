@@ -40,6 +40,10 @@ abstract class PlayerEngine {
   Stream<Object> get errors;
 
   Future<void> load(List<EngineSource> sources, {required int index, required int offsetMs});
+
+  /// Whether what was loaded is no longer where it was read from, so that it has to be
+  /// loaded again: a suspended app may lose the port that streamed files come through.
+  Future<bool> moved();
   Future<void> play();
   Future<void> pause();
   Future<void> seek(int index, int offsetMs);

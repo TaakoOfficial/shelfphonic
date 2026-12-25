@@ -40,6 +40,7 @@ mod requests;
 mod restrictions;
 mod s3;
 mod search;
+mod server_proof;
 mod smart;
 mod statistics;
 mod support;

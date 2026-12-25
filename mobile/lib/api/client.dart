@@ -8,7 +8,9 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import 'errors.dart';
@@ -16,13 +18,32 @@ import 'server_address.dart';
 
 const _patience = Duration(seconds: 20);
 
+/// What the server gave at signing in to show later that it is the same server
+/// (docs/decisions/0047-mobile-app.md). Needed only without HTTPS.
+class ServerProof {
+  ServerProof(this.sessionId, this.key);
+  ServerProof.fromJson(Map<String, dynamic> json)
+    : sessionId = json['session_id'] as String,
+      key = json['key'] as String;
+  final String sessionId;
+  final String key;
+
+  Map<String, dynamic> toJson() => {'session_id': sessionId, 'key': key};
+}
+
 /// What signing in or refreshing answers with.
 class SessionGrant {
   SessionGrant.fromJson(Map<String, dynamic> json)
     : accessToken = json['access_token'] as String,
       expiresIn = json['expires_in'] as int,
       refreshToken = json['refresh_token'] as String,
-      user = json['user'] as Map<String, dynamic>;
+      user = json['user'] as Map<String, dynamic>,
+      proof = json['server_proof'] == null
+          ? null
+          : ServerProof.fromJson(json['server_proof'] as Map<String, dynamic>);
+
+  /// Only in the answer to signing in.
+  final ServerProof? proof;
   final String accessToken;
   final int expiresIn;
   final String refreshToken;
@@ -123,12 +144,46 @@ Future<SessionGrant> signIn(
   return SessionGrant.fromJson(_json(body) as Map<String, dynamic>);
 }
 
-/// Ends a sign-in on the server. Returns false if the server could not be asked.
-Future<bool> revokeSession(http.Client client, ServerAddress server, String refreshToken) async {
+/// Asks a server without HTTPS to show that it is the one that signed this phone in,
+/// without telling it anything secret. False for anything else at that address.
+Future<bool> confirmServer(http.Client client, ServerAddress server, ServerProof? proof) async {
+  if (proof == null) return false;
+  final random = Random.secure();
+  final nonce = [for (var i = 0; i < 32; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+  final request = http.Request('POST', server.api('/auth/prove'))
+    ..headers['content-type'] = 'application/json'
+    ..body = jsonEncode({'session_id': proof.sessionId, 'nonce': nonce});
+  final http.StreamedResponse response;
+  try {
+    response = await _send(client, request);
+  } on ApiException {
+    return false;
+  }
+  final body = await _text(response);
+  // Busy or suspended, which says nothing about who it is.
+  if (response.statusCode == 429 || response.statusCode >= 500) throw errorFrom(response.statusCode, body);
+  if (response.statusCode != 200) return false;
+  final expected = Hmac(sha256, utf8.encode(proof.key)).convert(utf8.encode(nonce)).toString();
+  try {
+    return (jsonDecode(body) as Map)['proof'] == expected;
+  } on Object {
+    return false;
+  }
+}
+
+/// Ends a sign-in on the server. Returns false if the server could not be asked. Without
+/// HTTPS the token is sent only to a server that shows it is the one that issued it.
+Future<bool> revokeSession(
+  http.Client client,
+  ServerAddress server,
+  String refreshToken, {
+  ServerProof? proof,
+}) async {
   final request = http.Request('POST', server.api('/auth/logout'))
     ..headers['content-type'] = 'application/json'
     ..body = jsonEncode({'refresh_token': refreshToken});
   try {
+    if (server.transport != Transport.secure && !await confirmServer(client, server, proof)) return false;
     final response = await _send(client, request);
     await _text(response);
     return response.statusCode == 204;
@@ -148,6 +203,8 @@ class ApiClient {
     required this.saveRefreshToken,
     required this.onSessionEnded,
     this.onUser,
+    this.proof,
+    this.onDoubt,
     DateTime Function()? now,
   }) : _http = httpClient,
        _now = now ?? DateTime.now;
@@ -163,6 +220,17 @@ class ApiClient {
 
   /// The account as the last refresh described it, with its permissions as they are now.
   final void Function(Map<String, dynamic>)? onUser;
+
+  final ServerProof? proof;
+
+  /// Called when [doubt] changes.
+  final void Function()? onDoubt;
+
+  String? _doubtful;
+
+  /// Without HTTPS, why the sign-in is not working: what answers can't show that it is the
+  /// server, or says the sign-in is over, which anyone on the way could have said.
+  String? get doubt => _doubtful;
 
   String _refreshToken;
   String? _access;
@@ -181,25 +249,55 @@ class ApiClient {
   /// After this nothing is sent, so that nothing of a signed-out account is renewed.
   void close() => _closed = true;
 
+  void _doubt(String? why) {
+    if (_closed || _doubtful == why) return;
+    _doubtful = why;
+    onDoubt?.call();
+  }
+
+  /// Waited for before anything that carries a token.
+  Future<void> _confirm() async {
+    if (server.transport == Transport.secure) return;
+    if (await confirmServer(_http, server, proof)) return;
+    final why =
+        "What answers at $server couldn't show that it is your server, so your sign-in was not sent "
+        'to it. This is expected away from your own network.';
+    _doubt(why);
+    throw Unconfirmed(why);
+  }
+
+  /// The server said the sign-in is over. Over HTTPS that is final; without it, it is only
+  /// shown, and the person decides.
+  Never _refused() {
+    if (server.transport == Transport.secure) {
+      _end();
+      throw SessionEnded();
+    }
+    final why =
+        '$server did not accept your sign-in. Without https this could come from someone else, so '
+        'the app keeps it. If you ended the sign-in, sign in again.';
+    _doubt(why);
+    throw Unconfirmed(why);
+  }
+
   /// Each refresh token works once, so only one exchange runs at a time.
   Future<void> _refresh() => _refreshing ??= _exchange().whenComplete(() => _refreshing = null);
 
   Future<void> _exchange() async {
+    await _confirm();
+    if (_closed) throw SessionEnded();
     final request = http.Request('POST', server.api('/auth/refresh'))
       ..headers['content-type'] = 'application/json'
       ..headers['user-agent'] = userAgent
       ..body = jsonEncode({'refresh_token': _refreshToken});
     final response = await _send(_http, request);
     final body = await _text(response);
-    if (response.statusCode == 401) {
-      _end();
-      throw SessionEnded();
-    }
+    if (response.statusCode == 401) _refused();
     if (response.statusCode != 200) throw errorFrom(response.statusCode, body);
     final grant = SessionGrant.fromJson(_json(body) as Map<String, dynamic>);
     if (_closed) {
       // Signed out while this was on its way: the new token must not stay usable.
-      unawaited(revokeSession(_http, server, grant.refreshToken));
+      unawaited(revokeSession(_http, server, grant.refreshToken, proof: proof));
       throw SessionEnded();
     }
     _refreshToken = grant.refreshToken;
@@ -225,6 +323,8 @@ class ApiClient {
   }) async {
     for (var attempt = 0; ; attempt++) {
       if (_closed) throw SessionEnded();
+      await _confirm();
+      if (_closed) throw SessionEnded();
       if (_access == null || !_now().isBefore(_accessUntil!)) await _refresh();
       final used = _access!;
       final request = http.Request(method, server.api(path, query))
@@ -237,6 +337,7 @@ class ApiClient {
           ..body = jsonEncode(json);
       }
       final response = await _send(_http, request);
+      if (response.statusCode != 401) _doubt(null);
       if (response.statusCode != 401 || attempt > 0) return response;
       await _text(response);
       // Another request may have renewed it already.
@@ -248,10 +349,7 @@ class ApiClient {
     final response = await open(method, path, query: query, json: json);
     final body = await _text(response);
     if (response.statusCode >= 200 && response.statusCode < 300) return body;
-    if (response.statusCode == 401) {
-      _end();
-      throw SessionEnded();
-    }
+    if (response.statusCode == 401) _refused();
     throw errorFrom(response.statusCode, body);
   }
 

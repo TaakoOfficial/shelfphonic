@@ -9,7 +9,9 @@ two drift.
 **Authentication.** Send `Authorization: Bearer <access token>`. Access tokens last
 15 minutes; exchange the refresh token at `POST /api/v1/auth/refresh`. Each refresh
 token works once. Browsers receive theirs in an HttpOnly cookie. Other clients pass
-`"token_delivery": "body"` when logging in. A cookie can authenticate only `GET` and
+`"token_delivery": "body"` when logging in. The answer then also holds
+`server_proof`, with which an app without HTTPS can check through `POST /api/v1/auth/prove`
+that it is still talking to the same server before it sends a token. A cookie can authenticate only `GET` and
 `HEAD` requests, so that `<img>` and `<audio>` work.
 
 **API keys.** A script sends `Authorization: Bearer shp_…` instead, a

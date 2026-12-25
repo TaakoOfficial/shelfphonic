@@ -507,8 +507,11 @@ the lock screen and everything about a real device are not. It is not in any app
 iPhone needs you to build and sign it yourself. See [`mobile/`](../mobile/README.md).
 
 **Adding your server.** Type its address. `https://` is assumed. Without HTTPS the app refuses
-addresses on the internet, and for one on your home network asks first, because your password
-would travel in the open. A certificate your phone doesn't trust is refused. Then sign in with
+addresses on the internet, and for one on your home network asks first, because your password,
+your sign-in and what you listen to would travel in the open. Without HTTPS the app also checks
+that your server is the one answering before it sends your sign-in, so away from home it sends
+nothing and says why. That check does not stop someone who watched you sign in or who can pass
+traffic on to your server, so use HTTPS if you can. A certificate your phone doesn't trust is refused. Then sign in with
 your username and password, and a code if you use [two-step sign-in](#two-step-sign-in). Accounts
 that only sign in with a passkey or a provider can't use the app.
 
@@ -519,12 +522,17 @@ the lock screen and in the notification. Your place is saved every ten seconds a
 a connection it is kept on the phone and sent later, and the latest thing you did counts, on
 whichever device, as in the browser.
 
+**If the server refuses your sign-in without HTTPS,** the app keeps it, since the refusal could
+have come from someone else. Choose **Sign in again** if you ended the sign-in yourself; your
+downloads stay.
+
 **Downloading.** With the *Download files* permission, choose **Download** on a book. Books under
 **Downloads** play without a connection. A download stops if the system closes the app; choose
 **Resume** to carry on. Signing out removes the copies, and so does another account signing in. If
 you lose the permission or access to a book, it is removed the next time the app reaches the
 server. If your sign-in ends (after 30 days unused, or ended from another device), the copies stay
-but can't be opened until you sign in again. On an iPhone they are included in iCloud backups.
+but can't be opened until you sign in again. Signing in to the same account by another address
+keeps them. On an iPhone they are included in iCloud backups.
 
 Not in the app yet: ebook reading, podcasts, playlists, bookmarks, the play queue, listening
 statistics, Android Auto and CarPlay. It doesn't ask the server to convert audio, so a format your

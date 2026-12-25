@@ -80,6 +80,15 @@ void main() {
     expect(sync.local('busy')!.pending, isTrue);
   });
 
+  test('a refusal that is not the server\'s own keeps the position', () async {
+    server.answer = (request) => request.url.path.contains('blocked')
+        ? http.Response('<h1>Forbidden</h1>', 403)
+        : failure(404, 'not_found');
+    await sync.record('blocked', 1);
+    await sync.record('lost', 2);
+    expect(sync.pendingCount, 2);
+  });
+
   test('what was heard while an older report was on its way is sent after it', () async {
     final first = Completer<http.Response>();
     server.answer = (request) =>

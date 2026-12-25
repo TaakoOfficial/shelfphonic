@@ -12,23 +12,13 @@ import 'account/vault.dart';
 import 'player/audio_handler.dart';
 import 'player/just_audio_engine.dart';
 import 'player/media_proxy.dart';
-import 'player/player_controller.dart';
 import 'ui/app.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final session = await AudioSession.instance;
   await session.configure(const AudioSessionConfiguration.speech());
-  final handler = await AudioService.init(
-    builder: ShelfphonicAudioHandler.new,
-    config: const AudioServiceConfig(
-      androidNotificationChannelId: 'app.shelfphonic.playback',
-      androidNotificationChannelName: 'Playback',
-      androidNotificationOngoing: true,
-      fastForwardInterval: skipForward,
-      rewindInterval: skipBack,
-    ),
-  );
+  final handler = await AudioService.init(builder: ShelfphonicAudioHandler.new, config: audioConfig);
   final state = AppState(
     vault: SecureVault(),
     httpClient: IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15)),

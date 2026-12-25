@@ -1261,6 +1261,49 @@
         }
       }
     },
+    "/api/v1/auth/prove": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Show that this is the server a device signed in to",
+        "description": "For an app on a connection without HTTPS, before it sends a token. It says nothing about\nwhether the sign-in still holds.",
+        "operationId": "session_prove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/v1/auth/recovery": {
       "post": {
         "tags": [
@@ -16258,6 +16301,37 @@
         },
         "additionalProperties": false
       },
+      "ProveRequest": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "nonce"
+        ],
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "description": "Random, and new each time.",
+            "maxLength": 128,
+            "minLength": 16
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProveResponse": {
+        "type": "object",
+        "required": [
+          "proof"
+        ],
+        "properties": {
+          "proof": {
+            "type": "string",
+            "description": "HMAC-SHA256 of the nonce with the sign-in's proof key, in hex."
+          }
+        }
+      },
       "ProviderButton": {
         "type": "object",
         "required": [
@@ -17328,6 +17402,22 @@
           }
         }
       },
+      "ServerProof": {
+        "type": "object",
+        "description": "What a device keeps to check later, with `/auth/prove`, that it is talking to the server\nthat signed it in.",
+        "required": [
+          "session_id",
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        }
+      },
       "Session": {
         "type": "object",
         "required": [
@@ -17385,6 +17475,17 @@
               "null"
             ],
             "description": "Present only with `\"token_delivery\": \"body\"`."
+          },
+          "server_proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServerProof",
+                "description": "Present only when signing in with `\"token_delivery\": \"body\"`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "user": {
             "$ref": "#/components/schemas/Me"

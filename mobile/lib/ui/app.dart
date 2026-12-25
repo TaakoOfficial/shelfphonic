@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../account/app_state.dart';
 import 'home.dart';
 import 'sign_in.dart';
+import 'widgets.dart';
 
 class ShelfphonicApp extends StatefulWidget {
   const ShelfphonicApp({super.key, required this.state});
@@ -50,6 +51,19 @@ class _ShelfphonicAppState extends State<ShelfphonicApp> with WidgetsBindingObse
         darkTheme: _theme(Brightness.dark),
         home: widget.state.restoring
             ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+            : widget.state.restoreError != null
+            ? Scaffold(
+                body: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Retry(
+                      message: widget.state.restoreError!,
+                      onRetry: () => unawaited(widget.state.restore()),
+                    ),
+                    TextButton(onPressed: widget.state.abandonRestore, child: const Text('Sign in again')),
+                  ],
+                ),
+              )
             : account == null
             ? SignInScreen(state: widget.state)
             : HomeScreen(state: widget.state, account: account),

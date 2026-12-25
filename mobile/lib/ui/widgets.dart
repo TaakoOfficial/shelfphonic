@@ -65,6 +65,7 @@ class Retry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
+    heightFactor: 1,
     child: Padding(
       padding: const EdgeInsets.all(24),
       child: Column(

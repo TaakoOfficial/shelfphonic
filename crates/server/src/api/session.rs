@@ -65,6 +65,32 @@ pub struct SessionResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     refresh_token: Option<String>,
     user: Me,
+    /// Present only when signing in with `"token_delivery": "body"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server_proof: Option<ServerProof>,
+}
+
+/// What a device keeps to check later, with `/auth/prove`, that it is talking to the server
+/// that signed it in.
+#[derive(Serialize, ToSchema)]
+pub struct ServerProof {
+    session_id: String,
+    key: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProveRequest {
+    session_id: String,
+    /// Random, and new each time.
+    #[schema(min_length = 16, max_length = 128)]
+    nonce: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProveResponse {
+    /// HMAC-SHA256 of the nonce with the sign-in's proof key, in hex.
+    proof: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -119,6 +145,16 @@ pub(super) async fn respond(
     delivery: TokenDelivery,
     https: bool,
 ) -> Result<Response> {
+    respond_with(app, tokens, delivery, https, None).await
+}
+
+async fn respond_with(
+    app: &Shared,
+    tokens: IssuedTokens,
+    delivery: TokenDelivery,
+    https: bool,
+    server_proof: Option<ServerProof>,
+) -> Result<Response> {
     let user = app.auth.viewer_of(&tokens.session_id).await?.ok_or_else(AppError::unauthorized)?.into();
     let mut headers = HeaderMap::new();
     if delivery == TokenDelivery::Cookie {
@@ -130,6 +166,7 @@ pub(super) async fn respond(
         expires_in: ACCESS_TOKEN_SECS,
         refresh_token: (delivery == TokenDelivery::Body).then_some(tokens.refresh),
         user,
+        server_proof,
     };
     Ok((headers, Private(body)).into_response())
 }
@@ -174,7 +211,27 @@ pub async fn login(
     Body(body): Body<LoginRequest>,
 ) -> Result<Response> {
     let tokens = app.auth.login(&body.username, &body.password, body.code.as_deref(), &client).await?;
-    respond(&app, tokens, body.token_delivery, client.https).await
+    let proof = (body.token_delivery == TokenDelivery::Body).then(|| ServerProof {
+        key: app.auth.proof_key(&tokens.session_id),
+        session_id: tokens.session_id.clone(),
+    });
+    respond_with(&app, tokens, body.token_delivery, client.https, proof).await
+}
+
+/// Show that this is the server a device signed in to
+///
+/// For an app on a connection without HTTPS, before it sends a token. It says nothing about
+/// whether the sign-in still holds.
+#[utoipa::path(post, path = "/auth/prove", tag = "session", security(()), request_body = ProveRequest,
+    responses((status = 200, body = ProveResponse), (status = 422, body = ErrorBody)))]
+pub async fn prove(
+    State(app): State<Shared>,
+    Body(body): Body<ProveRequest>,
+) -> Result<Private<ProveResponse>> {
+    if !(16..=128).contains(&body.nonce.len()) || body.session_id.len() > 64 {
+        return Err(AppError::invalid("invalid_challenge", "Send a nonce of 16 to 128 characters."));
+    }
+    Ok(Private(ProveResponse { proof: app.auth.prove_server(&body.session_id, &body.nonce) }))
 }
 
 /// Exchange a refresh token for new tokens

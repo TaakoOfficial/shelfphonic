@@ -12,6 +12,10 @@ import '../data/json_file.dart';
 /// than anything, so that it never replaces a position the server has.
 const _unknownAge = 10 * 365 * 24 * 60 * 60 * 1000;
 
+/// The server's codes for a report it will never take. A 403 or 404 without one of these is
+/// from something in between, such as a proxy or a firewall.
+const _refusedForGood = {'edition_not_found', 'not_an_audiobook', 'invalid_progress'};
+
 class Place {
   Place({
     required this.positionMs,
@@ -122,7 +126,7 @@ class ProgressSync {
         return;
       } on ApiException catch (error) {
         // Gone or refused for good: forget it. Anything else is tried again later.
-        if (![403, 404, 422].contains(error.status)) continue;
+        if (!_refusedForGood.contains(error.code)) continue;
       } on Unreachable {
         return;
       }

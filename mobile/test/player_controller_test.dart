@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -205,6 +206,55 @@ void main() {
     engine.fail();
     await pumpEventQueue();
     expect(reports, isEmpty);
+  });
+
+  test('skipping while the saved place is still being asked for moves from that place', () async {
+    saved = {'position_ms': 130000, 'finished': false, 'updated_at': 1};
+    final answered = Completer<void>();
+    final answer = server.answer;
+    server.answer = (request) async {
+      if (request.url.path.endsWith('/progress') && request.method == 'GET') await answered.future;
+      return answer(request);
+    };
+    final opening = player.open(book());
+    await pumpEventQueue();
+    final skipped = player.skip(skipForward);
+    await pumpEventQueue();
+    expect(reports, isEmpty, reason: 'the start of the book is not where it was left');
+    answered.complete();
+    await Future.wait([opening, skipped]);
+    await pumpEventQueue();
+    expect(reports.map((r) => r['position_ms']), [160000]);
+    expect((engine.state.index, engine.state.offsetMs), (1, 60000));
+  });
+
+  test('a seek while the files are loading is where it plays', () async {
+    saved = {'position_ms': 130000, 'finished': false, 'updated_at': 1};
+    final loaded = Completer<void>();
+    engine.holding = loaded.future;
+    final opening = player.open(book());
+    await pumpEventQueue();
+    expect(player.loading, isTrue);
+    await player.seek(20000);
+    await player.play();
+    expect(engine.state.playing, isFalse, reason: 'not before it has loaded');
+    loaded.complete();
+    await opening;
+    await pumpEventQueue();
+    expect((engine.state.index, engine.state.offsetMs, engine.state.playing), (0, 20000, true));
+    expect(player.positionMs, 20000);
+  });
+
+  test('a streamed book is loaded again if the address it came from is gone', () async {
+    await player.open(book());
+    await pumpEventQueue();
+    await pass(const Duration(seconds: 3), offsetMs: 3000);
+    await player.pause();
+    await pumpEventQueue();
+    engine.hasMoved = true;
+    await player.play();
+    await pumpEventQueue();
+    expect((engine.loads, engine.state.offsetMs, engine.state.playing), (2, 3000, true));
   });
 
   test('closing saves the place and gives up the stream', () async {

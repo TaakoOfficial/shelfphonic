@@ -93,6 +93,9 @@ class PlayerController extends ChangeNotifier {
   /// The engine must load the files again before it can play.
   bool _reload = false;
   int _opening = 0;
+
+  /// Set while the saved place of the book being opened is not yet known.
+  Completer<void>? _placing;
   DateTime? _savedAt;
   DateTime? _heldAt;
   DateTime? _pausedAt;
@@ -134,20 +137,36 @@ class PlayerController extends ChangeNotifier {
     _loading = true;
     _error = null;
     notifyListeners();
-    // A slow network must not hold up a book that is on the phone.
-    final id = book.edition.id;
-    final left = await progress.latest(id).timeout(_patience, onTimeout: () => progress.local(id));
-    if (turn != _opening) return;
-    _known = left?.serverAt ?? 0;
-    _position = at ?? (left == null || left.finished == true ? 0 : left.positionMs);
-    _position = _position.clamp(0, book.timeline.durationMs);
-    // A chosen place is where the person now is.
-    _dirty = at != null;
+    final placing = _placing = Completer<void>();
+    try {
+      // A slow network must not hold up a book that is on the phone.
+      final id = book.edition.id;
+      final left = await progress.latest(id).timeout(_patience, onTimeout: () => progress.local(id));
+      if (turn != _opening) return;
+      _known = left?.serverAt ?? 0;
+      _position = at ?? (left == null || left.finished == true ? 0 : left.positionMs);
+      _position = _position.clamp(0, book.timeline.durationMs);
+      // A chosen place is where the person now is.
+      _dirty = at != null;
+    } finally {
+      if (_placing == placing) _placing = null;
+      placing.complete();
+    }
     await _start(turn);
   }
 
+  /// Waits for the saved place, so that moving from it can't be taken for moving from the
+  /// start and replace it. False if the book was put away meanwhile.
+  Future<bool> _placed() async {
+    final book = _current;
+    final placing = _placing;
+    if (placing != null) await placing.future;
+    return book != null && _current == book;
+  }
+
   Future<void> _start(int turn) async {
-    final (index, offset) = _current!.timeline.locate(_position);
+    var from = _position;
+    final (index, offset) = _current!.timeline.locate(from);
     _loading = true;
     _reload = false;
     notifyListeners();
@@ -155,6 +174,13 @@ class PlayerController extends ChangeNotifier {
       await engine.load(_sources(), index: index, offsetMs: offset);
       if (turn != _opening) return;
       await engine.setSpeed(_speed);
+      // Somewhere else may have been chosen while it loaded.
+      while (turn == _opening && from != _position) {
+        from = _position;
+        final (index, offset) = _current!.timeline.locate(from);
+        await engine.seek(index, offset);
+      }
+      if (turn != _opening) return;
       _loading = false;
       _savedAt = _now();
       _pausedAt = null;
@@ -170,15 +196,19 @@ class PlayerController extends ChangeNotifier {
     if (book == null) return;
     _error = null;
     _wanted = true;
+    // A book still loading starts by itself.
+    if (_loading) return;
     if (_position >= book.timeline.durationMs) {
       _position = 0;
       _reload = true;
     }
-    if (_reload) return _start(_opening);
+    if (!_reload && _streamed && await engine.moved()) _reload = true;
+    if (_current != book) return;
     final paused = _pausedAt;
     _pausedAt = null;
     if (paused != null && _now().difference(paused) > _recheckAfter) await _catchUp();
     if (_current != book) return;
+    if (_reload) return _start(_opening);
     _savedAt = _now();
     await engine.play();
   }
@@ -192,8 +222,10 @@ class PlayerController extends ChangeNotifier {
     if (_current?.edition.id != id || at == null || at <= _known) return;
     _known = at;
     _position = latest!.positionMs.clamp(0, _current!.timeline.durationMs);
-    final (index, offset) = _current!.timeline.locate(_position);
-    await engine.seek(index, offset);
+    if (!_reload) {
+      final (index, offset) = _current!.timeline.locate(_position);
+      await engine.seek(index, offset);
+    }
     notifyListeners();
   }
 
@@ -207,6 +239,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> toggle() => _playing ? pause() : play();
 
   Future<void> seek(int positionMs) async {
+    if (_placing != null && !await _placed()) return;
     final book = _current;
     if (book == null) return;
     _position = positionMs.clamp(0, book.timeline.durationMs);
@@ -219,9 +252,13 @@ class PlayerController extends ChangeNotifier {
     await _save();
   }
 
-  Future<void> skip(Duration by) => seek(_position + by.inMilliseconds);
+  Future<void> skip(Duration by) async {
+    if (_placing != null && !await _placed()) return;
+    await seek(_position + by.inMilliseconds);
+  }
 
   Future<void> nextChapter() async {
+    if (_placing != null && !await _placed()) return;
     final next = chapterIndex + 1;
     if (next > 0 && next < _current!.timeline.chapters.length) {
       await seek(_current!.timeline.chapters[next].startMs);
@@ -230,6 +267,7 @@ class PlayerController extends ChangeNotifier {
 
   /// To the start of this chapter, or of the one before if it has only just begun.
   Future<void> previousChapter() async {
+    if (_placing != null && !await _placed()) return;
     final here = chapter;
     if (here == null) return seek(0);
     final index = chapterIndex;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shelfphonic/account/vault.dart';
@@ -28,6 +29,15 @@ class FakeEngine implements PlayerEngine {
   double speed = 1;
   int loads = 0;
 
+  /// Set to make loading wait, as a slow server does.
+  Future<void>? holding;
+
+  /// What the next [moved] says.
+  bool hasMoved = false;
+
+  @override
+  Future<bool> moved() async => hasMoved;
+
   void set({bool? playing, EngineStatus? status, int? index, int? offsetMs}) {
     _state = EngineState(
       playing: playing ?? _state.playing,
@@ -49,7 +59,9 @@ class FakeEngine implements PlayerEngine {
   @override
   Future<void> load(List<EngineSource> sources, {required int index, required int offsetMs}) async {
     loads++;
+    hasMoved = false;
     this.sources = sources;
+    if (holding != null) await holding;
     set(status: EngineStatus.ready, index: index, offsetMs: offsetMs);
   }
 
@@ -84,6 +96,14 @@ Map<String, dynamic> grant(int n) => {
   'refresh_token': 'refresh-$n',
   'user': me(),
 };
+
+/// What `/auth/login` gives for checking the server later, and the check itself.
+const proofKey = {'session_id': 's1', 'key': 'proof-key'};
+
+http.Response proven(http.Request request, [String key = 'proof-key']) {
+  final nonce = (jsonDecode(request.body) as Map)['nonce'] as String;
+  return json({'proof': Hmac(sha256, utf8.encode(key)).convert(utf8.encode(nonce)).toString()});
+}
 
 /// A server that signs in by itself and hands other requests to [answer].
 class StandIn {

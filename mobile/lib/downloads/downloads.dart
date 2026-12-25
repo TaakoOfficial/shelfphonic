@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 import '../api/client.dart';
 import '../api/errors.dart';
@@ -27,6 +28,31 @@ class Download {
 
 class _Cancelled implements Exception {}
 
+typedef _Running = ({Completer<void> stop, Completer<void> done});
+
+/// [source] until [stop], so that a download waiting on a silent server lets go at once.
+Stream<T> _until<T>(Stream<T> source, Future<void> stop) {
+  late final StreamController<T> out;
+  StreamSubscription<T>? from;
+  out = StreamController<T>(
+    onListen: () {
+      from = source.listen(out.add, onError: out.addError, onDone: out.close);
+      unawaited(
+        stop.then((_) {
+          if (out.isClosed) return;
+          unawaited(from?.cancel());
+          out.addError(_Cancelled());
+          unawaited(out.close());
+        }),
+      );
+    },
+    onPause: () => from?.pause(),
+    onResume: () => from?.resume(),
+    onCancel: () => from?.cancel(),
+  );
+  return out.stream;
+}
+
 class Downloads extends ChangeNotifier {
   Downloads({required this.api, required this.directory})
     : _manifest = JsonFile(File('${directory.path}/downloads.json'));
@@ -35,8 +61,9 @@ class Downloads extends ChangeNotifier {
   final Directory directory;
   final JsonFile _manifest;
 
-  /// Editions being fetched now, and whether each was told to stop.
-  final Map<String, bool> _running = {};
+  /// Editions being fetched now.
+  final Map<String, _Running> _running = {};
+  bool _closed = false;
 
   /// Why the last attempt at an edition stopped.
   final Map<String, String> errors = {};
@@ -76,16 +103,18 @@ class Downloads extends ChangeNotifier {
   /// Keeps a book, or carries on keeping it. Returns when it is done or has stopped; why it
   /// stopped is in [errors].
   Future<void> download(WorkDetail work, String editionId) async {
-    if (_running.containsKey(editionId)) return;
-    _running[editionId] = false;
+    if (_closed || _running.containsKey(editionId)) return;
+    final running = (stop: Completer<void>(), done: Completer<void>());
+    _running[editionId] = running;
     errors.remove(editionId);
-    final manifest = _manifest.read();
-    manifest[editionId] = {'work': work.json};
-    _manifest.write(manifest);
-    notifyListeners();
     try {
+      final manifest = _manifest.read();
+      manifest[editionId] = {'work': work.json};
+      _manifest.write(manifest);
+      notifyListeners();
       for (final file in work.editions.firstWhere((e) => e.id == editionId).tracks) {
-        if (fileFor(editionId, file.id) == null) await _fetch(editionId, file);
+        if (running.stop.isCompleted) throw _Cancelled();
+        if (fileFor(editionId, file.id) == null) await _fetch(editionId, file, running.stop.future);
       }
     } on _Cancelled {
       // Asked for.
@@ -95,13 +124,42 @@ class Downloads extends ChangeNotifier {
       errors[editionId] = error.message;
     } on FileSystemException {
       errors[editionId] = 'The file could not be written. The phone may be out of space.';
+    } on Exception {
+      errors[editionId] = 'The download stopped. Resume it to carry on.';
     } finally {
       _running.remove(editionId);
+      running.done.complete();
       notifyListeners();
     }
   }
 
-  Future<void> _fetch(String editionId, MediaFile file) async {
+  /// Asks, unless told to stop first.
+  Future<http.StreamedResponse> _ask(String fileId, Map<String, String>? headers, Future<void> stop) {
+    var stopped = false;
+    final answer = api.open('GET', '/files/$fileId/content', headers: headers);
+    return Future.any([
+      answer.then((response) {
+        // Nobody is waiting for it any more.
+        if (stopped) unawaited(response.stream.listen(null).cancel());
+        return response;
+      }),
+      stop.then((_) {
+        stopped = true;
+        throw _Cancelled();
+      }),
+    ]);
+  }
+
+  /// The body of an answer that is not the file.
+  Future<String> _refusal(http.StreamedResponse response) async {
+    try {
+      return await response.stream.bytesToString().timeout(const Duration(seconds: 20));
+    } on Exception {
+      throw Unreachable('The connection was lost while the server was answering.');
+    }
+  }
+
+  Future<void> _fetch(String editionId, MediaFile file, Future<void> stop) async {
     final target = _fileOf(editionId, file.id);
     final part = File('${target.path}.part');
     final tag = File('${target.path}.etag');
@@ -110,19 +168,19 @@ class Downloads extends ChangeNotifier {
       var have = part.existsSync() ? part.lengthSync() : 0;
       // Without the tag it can't be told whether the file changed on the server.
       if (!tag.existsSync()) have = 0;
-      final response = await api.open(
-        'GET',
-        '/files/${file.id}/content',
-        headers: have > 0 ? {'range': 'bytes=$have-', 'if-range': tag.readAsStringSync()} : null,
+      final response = await _ask(
+        file.id,
+        have > 0 ? {'range': 'bytes=$have-', 'if-range': tag.readAsStringSync()} : null,
+        stop,
       );
       if (response.statusCode == 416 && have > 0) {
         // Longer than the file is now: start again.
-        await response.stream.drain<void>();
+        await _refusal(response);
         part.deleteSync();
         continue;
       }
       if (response.statusCode != 200 && response.statusCode != 206) {
-        throw errorFrom(response.statusCode, await response.stream.bytesToString());
+        throw errorFrom(response.statusCode, await _refusal(response));
       }
       final resumed = response.statusCode == 206;
       final etag = response.headers['etag'];
@@ -132,8 +190,7 @@ class Downloads extends ChangeNotifier {
       final sink = part.openWrite(mode: resumed ? FileMode.append : FileMode.write);
       var shown = DateTime.now();
       try {
-        await for (final chunk in response.stream.timeout(const Duration(seconds: 30))) {
-          if (_running[editionId] ?? true) throw _Cancelled();
+        await for (final chunk in _until(response.stream.timeout(const Duration(seconds: 30)), stop)) {
           sink.add(chunk);
           // Waiting for the disk keeps a fast network from filling memory.
           await sink.flush();
@@ -162,7 +219,16 @@ class Downloads extends ChangeNotifier {
   }
 
   void cancel(String editionId) {
-    if (_running.containsKey(editionId)) _running[editionId] = true;
+    final stop = _running[editionId]?.stop;
+    if (stop != null && !stop.isCompleted) stop.complete();
+  }
+
+  /// Stops every download, and returns once none will write again.
+  Future<void> close() async {
+    _closed = true;
+    final waiting = [for (final running in _running.values) running.done.future];
+    _running.keys.toList().forEach(cancel);
+    await Future.wait(waiting);
   }
 
   Future<void> remove(String editionId) async {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shelfphonic/api/client.dart';
 import 'package:shelfphonic/api/errors.dart';
 import 'package:shelfphonic/api/models.dart';
@@ -85,6 +86,74 @@ void main() {
     expect(both.map((f) => f!.readAsBytesSync()), everyElement([1, 2, 3]));
     await covers.file(work);
     expect(server.calls.where((c) => c.contains('/cover')), hasLength(1));
+  });
+
+  group('without https', () {
+    final home = ServerAddress.parse('http://nas:8080');
+    final proof = ServerProof.fromJson(proofKey);
+    late bool ended;
+
+    ApiClient api(StandIn server) => ApiClient(
+      server: home,
+      httpClient: server.client,
+      refreshToken: 'refresh-0',
+      userAgent: 'test',
+      proof: proof,
+      saveRefreshToken: (_) async {},
+      onSessionEnded: () => ended = true,
+    );
+
+    setUp(() => ended = false);
+
+    test('no token is sent to what cannot show it is the server', () async {
+      for (final reply in [
+        failure(401, 'unauthorized'),
+        json({'proof': 'guess'}),
+        http.Response('<p>', 200),
+      ]) {
+        final sent = <http.Request>[];
+        final stranger = MockClient((request) async {
+          sent.add(request);
+          return reply;
+        });
+        final client = ApiClient(
+          server: home,
+          httpClient: stranger,
+          refreshToken: 'refresh-0',
+          userAgent: 'test',
+          proof: proof,
+          saveRefreshToken: (_) async {},
+          onSessionEnded: () => ended = true,
+        );
+        await expectLater(client.get('/a'), throwsA(isA<Unconfirmed>()));
+        expect(await revokeSession(stranger, home, 'refresh-0', proof: proof), isFalse);
+        expect(sent.map((r) => r.url.path), everyElement(endsWith('/auth/prove')));
+        expect(sent.map((r) => '${r.headers} ${r.body}'), everyElement(isNot(contains('refresh-0'))));
+        expect(client.doubt, isNotNull);
+        expect(ended, isFalse);
+      }
+    });
+
+    test('the server is checked before each token, and its refusal is not final', () async {
+      var refuse = false;
+      final server = StandIn(
+        (request) => request.url.path.endsWith('/auth/prove')
+            ? proven(request)
+            : refuse
+            ? failure(401, 'unauthorized')
+            : json(<String, Object>{}),
+      );
+      final client = api(server);
+      await client.get('/a');
+      expect(server.calls, ['POST /auth/prove', 'POST /auth/prove', 'POST /auth/refresh', 'GET /a']);
+      refuse = true;
+      await expectLater(client.get('/a'), throwsA(isA<Unconfirmed>()));
+      expect(ended, isFalse);
+      expect(client.doubt, contains('sign in again'));
+      refuse = false;
+      await client.get('/a');
+      expect(client.doubt, isNull);
+    });
   });
 
   test('an identifier that could leave its folder is refused', () {

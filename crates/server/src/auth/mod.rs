@@ -2,6 +2,7 @@
 
 use crate::db;
 use crate::db::Conn;
+use aws_lc_rs::hmac;
 pub mod api_keys;
 pub mod app_passwords;
 mod ceremonies;
@@ -149,6 +150,7 @@ pub struct Auth {
     db: Db,
     encoding: EncodingKey,
     decoding: DecodingKey,
+    server_proof: hmac::Key,
     validation: Validation,
     passwords: Passwords,
     limiter: Limiter,
@@ -201,6 +203,10 @@ enum Proof<'a> {
     },
 }
 
+fn hex(tag: hmac::Tag) -> String {
+    tag.as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn random_token() -> Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(AppError::internal)?;
@@ -225,6 +231,7 @@ impl Auth {
             db,
             encoding: EncodingKey::from_secret(&key)?,
             decoding: DecodingKey::from_secret(&key)?,
+            server_proof: hmac::Key::new(hmac::HMAC_SHA256, &key),
             validation,
             passwords: Passwords::new()?,
             limiter: Limiter::default(),
@@ -517,6 +524,19 @@ impl Auth {
         let access =
             jsonwebtoken::encode(&Header::default(), &claims, &self.encoding).map_err(AppError::internal)?;
         Ok(IssuedTokens { user_id: user_id.to_owned(), session_id: session_id.to_owned(), access, refresh })
+    }
+
+    /// The key with which this server can later show a device that it is the one that
+    /// signed it in (ADR 0047). Worked out from the server's own key, so nothing is stored
+    /// and it outlives the session: a server that ended a sign-in can still say who it is.
+    pub fn proof_key(&self, session_id: &str) -> String {
+        hex(hmac::sign(&self.server_proof, format!("server-proof\n{session_id}").as_bytes()))
+    }
+
+    /// Answers a device's challenge for one of its sign-ins.
+    pub fn prove_server(&self, session_id: &str, nonce: &str) -> String {
+        let key = hmac::Key::new(hmac::HMAC_SHA256, self.proof_key(session_id).as_bytes());
+        hex(hmac::sign(&key, nonce.as_bytes()))
     }
 
     /// Exchanges a refresh token for a new pair. See ADR 0003 for the reuse rules.

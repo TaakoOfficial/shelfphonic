@@ -22,6 +22,9 @@ class JustAudioEngine implements PlayerEngine {
   final Future<void> Function() _prepare;
 
   final _player = AudioPlayer();
+
+  /// The addresses the loaded files on the server are read from.
+  Map<EngineSource, Uri> _loaded = {};
   final _changes = StreamController<void>.broadcast();
   final _errors = StreamController<Object>.broadcast();
   late final List<StreamSubscription<Object?>> _subscriptions;
@@ -48,16 +51,24 @@ class JustAudioEngine implements PlayerEngine {
   @override
   Future<void> load(List<EngineSource> sources, {required int index, required int offsetMs}) async {
     await _prepare();
+    _loaded = {
+      for (final source in sources)
+        if (source.local == null) source: _urlFor(source.fileId, source.format),
+    };
     await _player.setAudioSources(
       [
         for (final source in sources)
-          source.local == null
-              ? AudioSource.uri(_urlFor(source.fileId, source.format))
-              : AudioSource.file(source.local!.path),
+          source.local == null ? AudioSource.uri(_loaded[source]!) : AudioSource.file(source.local!.path),
       ],
       initialIndex: index,
       initialPosition: Duration(milliseconds: offsetMs),
     );
+  }
+
+  @override
+  Future<bool> moved() async {
+    await _prepare();
+    return _loaded.entries.any((e) => _urlFor(e.key.fileId, e.key.format) != e.value);
   }
 
   // `just_audio` completes this future only when playing stops.

@@ -53,6 +53,8 @@ class Account {
   Future<void> close() async {
     timer?.cancel();
     api.close();
+    // Nothing may be writing into the account's folder once this returns.
+    await downloads.close();
     player.dispose();
     await closeEngine();
   }
@@ -88,6 +90,15 @@ class AppState extends ChangeNotifier {
   /// Something to tell the person once, such as why they were signed out.
   String? notice;
 
+  /// Why the saved sign-in could not be opened just now. It is still there.
+  String? restoreError;
+
+  /// The last account being put away.
+  Future<void>? _closing;
+
+  /// One change to the list of revocations at a time.
+  Future<void>? _listing;
+
   Account? get account => _account;
   bool get restoring => _restoring;
 
@@ -95,27 +106,47 @@ class AppState extends ChangeNotifier {
 
   JsonFile get _settings => JsonFile(File('${directory.path}/settings.json'));
 
-  Directory _directoryOf(ServerAddress server, String userId) => Directory(
-    '${_accounts.path}/${sha256.convert(utf8.encode('$userId $server')).toString().substring(0, 32)}',
-  );
+  /// One folder for each account, whatever address it is reached by: the server gives each
+  /// account a random identifier of its own, which is the same at all of them.
+  Directory _directoryOf(String userId) =>
+      Directory('${_accounts.path}/${sha256.convert(utf8.encode(userId)).toString().substring(0, 32)}');
 
   static String _name(FileSystemEntity entry) => entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
 
-  /// Signs in again from what was kept, without needing the server.
+  /// Signs in again from what was kept, without needing the server. What was kept is deleted
+  /// only if it can't be read as a sign-in: a locked key store or a full disk may pass.
   Future<void> restore() async {
+    _restoring = true;
+    restoreError = null;
+    notifyListeners();
     try {
       final kept = await vault.read(_sessionKey);
       if (kept != null) {
-        final session = jsonDecode(kept) as Map<String, dynamic>;
-        await _open(
-          ServerAddress.parse(session['server'] as String),
-          session['user'] as Map<String, dynamic>,
-          session['refresh_token'] as String,
-        );
+        ({ServerAddress server, Map<String, dynamic> user, String token, ServerProof? proof})? saved;
+        try {
+          final session = jsonDecode(kept) as Map<String, dynamic>;
+          final proof = session['proof'] as Map<String, dynamic>?;
+          Me.fromJson(session['user'] as Map<String, dynamic>);
+          saved = (
+            server: ServerAddress.parse(session['server'] as String),
+            user: session['user'] as Map<String, dynamic>,
+            token: session['refresh_token'] as String,
+            proof: proof == null ? null : ServerProof.fromJson(proof),
+          );
+        } on FormatException {
+          saved = null;
+        } on TypeError {
+          saved = null;
+        }
+        if (saved == null) {
+          notice = 'The saved sign-in could not be read. Sign in again.';
+          await vault.delete(_sessionKey);
+        } else {
+          await _open(saved.server, saved.user, saved.token, saved.proof);
+        }
       }
-    } on Exception {
-      notice = 'The saved sign-in could not be read. Sign in again.';
-      await vault.delete(_sessionKey);
+    } on Object {
+      restoreError = "Your saved sign-in couldn't be opened just now. It has not been removed.";
     } finally {
       _restoring = false;
       notifyListeners();
@@ -124,14 +155,35 @@ class AppState extends ChangeNotifier {
     unawaited(_revokePending());
   }
 
-  Future<void> _keep(ServerAddress server, Map<String, dynamic> user, String refreshToken) => vault.write(
+  /// Leaves a sign-in that can't be opened for the sign-in screen. Signing in replaces it.
+  void abandonRestore() {
+    restoreError = null;
+    notifyListeners();
+  }
+
+  Future<void> _keep(
+    ServerAddress server,
+    Map<String, dynamic> user,
+    String refreshToken,
+    ServerProof? proof,
+  ) => vault.write(
     _sessionKey,
-    jsonEncode({'server': server.toString(), 'user': user, 'refresh_token': refreshToken}),
+    jsonEncode({
+      'server': server.toString(),
+      'user': user,
+      'refresh_token': refreshToken,
+      'proof': proof?.toJson(),
+    }),
   );
 
-  Future<Account> _open(ServerAddress server, Map<String, dynamic> user, String refreshToken) async {
+  Future<Account> _open(
+    ServerAddress server,
+    Map<String, dynamic> user,
+    String refreshToken,
+    ServerProof? proof,
+  ) async {
     final me = Me.fromJson(user);
-    final home = _directoryOf(server, me.id)..createSync(recursive: true);
+    final home = _directoryOf(me.id)..createSync(recursive: true);
     var current = user;
     late final Account account;
     late final ApiClient api;
@@ -140,12 +192,14 @@ class AppState extends ChangeNotifier {
       httpClient: httpClient,
       refreshToken: refreshToken,
       userAgent: userAgent,
-      saveRefreshToken: (token) => _keep(server, current, token),
+      proof: proof,
+      onDoubt: notifyListeners,
+      saveRefreshToken: (token) => _keep(server, current, token, proof),
       onSessionEnded: () => unawaited(_sessionEnded(account)),
       onUser: (user) {
         current = user;
         account.me = Me.fromJson(user);
-        unawaited(_keep(server, user, api.refreshToken));
+        unawaited(_keep(server, user, api.refreshToken, proof));
         notifyListeners();
       },
     );
@@ -203,17 +257,26 @@ class AppState extends ChangeNotifier {
       code: code,
       userAgent: userAgent,
     );
-    final home = _directoryOf(server, Me.fromJson(grant.user).id);
+    if (server.transport == Transport.localPlain && grant.proof == null) {
+      throw ApiException(
+        0,
+        'server_too_old',
+        'This server is too old for the app to use it without https. Update the server.',
+      );
+    }
+    final home = _directoryOf(Me.fromJson(grant.user).id);
+    await _closing;
     // Copies belong to one account: another one signing in removes them.
     if (_accounts.existsSync()) {
       for (final other in _accounts.listSync()) {
         if (_name(other) != _name(home)) other.deleteSync(recursive: true);
       }
     }
-    await _keep(server, grant.user, grant.refreshToken);
-    final account = await _open(server, grant.user, grant.refreshToken);
+    await _keep(server, grant.user, grant.refreshToken, grant.proof);
+    final account = await _open(server, grant.user, grant.refreshToken, grant.proof);
     account.api.adopt(grant);
     notice = null;
+    restoreError = null;
     notifyListeners();
     unawaited(sync());
     unawaited(_revokePending());
@@ -239,63 +302,114 @@ class AppState extends ChangeNotifier {
     await account.progress.flush();
     final token = account.api.refreshToken;
     account.api.close();
-    await account.downloads.removeAll();
+    // Kept before it is tried, so that being killed or cut off can't lose it.
+    await _revokeLater(account, token);
+    // Signing in again waits for this, so that the folder isn't removed from under it.
+    final closed = Completer<void>();
+    _closing = closed.future;
     _account = null;
     onAccount?.call(null);
-    await vault.delete(_sessionKey);
-    if (!await revokeSession(httpClient, account.server, token)) {
-      await _revokeLater(account.server, token);
-      notice =
-          'Signed out on this phone. The server could not be reached to end the sign-in there; '
-          'the app will try again when it is next opened.';
+    try {
+      await vault.delete(_sessionKey);
+      await _revokePending();
+      if ((await _revocations()).any((item) => item['refresh_token'] == token)) {
+        notice =
+            'Signed out on this phone. The server could not be reached to end the sign-in there; '
+            'the app will try again when it is next opened.';
+      }
+      await account.close();
+      if (account.directory.existsSync()) account.directory.deleteSync(recursive: true);
+    } finally {
+      closed.complete();
     }
-    await account.close();
-    if (account.directory.existsSync()) account.directory.deleteSync(recursive: true);
     notifyListeners();
+  }
+
+  /// For a sign-in that stopped working without HTTPS ([ApiClient.doubt]): goes back to the
+  /// sign-in screen. Copies and unsent places stay for when the same account signs in.
+  Future<void> signInAgain() async {
+    final account = _account;
+    if (account == null) return;
+    // It may still be good, so it is ended once the server can be told.
+    await _revokeLater(account, account.api.refreshToken);
+    await _leave(account, null);
   }
 
   /// The server ended the sign-in. Copies stay, out of reach until the same account signs
   /// in again, so that a book is not lost to a month without a connection.
-  Future<void> _sessionEnded(Account account) async {
+  Future<void> _sessionEnded(Account account) => _leave(account, 'Your sign-in has ended. Sign in again.');
+
+  Future<void> _leave(Account account, String? why) async {
     if (_account != account) return;
+    final closed = Completer<void>();
+    _closing = closed.future;
     _account = null;
     onAccount?.call(null);
-    notice = 'Your sign-in has ended. Sign in again.';
-    await vault.delete(_sessionKey);
-    await account.player.close();
-    notifyListeners();
-    await account.close();
+    notice = why;
+    try {
+      await vault.delete(_sessionKey);
+      await account.player.close();
+      notifyListeners();
+      await account.close();
+    } finally {
+      closed.complete();
+    }
   }
 
   Future<List<Map<String, dynamic>>> _revocations() async {
     final kept = await vault.read(_revokeKey);
-    return kept == null ? [] : [for (final item in jsonDecode(kept) as List) item as Map<String, dynamic>];
+    if (kept == null) return [];
+    try {
+      return [for (final item in jsonDecode(kept) as List) item as Map<String, dynamic>];
+    } on FormatException {
+      return [];
+    } on TypeError {
+      return [];
+    }
   }
 
-  Future<void> _revokeLater(ServerAddress server, String token) async => vault.write(
-    _revokeKey,
-    jsonEncode([
-      ...await _revocations(),
-      {'server': server.toString(), 'refresh_token': token},
-    ]),
+  /// Changes the list as it is now, not as it was when something slow began.
+  Future<void> _relist(List<Map<String, dynamic>> Function(List<Map<String, dynamic>>) change) {
+    final done = (_listing ?? Future<void>.value()).then((_) async {
+      final next = change(await _revocations());
+      if (next.isEmpty) {
+        await vault.delete(_revokeKey);
+      } else {
+        await vault.write(_revokeKey, jsonEncode(next));
+      }
+    });
+    _listing = done.catchError((Object _) {});
+    return done;
+  }
+
+  Future<void> _revokeLater(Account account, String token) => _relist(
+    (list) => [
+      ...list,
+      {'server': account.server.toString(), 'refresh_token': token, 'proof': account.api.proof?.toJson()},
+    ],
   );
 
   Future<void> _revokePending() async {
-    final waiting = await _revocations();
-    if (waiting.isEmpty) return;
-    final left = [
-      for (final item in waiting)
-        if (!await revokeSession(
+    try {
+      for (final item in await _revocations()) {
+        final proof = item['proof'] as Map<String, dynamic>?;
+        final ended = await revokeSession(
           httpClient,
           ServerAddress.parse(item['server'] as String),
           item['refresh_token'] as String,
-        ))
-          item,
-    ];
-    if (left.isEmpty) {
-      await vault.delete(_revokeKey);
-    } else {
-      await vault.write(_revokeKey, jsonEncode(left));
+          proof: proof == null ? null : ServerProof.fromJson(proof),
+        );
+        if (ended) {
+          await _relist(
+            (list) => [
+              for (final other in list)
+                if (other['refresh_token'] != item['refresh_token']) other,
+            ],
+          );
+        }
+      }
+    } on Exception {
+      // The key store is unavailable. Tried again at the next start.
     }
   }
 }

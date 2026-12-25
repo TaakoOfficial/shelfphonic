@@ -23,6 +23,12 @@ class Unreachable implements Exception {
   String toString() => message;
 }
 
+/// A connection without HTTPS where the token may not be sent, or where a refusal can't be
+/// taken as the server's last word. The sign-in is kept.
+class Unconfirmed extends Unreachable {
+  Unconfirmed(super.message);
+}
+
 /// The sign-in is over: revoked, expired, or the account was turned off.
 class SessionEnded extends ApiException {
   SessionEnded() : super(401, 'session_ended', 'Your sign-in has ended. Sign in again.');

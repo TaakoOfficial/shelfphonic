@@ -106,6 +106,7 @@ void main() {
       httpClient: connection,
       refreshToken: grant.refreshToken,
       userAgent: 'live test',
+      proof: grant.proof,
       saveRefreshToken: (_) async {},
       onSessionEnded: () {},
     )..adopt(grant);
@@ -388,10 +389,18 @@ void main() {
     for (final session in await other.get('/auth/sessions') as List) {
       if ((session as Map)['current'] != true) await other.delete('/auth/sessions/${session['id']}');
     }
-    await expectLater(state.account!.api.get('/auth/me'), throwsA(isA<SessionEnded>()));
-    await pumpEventQueue(times: 200);
+    // This server has no https, so it shows who it is, and its refusal is not taken as final.
+    await expectLater(state.account!.api.get('/auth/me'), throwsA(isA<Unconfirmed>()));
+    expect(state.account!.api.doubt, contains('did not accept'));
+    expect(vault.values, contains('session'));
+    await state.signInAgain();
     expect(state.account, isNull);
+    expect(vault.values.keys, ['revoke']);
+    // The real server showed who it is, so the old token can be handed back to it.
+    await state.restore();
+    for (var i = 0; vault.values.isNotEmpty && i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
     expect(vault.values, isEmpty);
-    expect(state.notice, contains('ended'));
   });
 }

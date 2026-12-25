@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../account/app_state.dart';
@@ -31,6 +33,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 TextButton(
                   onPressed: () => setState(() => widget.state.notice = null),
                   child: const Text('Dismiss'),
+                ),
+              ],
+            ),
+          if (widget.account.api.doubt != null)
+            MaterialBanner(
+              content: Text(widget.account.api.doubt!),
+              actions: [
+                TextButton(
+                  key: const Key('sign-in-again'),
+                  onPressed: () => unawaited(widget.state.signInAgain()),
+                  child: const Text('Sign in again'),
                 ),
               ],
             ),
