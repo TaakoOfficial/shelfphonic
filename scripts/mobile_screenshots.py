@@ -677,6 +677,7 @@ def camera(phone, out):
         do_HEAD = do_GET
 
         def do_POST(self):
+            self.server.contacted = True
             what = self.path.removeprefix("/").split("/")
             try:
                 match what:
@@ -706,6 +707,7 @@ def camera(phone, out):
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Camera)
     server.files = {}
+    server.contacted = False
     server.url = f"http://127.0.0.1:{server.server_address[1]}"
     server.forwarder = forwarder
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -730,14 +732,22 @@ def run_test(name, flutter, phone, out, control, port):
     ]  # fmt: skip
     if phone.host == Ios.host:
         command.append("--verbose")
-    try:
-        return subprocess.run(command, cwd=ROOT / "mobile", timeout=1500).returncode
-    except subprocess.TimeoutExpired:
-        # What the phone shows and what the app said, to tell where it stopped.
-        print(f"The {name} test did not finish in time.", file=sys.stderr, flush=True)
-        phone.capture(out / f"hang-{name}.png")
-        print(phone.log()[-30000:], file=sys.stderr, flush=True)
-        return 1
+    # On a simulator that has just started, `flutter test` can miss the line in which the app
+    # says where to reach it, and then waits for ever. Only a run whose app never asked for
+    # anything is started again: a test that got going is judged by its first attempt.
+    for attempt in (1, 2):
+        control.contacted = False
+        try:
+            return subprocess.run(command, cwd=ROOT / "mobile", timeout=1500).returncode
+        except subprocess.TimeoutExpired:
+            # What the phone shows and what the app said, to tell where it stopped.
+            print(f"The {name} test did not finish in time.", file=sys.stderr, flush=True)
+            phone.capture(out / f"hang-{name}.png")
+            print(phone.log()[-30000:], file=sys.stderr, flush=True)
+            if control.contacted or attempt == 2:
+                break
+            print(f"The {name} test never started; starting it once more.", file=sys.stderr, flush=True)
+    return 1
 
 
 def main():
