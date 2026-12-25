@@ -88,3 +88,55 @@ async fn can_be_turned_off() {
     let server = server.restart(|config| config.max_transcodes = 0).await;
     server.get(&format!("/files/{file}/converted")).await.fails(404, "conversion_off");
 }
+
+/// No browser or phone plays WMA, so it is taken in like any audio and sent converted.
+#[tokio::test]
+async fn wma_is_scanned_and_played_through_conversion() {
+    let server = Server::new().await;
+    for (track, seconds) in [(1, 3), (2, 4)] {
+        let number = track.to_string();
+        audio(
+            &server.media(&format!("lib/Ann Author/Windows/{track}.wma")),
+            seconds,
+            &[
+                ("album", "Windows Book"),
+                ("album_artist", "Ann Author"),
+                ("composer", "Nora Reader"),
+                ("genre", "Mystery"),
+                ("title", &format!("Part {track}")),
+                ("track", &number),
+            ],
+        );
+    }
+    server.library("Books", "lib").await;
+    let work = server.only_work().await;
+    assert_eq!(work["title"], "Windows Book");
+    assert_eq!(work["authors"][0]["name"], "Ann Author");
+    let edition = &work["editions"][0];
+    assert_eq!(edition["narrators"][0]["name"], "Nora Reader");
+    assert_eq!(edition["chapters"][1]["title"], "Part 2");
+    let duration = edition["duration_ms"].as_i64().unwrap();
+    assert!((6500..7600).contains(&duration), "{duration}");
+    let file = &edition["files"][0];
+    assert_eq!((&file["format"], &file["needs_conversion"]), (&"wma".into(), &true.into()));
+    assert!(file["error"].is_null(), "{file}");
+
+    let id = file["id"].as_str().unwrap();
+    let original = server.get(&format!("/files/{id}/stream")).await;
+    assert_eq!(original.headers["content-type"], "audio/x-ms-wma");
+    let converted = server.get(&format!("/files/{id}/converted?start_ms=1000")).await;
+    assert_eq!(converted.status, StatusCode::OK);
+    assert_eq!(converted.headers["content-type"], "audio/mpeg");
+    assert!(converted.bytes.len() > 10_000, "{}", converted.bytes.len());
+    let playlist = server.get(&format!("/files/{id}/hls/output.m3u8")).await;
+    assert_eq!(playlist.status, StatusCode::OK);
+
+    // An app is sent converted audio whether or not it says what it can play.
+    let item = edition["id"].as_str().unwrap();
+    for named in [serde_json::json!([]), serde_json::json!(["audio/mpeg", "audio/mp4"])] {
+        let body = serde_json::json!({ "deviceInfo": { "deviceId": "d" }, "supportedMimeTypes": named });
+        let path = format!("/api/items/{item}/play");
+        let play = server.app(Method::POST, &path, &server.admin, Some(body)).await.ok();
+        assert_eq!(play["playMethod"], 2, "{play}");
+    }
+}

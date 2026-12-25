@@ -293,6 +293,51 @@ async fn liked<'a>(db: &Db, books: &'a [Mine], kind: Trait) -> Result<HashMap<St
     Ok(found)
 }
 
+/// The books this person asked not to be recommended.
+async fn dismissed_ids(db: &Db, viewer: &Viewer) -> Result<Vec<String>> {
+    Ok(db::query_scalar(
+        "SELECT work_id FROM dismissed_recommendations WHERE user_id = ?
+         ORDER BY dismissed_at DESC, work_id",
+    )
+    .bind(&viewer.user_id)
+    .fetch_all(&db.read)
+    .await?)
+}
+
+/// Those of them that you may still see, the latest first.
+pub async fn dismissed(db: &Db, viewer: &Viewer) -> Result<Vec<WorkSummary>> {
+    let ids = dismissed_ids(db, viewer).await?;
+    catalog::works_by_ids(&db.read, viewer, &ids).await
+}
+
+/// Stops recommending a book to this person.
+pub async fn dismiss(db: &Db, viewer: &Viewer, work_id: &str) -> Result<()> {
+    // Only a book that may be seen, so that asking says nothing about others.
+    if catalog::works_by_ids(&db.read, viewer, &[work_id.to_owned()]).await?.is_empty() {
+        return Err(AppError::not_found("work_not_found", "That book does not exist."));
+    }
+    db::query(
+        "INSERT INTO dismissed_recommendations (user_id, work_id, dismissed_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (user_id, work_id) DO NOTHING",
+    )
+    .bind(&viewer.user_id)
+    .bind(work_id)
+    .bind(now_ms())
+    .execute(&db.write)
+    .await?;
+    Ok(())
+}
+
+/// Lets a book be recommended again. Nothing to undo is no error.
+pub async fn restore(db: &Db, viewer: &Viewer, work_id: &str) -> Result<()> {
+    db::query("DELETE FROM dismissed_recommendations WHERE user_id = ? AND work_id = ?")
+        .bind(&viewer.user_id)
+        .bind(work_id)
+        .execute(&db.write)
+        .await?;
+    Ok(())
+}
+
 /// Books you have not started, ranked by what they share with the ones you have.
 pub async fn recommendations(db: &Db, viewer: &Viewer) -> Result<Vec<Recommendation>> {
     let books = mine(db, viewer).await?;
@@ -300,6 +345,8 @@ pub async fn recommendations(db: &Db, viewer: &Viewer) -> Result<Vec<Recommendat
         return Ok(Vec::new());
     }
     let started: HashSet<&str> = books.iter().map(|b| b.work_id.as_str()).collect();
+    // Left out before the rows are filled, so that another takes the place of each.
+    let unwanted: HashSet<String> = dismissed_ids(db, viewer).await?.into_iter().collect();
 
     struct Candidate {
         score: u32,
@@ -316,7 +363,10 @@ pub async fn recommendations(db: &Db, viewer: &Viewer) -> Result<Vec<Recommendat
         let ids: Vec<&str> = taste.keys().map(String::as_str).collect();
         let mut seen = HashSet::new();
         for (work, id) in holders(db, viewer, kind, &ids).await? {
-            if started.contains(work.as_str()) || !seen.insert((work.clone(), id.clone())) {
+            if started.contains(work.as_str())
+                || unwanted.contains(&work)
+                || !seen.insert((work.clone(), id.clone()))
+            {
                 continue;
             }
             let Some(liked) = taste.get(&id) else { continue };

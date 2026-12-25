@@ -103,7 +103,7 @@
 <p class="mt-2 text-soft">
 	The server sends a small JSON message to an address of yours when something happens. Each message
 	is signed with the webhook's secret, so that the receiver can tell it came from here. A delivery
-	that fails is tried twice more. Messages waiting to be sent are lost if the server restarts.
+	that fails is tried twice more. Messages waiting to be sent are kept if the server restarts.
 </p>
 
 <section class="mt-8 border-t border-line pt-6">

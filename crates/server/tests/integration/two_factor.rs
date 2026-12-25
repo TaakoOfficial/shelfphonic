@@ -19,8 +19,19 @@ pub(crate) async fn settle() {
     }
 }
 
+/// The time step it is now. A code belongs to one.
+fn step() -> u64 {
+    now() / 30
+}
+
 /// What an authenticator app would show, `offset` steps from now.
 pub(crate) fn code(secret: &str, offset: i64) -> String {
+    code_at(secret, step().checked_add_signed(offset).unwrap())
+}
+
+/// The code of one time step. A test that means a particular code, such as a spent one,
+/// names its step: counted from now, it would be another code once a step had passed.
+fn code_at(secret: &str, step: u64) -> String {
     let (mut key, mut buffer, mut bits) = (Vec::new(), 0u32, 0);
     for letter in secret.bytes() {
         let value = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".iter().position(|&c| c == letter).unwrap();
@@ -31,7 +42,6 @@ pub(crate) fn code(secret: &str, offset: i64) -> String {
             key.push((buffer >> bits) as u8);
         }
     }
-    let step = (now() / 30).checked_add_signed(offset).unwrap();
     let key = hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, &key);
     let digest = hmac::sign(&key, &step.to_be_bytes());
     let digest = digest.as_ref();
@@ -50,6 +60,8 @@ pub(crate) struct Account {
     pub(crate) secret: String,
     pub(crate) recovery: Vec<String>,
     token: String,
+    /// The step of the code that turned it on, which is spent.
+    spent: u64,
 }
 
 async fn post(server: &Server, path: &str, token: &str, body: Value) -> Reply {
@@ -61,10 +73,11 @@ pub(crate) async fn enrol(server: &Server, token: &str) -> Account {
     let start = post(server, "/auth/two-factor/setup", token, json!({ "password": PASSWORD })).await.ok();
     let secret = start["secret"].as_str().unwrap().to_owned();
     settle().await;
-    let body = json!({ "code": code(&secret, -1) });
+    let spent = step() - 1;
+    let body = json!({ "code": code_at(&secret, spent) });
     let done = post(server, "/auth/two-factor/confirm", token, body).await.ok();
     let recovery = done["codes"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect();
-    Account { secret, recovery, token: token.to_owned() }
+    Account { secret, recovery, token: token.to_owned(), spent }
 }
 
 async fn sign_in(server: &Server, name: &str, code: &str) -> Reply {
@@ -102,7 +115,8 @@ async fn it_is_set_up_with_a_code_and_then_asked_for() {
     post(&server, "/auth/two-factor/confirm", &listener, json!({ "code": wrong(&secret) }))
         .await
         .fails(422, "wrong_code");
-    let body = json!({ "code": code(&secret, -1) });
+    let confirmed = step() - 1;
+    let body = json!({ "code": code_at(&secret, confirmed) });
     let codes = post(&server, "/auth/two-factor/confirm", &listener, body).await.ok();
     assert_eq!(codes["codes"].as_array().unwrap().len(), 10);
     post(&server, "/auth/two-factor/setup", &listener, json!({ "password": PASSWORD }))
@@ -121,12 +135,13 @@ async fn it_is_set_up_with_a_code_and_then_asked_for() {
     server.login("ann", "wrong password here").await.fails(401, "bad_credentials");
     sign_in(&server, "ann", &wrong(&secret)).await.fails(401, "wrong_code");
     // The code that confirmed the setup is spent.
-    sign_in(&server, "ann", &code(&secret, -1)).await.fails(401, "wrong_code");
-    let used = code(&secret, 0);
+    sign_in(&server, "ann", &code_at(&secret, confirmed)).await.fails(401, "wrong_code");
+    let signed_in = step();
+    let used = code_at(&secret, signed_in);
     sign_in(&server, "ann", &used).await.ok();
     sign_in(&server, "ann", &used).await.fails(401, "wrong_code");
     // Nor do earlier ones work after it.
-    sign_in(&server, "ann", &code(&secret, -1)).await.fails(401, "wrong_code");
+    sign_in(&server, "ann", &code_at(&secret, signed_in - 1)).await.fails(401, "wrong_code");
     sign_in(&server, "ann", &code(&secret, 1)).await.ok();
 }
 
@@ -228,12 +243,12 @@ async fn an_administrator_can_reset_a_lost_authenticator() {
 async fn apps_cannot_sign_in_without_the_code() {
     let server = Server::new().await;
     let account = enrol(&server, &server.admin.clone()).await;
-    settle().await;
     let refused = app_sign_in(&server, "admin", PASSWORD).await;
     assert_eq!(refused.status.as_u16(), 401);
     assert!(String::from_utf8_lossy(&refused.bytes).contains("two-step sign-in"));
     // A recovery code is not accepted here, and neither is a wrong or spent code.
-    for tail in [account.recovery[0].clone(), wrong(&account.secret), code(&account.secret, -1)] {
+    for tail in [account.recovery[0].clone(), wrong(&account.secret), code_at(&account.secret, account.spent)]
+    {
         let reply = app_sign_in(&server, "admin", &format!("{PASSWORD}{tail}")).await;
         assert_eq!(reply.status.as_u16(), 401, "{tail}");
     }

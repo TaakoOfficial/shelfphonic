@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audio-jobs/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete the files a job made. Only those the server made are removed. */
+        delete: operations["audiobooks_delete_output"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audio-jobs/{id}/files/{index}": {
         parameters: {
             query?: never;
@@ -1571,6 +1588,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/home/dismissed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Books you asked not to be recommended, the latest first */
+        get: operations["home_dismissed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/dismissed/{work_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Stop recommending a book to you */
+        put: operations["home_dismiss"];
+        post?: never;
+        /** Let a book be recommended again */
+        delete: operations["home_restore"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/home/favourites": {
         parameters: {
             query?: never;
@@ -2148,6 +2200,24 @@ export interface paths {
         post?: never;
         /** Take a book off a list */
         delete: operations["lists_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/made-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every folder of made files still on the server, and the limit on them. Administrators only. */
+        get: operations["audiobooks_made_files"];
+        put?: never;
+        post?: never;
+        /** Delete one folder of made files. Administrators only. */
+        delete: operations["audiobooks_delete_made"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4394,6 +4464,25 @@ export interface components {
              */
             server_memory_bytes?: number | null;
         };
+        MadeFiles: {
+            folders: components["schemas"]["MadeFolder"][];
+            /**
+             * Format: int64
+             * @description The most they may take, if the server has a limit.
+             */
+            limit?: number | null;
+            output_folder: string;
+            /** Format: int64 */
+            size: number;
+        };
+        /** @description A folder a job published. */
+        MadeFolder: {
+            files: components["schemas"]["OutputFile"][];
+            /** @description Below the output folder, such as `Author/Title [id]`. */
+            folder: string;
+            /** Format: int64 */
+            size: number;
+        };
         MailPage: {
             /**
              * @description The address put in links. Null until SHELFPHONIC_PUBLIC_URL is set, and until then
@@ -4587,6 +4676,11 @@ export interface components {
             format: string;
             id: string;
             name: string;
+            /**
+             * @description No browser or phone plays this as it is: ask for it converted, from `/converted` or
+             *     `/hls`, instead of `/stream`.
+             */
+            needs_conversion: boolean;
             /** Format: int64 */
             size: number;
         };
@@ -5884,6 +5978,51 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    audiobooks_delete_output: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudioJob"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9750,6 +9889,71 @@ export interface operations {
             };
         };
     };
+    home_dismissed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkSummary"][];
+                };
+            };
+        };
+    };
+    home_dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    home_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     home_favourites: {
         parameters: {
             query?: never;
@@ -10999,6 +11203,79 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    audiobooks_made_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeFiles"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    audiobooks_delete_made: {
+        parameters: {
+            query: {
+                /** @description As the list names it. */
+                folder: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeFiles"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

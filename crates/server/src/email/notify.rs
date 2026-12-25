@@ -54,9 +54,9 @@ fn footer(app: &App) -> String {
     format!("\nYou asked to be told about this. To stop, change your email settings{settings}.\n")
 }
 
-fn send(app: &App, user_id: &str, kind: &'static str, to: String, subject: String, body: String) {
+async fn send(app: &App, user_id: &str, kind: &'static str, to: String, subject: String, body: String) {
     if app.mail.allows_notice(user_id) {
-        app.mail.post(Letter { kind, to, subject, text: body + &footer(app) });
+        app.mail.post(Letter { kind, to, subject, text: body + &footer(app) }).await;
     }
 }
 
@@ -84,7 +84,7 @@ async fn answered(app: &App, answerer: &str, request_id: &str) -> Result<()> {
         }
         _ => format!("Your request for \"{title}\" was fulfilled.\n"),
     };
-    send(app, &user_id, "request answered", to, format!("Your request for {title}"), body);
+    send(app, &user_id, "request answered", to, format!("Your request for {title}"), body).await;
     Ok(())
 }
 
@@ -135,7 +135,7 @@ async fn episodes(app: &App, podcast_id: &str, ids: &[String]) -> Result<()> {
     .await?;
     for (user_id, to) in people {
         let subject = format!("New episodes of {podcast}");
-        send(app, &user_id, "new episodes", to, subject, body.clone());
+        send(app, &user_id, "new episodes", to, subject, body.clone()).await;
     }
     Ok(())
 }

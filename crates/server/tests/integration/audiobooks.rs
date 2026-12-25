@@ -302,6 +302,25 @@ async fn combines_tracks_into_one_book_and_leaves_the_originals() {
     assert_ne!(escaped.status, StatusCode::OK);
 }
 
+#[tokio::test]
+async fn combines_wma_but_writes_no_details_into_it() {
+    let server = Server::new().await;
+    for track in [1, 2] {
+        audio(&server.media(&format!("lib/Ann Author/Old/{track}.wma")), 2, &[("album", "Old")]);
+    }
+    server.library("Books", "lib").await;
+    let id = edition(&server.only_work().await);
+
+    let job = run(&server, &id, json!({ "kind": "combine" })).await;
+    assert_eq!(job["state"], "completed", "{job}");
+    let made = probe(&published(&server).join(job["files"][0]["name"].as_str().unwrap()));
+    assert_eq!(made["streams"][0]["codec_name"], "aac");
+
+    let job = run(&server, &id, json!({ "kind": "embed" })).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert!(job["error"].as_str().unwrap().contains("Nothing can be written into 1.wma"), "{job}");
+}
+
 /// What the tools make is read back by a scan the way it was meant.
 #[tokio::test]
 async fn a_combined_book_scans_as_the_same_book() {
@@ -469,6 +488,7 @@ async fn only_people_who_may_edit_use_the_tools() {
         (Method::GET, format!("/audio-jobs/{job}"), None),
         (Method::POST, format!("/audio-jobs/{job}/cancel"), None),
         (Method::GET, format!("/audio-jobs/{job}/files/0"), None),
+        (Method::DELETE, format!("/audio-jobs/{job}/files"), None),
     ] {
         server.send(method.clone(), &path, "", body.clone()).await.fails(401, "unauthorized");
         server.send(method.clone(), &path, &listener, body.clone()).await.fails(403, "forbidden");
@@ -482,6 +502,15 @@ async fn only_people_who_may_edit_use_the_tools() {
     let file = format!("/audio-jobs/{job}/files/0");
     server.send(Method::GET, &file, &editor, None).await.fails(403, "forbidden");
     assert!(view(&server, &id).await["output_folder"].is_string());
+    // Every book's made files at once are for administrators.
+    for (method, path) in [(Method::GET, "/made-files"), (Method::DELETE, "/made-files?folder=x")] {
+        server.send(method.clone(), path, "", None).await.fails(401, "unauthorized");
+        server.send(method, path, &editor, None).await.fails(403, "forbidden");
+    }
+    // Who may edit the book may delete what was made from it.
+    let files = format!("/audio-jobs/{job}/files");
+    let deleted = server.send(Method::DELETE, &files, &editor, None).await.ok();
+    assert_eq!(deleted["files"], json!([]));
 
     epub(&server.media("lib/Bo/Text.epub"), "Text", "Bo");
     server.scan(&library).await;
@@ -552,4 +581,73 @@ async fn an_output_folder_that_is_missing_is_not_made() {
     assert_eq!(job["state"], "failed", "{job}");
     assert!(job["error"].as_str().unwrap().contains("output folder"), "{job}");
     assert!(!missing.exists());
+}
+
+#[tokio::test]
+async fn made_files_can_be_deleted_and_nothing_else_is() {
+    let server = Server::new().await;
+    let (_, work) = three_tracks(&server).await;
+    let id = edition(&work);
+    let originals = contents(&server.media("lib"));
+    let job = run(&server, &id, json!({ "kind": "embed" })).await;
+    let job = job["id"].as_str().unwrap();
+    let folder = published(&server);
+    // Something a person added beside what was made.
+    std::fs::write(folder.join("mine.txt"), "keep").unwrap();
+
+    let deleted = server.delete(&format!("/audio-jobs/{job}/files")).await.ok();
+    assert_eq!((&deleted["state"], &deleted["files"]), (&json!("completed"), &json!([])));
+    server.get(&format!("/audio-jobs/{job}/files/0")).await.fails(404, "file_not_found");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "the marker and the added file");
+    // Asking again is harmless.
+    server.delete(&format!("/audio-jobs/{job}/files")).await.ok();
+    assert_eq!(contents(&server.media("lib")), originals);
+
+    let made = server.get("/made-files").await.ok();
+    assert_eq!((&made["limit"], &made["size"]), (&Value::Null, &json!(4)));
+    let name = made["folders"][0]["folder"].as_str().unwrap().to_owned();
+    assert_eq!(made["folders"][0]["files"][0]["name"], "mine.txt");
+    for wrong in ["..", "Ann%20Author", "nobody/nothing"] {
+        server.delete(&format!("/made-files?folder={wrong}")).await.fails(404, "folder_not_found");
+    }
+    let encoded: String = name.bytes().map(|b| format!("%{b:02X}")).collect();
+    let left = server.delete(&format!("/made-files?folder={encoded}")).await.ok();
+    assert_eq!(left["folders"], json!([]));
+    assert_eq!(std::fs::read_dir(server.data().join("output")).unwrap().count(), 1, "only staging");
+}
+
+#[tokio::test]
+async fn made_files_of_a_removed_book_are_still_listed() {
+    let server = Server::new().await;
+    let (library, work) = three_tracks(&server).await;
+    run(&server, &edition(&work), json!({ "kind": "combine" })).await;
+    server.delete(&format!("/libraries/{library}")).await;
+    let made = server.get("/made-files").await.ok();
+    assert!(made["size"].as_u64().unwrap() > 0, "{made}");
+    assert!(made["folders"][0]["files"][0]["name"].as_str().unwrap().ends_with(".m4b"));
+}
+
+#[tokio::test]
+async fn made_files_take_no_more_than_the_limit() {
+    let server = Server::new().await;
+    let (_, work) = three_tracks(&server).await;
+    let id = edition(&work);
+    let first = run(&server, &id, json!({ "kind": "embed" })).await;
+    let used = server.get("/made-files").await.ok()["size"].as_u64().unwrap();
+    assert!(used > 0);
+
+    let server = server.restart(move |config| config.output_max_bytes = used).await;
+    let path = format!("/editions/{id}/audio-jobs");
+    server.post(&path, json!({ "kind": "embed" })).await.fails(409, "output_full");
+    server.post(&path, json!({ "kind": "combine" })).await.fails(409, "output_full");
+    // Work that writes nothing goes on, and nothing was added.
+    assert_eq!(run(&server, &id, json!({ "kind": "check" })).await["state"], "completed");
+    let made = server.get("/made-files").await.ok();
+    assert_eq!((&made["limit"], &made["size"]), (&json!(used), &json!(used)));
+
+    // Room is there again once the files are gone.
+    server.delete(&format!("/audio-jobs/{}/files", first["id"].as_str().unwrap())).await.ok();
+    let again = run(&server, &id, json!({ "kind": "embed" })).await;
+    assert_eq!(again["state"], "completed", "{again}");
+    nothing_left_over(&server);
 }

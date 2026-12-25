@@ -170,7 +170,7 @@ async fn refusals_sizes_formats_and_addresses() {
 }
 
 #[tokio::test]
-async fn only_so_many_in_an_hour_and_interrupted_ones_say_so() {
+async fn only_so_many_in_an_hour_and_a_restart_forgets_none() {
     let (server, mail, ada, mine) = library().await;
     let child = edition(&server, "Child").await;
     mail.delays(Duration::from_secs(60));
@@ -191,6 +191,31 @@ async fn only_so_many_in_an_hour_and_interrupted_ones_say_so() {
     let sends = server.send(Method::GET, "/ereaders/sends", &ada, None).await.ok();
     let all = sends.as_array().unwrap();
     assert_eq!(all.len(), 10);
-    // The nine marked done above, and the one the restart interrupted.
-    assert_eq!(all.iter().filter(|s| s["state"] == "failed").count(), 1, "{sends}");
+    // The nine marked done above. The one that was still waiting waits still, or is on its way.
+    assert_eq!(all.iter().filter(|s| s["state"] == "accepted").count(), 9, "{sends}");
+    assert_eq!(all.iter().filter(|s| s["state"] == "failed").count(), 0, "{sends}");
+}
+
+#[tokio::test]
+async fn a_restart_keeps_the_queue_and_sends_nothing_twice_by_itself() {
+    let (server, mail, ada, mine) = library().await;
+    let child = edition(&server, "Child").await;
+    mail.delays(Duration::from_secs(60));
+    let first = send(&server, &ada, &mine, &child).await.json();
+    for _ in 0..1200 {
+        if mail.attempts() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    // The mail server has the whole of the first and has not answered; the second waits.
+    let second = send(&server, &ada, &mine, &child).await.json();
+    mail.delays(Duration::ZERO);
+
+    let server = server.restart(|config| config.smtp_allow = vec!["127.0.0.1/32".into()]).await;
+    assert_eq!(finished(&server, &ada, &second["id"]).await["state"], "accepted");
+    let first = finished(&server, &ada, &first["id"]).await;
+    assert_eq!(first["state"], "failed", "{first}");
+    assert!(first["error"].as_str().unwrap().contains("may or may not have arrived"), "{first}");
+    assert_eq!(mail.attempts(), 2);
 }

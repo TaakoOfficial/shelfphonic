@@ -52,7 +52,7 @@ Ordered by priority within each phase.
 HUFF/CDIC compression open); try them in Safari
 and on real phones; ~~exchange reading places with apps~~ (PDF, CBZ and EPUB, still to try with mobile clients); ~~CBR~~ (done, [ADR 0029](../decisions/0029-cbr.md)), ~~CB7~~ (done, [ADR 0039](../decisions/0039-cb7.md); try it with
 comics from elsewhere), ~~a home page each person arranges, with recommendations~~ (done,
-[ADR 0038](../decisions/0038-home-and-recommendations.md); open: dismissing a suggestion, caching for very large libraries), ~~highlights, notes and bookmarks~~ (done,
+[ADR 0038](../decisions/0038-home-and-recommendations.md); dismissing a suggestion done; open: caching for very large libraries), ~~highlights, notes and bookmarks~~ (done,
 [ADR 0034](../decisions/0034-annotations.md); try selecting text on real phones and in Safari and Firefox; open:
 changes without a connection, a list across books, highlighting in PDFs), ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
 feeds; ~~video~~ (done, try it with real feeds and on phones); ~~the app API~~ (done, try it with real apps), converting episodes not downloaded), ~~KOReader progress sync~~ (done, [ADR 0021](../decisions/0021-koreader-sync.md); try it on devices),
@@ -73,11 +73,11 @@ Uploading to other services directly remains open.
 
 ~~Outgoing email: sending to e-readers, notifications, password recovery~~ (done,
 [ADR 0041](../decisions/0041-outgoing-email.md); try real mail services, a Kindle and other
-e-readers; open: keeping the queue across restarts, seeing bounces, translated messages).
+e-readers; ~~keeping the queue across restarts~~ (done); open: seeing bounces, translated messages).
 
 ~~API keys for scripts~~ (done, [ADR 0032](../decisions/0032-api-keys.md)). ~~Webhooks~~ (done,
-[ADR 0033](../decisions/0033-webhooks.md); try them with real receivers; keeping deliveries across a
-restart is open).
+[ADR 0033](../decisions/0033-webhooks.md); try them with real receivers; ~~keeping deliveries across a
+restart~~ (done)).
 
 ~~Account expiry, a limit on streams and age ratings~~ (done,
 [ADR 0037](../decisions/0037-account-limits.md); try the stream limit with real phone apps. Open:
@@ -105,7 +105,8 @@ release signing and stores.
 ~~Listening history, bookmarks, lists and the queue, podcasts, converted audio and reading EPUB, PDF
 and comics in the app~~ (done, ADR 0047; **try them on real phones**: converted audio on an iPhone,
 episodes, PDF drawing, which needs the native plugin, and large books). Open: highlights and search
-in the app's reader, podcasts in the car, and taking WMA files into libraries at all.
+in the app's reader and podcasts in the car. ~~WMA files in libraries~~ (done,
+[ADR 0018](../decisions/0018-apps-podcasts-and-conversion.md); try WMA from real collections).
 
 ## Unscheduled
 
@@ -113,6 +114,6 @@ in the app's reader, podcasts in the car, and taking WMA files into libraries at
 it on real kernels and ARM, and limit memory and files on Windows too), ~~plugin system~~ (done,
 [ADR 0044](../decisions/0044-plugins.md); try real plugins over https. Open: storage plugins, more
 actions than scanning, keeping events across restarts, plugins in looking up many books), ~~M4B tools~~ (done,
-[ADR 0042](../decisions/0042-audiobook-tools.md); try long real books and remote storage. Open: deleting
-made files and a limit on their space, moving saved places when tracks are reordered, two-pass loudness),
+[ADR 0042](../decisions/0042-audiobook-tools.md); try long real books and remote storage. Deleting made files
+and limiting their space: done. Open: moving saved places when tracks are reordered, two-pass loudness),
 read-along.

@@ -140,7 +140,8 @@ has no byte ranges, which AVPlayer needs, so there are two new routes, `…/file
 for a signed-in client. An episode can only be converted when the server has its own copy. The app
 asks for the playlist before loading, so that it can say why nothing plays (converting is off, no
 copy, or an older server). Such a file is not offered for download, since the copy could not be
-played. The server's library scanner does not currently take in WMA files.
+played. The server says which files no player has, WMA so far, with
+`needs_conversion` on each file of a book ([ADR 0018](0018-apps-podcasts-and-conversion.md)).
 
 ## Reading
 

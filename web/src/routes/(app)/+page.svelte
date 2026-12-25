@@ -14,8 +14,10 @@
 	} from '@lucide/svelte';
 	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
+	import { api, ok, type WorkSummary } from '#lib/api/client.ts';
 	import Cover from '#lib/components/Cover.svelte';
 	import HomeLayout from '#lib/components/HomeLayout.svelte';
+	import Notice from '#lib/components/Notice.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import QueueLink from '#lib/components/QueueLink.svelte';
 	import Shelf from '#lib/components/Shelf.svelte';
@@ -23,6 +25,7 @@
 	import { because, sectionNames } from '#lib/home.ts';
 	import { player } from '#lib/player.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import { Task } from '#lib/task.svelte.ts';
 
 	let { data } = $props();
 	const total = $derived(data.all.total);
@@ -60,6 +63,32 @@
 		arranging = false;
 		await tick();
 		arrangeButton?.focus();
+	}
+
+	/** The book just turned down, so that it can be undone on the spot. */
+	let turnedDown = $state.raw<WorkSummary>();
+	let undoButton = $state<HTMLButtonElement>();
+	const turning = new Task();
+	const address = (work: WorkSummary) => ({ params: { path: { work_id: work.id } } });
+
+	async function dismiss(work: WorkSummary) {
+		const done = await turning.run(async () => {
+			await ok(api.PUT('/api/v1/home/dismissed/{work_id}', address(work)));
+			await invalidateAll();
+		});
+		if (!done) return;
+		turnedDown = work;
+		// The button pressed went with the book.
+		await tick();
+		undoButton?.focus();
+	}
+
+	async function undo(work: WorkSummary) {
+		const done = await turning.run(async () => {
+			await ok(api.DELETE('/api/v1/home/dismissed/{work_id}', address(work)));
+			await invalidateAll();
+		});
+		if (done) turnedDown = undefined;
 	}
 
 	const reasons = $derived(
@@ -379,6 +408,24 @@
 	{#if arranging}
 		<HomeLayout sections={data.sections} onclose={arranged} />
 	{/if}
+	<div class={{ 'mb-4 flex flex-wrap items-center gap-3': turnedDown }}>
+		<!-- Always there, so that what appears in it is read out. -->
+		<p class="min-w-0 break-words" role="status">
+			{turnedDown ? `${turnedDown.title} won’t be suggested to you.` : ''}
+		</p>
+		{#if turnedDown}
+			<button
+				class="button"
+				bind:this={undoButton}
+				disabled={turning.busy}
+				onclick={() => undo(turnedDown!)}
+			>
+				Undo
+			</button>
+			<button class="button" onclick={() => (turnedDown = undefined)}>Close</button>
+		{/if}
+	</div>
+	{#if turning.error}<div class="mb-4"><Notice>{turning.error}</Notice></div>{/if}
 	{#if sections.length === 0}
 		<p class="max-w-lg text-soft">
 			Every section with something in it is hidden. Choose “Arrange” to show some.
@@ -417,6 +464,7 @@
 						<Shelf
 							works={data.recommended.map((r) => r.work)}
 							notes={reasons}
+							{dismiss}
 							single
 							label={sectionNames.recommended}
 						/>

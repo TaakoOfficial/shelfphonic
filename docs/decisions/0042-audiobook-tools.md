@@ -36,6 +36,20 @@ normalisation is FFmpeg's `loudnorm` in one pass (I=-18, TP=-2, LRA=11).
 **Details in copies.** Each file is copied without encoding again, with tags, its own chapters and
 the cover where the format holds them. Bare AAC moves into an M4A.
 
+## Deleting and the limit
+
+A published folder holds a hidden marker with its job's id, and that marker is all the server goes
+by: a folder without one is never counted or removed. Deleting a job's files (`DELETE
+/api/v1/audio-jobs/{id}/files`, for those who may edit the book) removes the files the job lists.
+Administrators also see every marked folder (`/api/v1/made-files`), which is how files are reached
+whose job is no longer listed or whose book was removed; deleting there removes the folder's files.
+In both, subfolders are left, and a folder goes only once nothing but the marker is in it.
+
+`SHELFPHONIC_OUTPUT_MAX_BYTES` limits what the marked folders hold together. It is the operator's
+setting, not the administrator's, like the output folder itself. It is checked against the
+expected size when a job is asked for and when it starts, and against the real size before
+publishing. With one worker, that is enough for the limit not to be passed. Staging is not counted.
+
 ## What the launcher gained
 
 Writing is confined by Landlock. Where the kernel can't enforce it (Linux before 5.13, or where it
@@ -78,8 +92,10 @@ every file to the end and hashes it.
 ## What is not covered
 
 - Saved places and bookmarks are times in the book. They are not moved when tracks are reordered.
-- Made files are not removed by the server, and there is no limit on the space they use in all.
+- Made files are never removed unless somebody asks. A folder that was moved deeper, or whose
+  marker was deleted, is no longer found.
 - Ogg, Opus and WAV copies get no cover.
+- WMA files can be combined into an M4B, but no tagged copy of one is made.
 - Storage must give a local path, which S3 and WebDAV do by way of the cache. Neither has been
   tried with these tools.
 - If the output folder is inside a library, the next scan adds what was made as another edition

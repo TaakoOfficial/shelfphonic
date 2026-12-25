@@ -3,6 +3,7 @@
 
 use crate::db;
 use crate::db::{Pool, QueryBuilder};
+use crate::delivery::{content_type, needs_conversion};
 pub mod edit;
 pub mod feed;
 pub mod items;
@@ -149,6 +150,10 @@ pub struct MediaFile {
     pub codec: Option<String>,
     /// Why the file could not be read, if it could not.
     pub error: Option<String>,
+    /// No browser or phone plays this as it is: ask for it converted, from `/converted` or
+    /// `/hls`, instead of `/stream`.
+    #[sqlx(skip)]
+    pub needs_conversion: bool,
 }
 
 #[derive(Debug, Serialize, FromRow, ToSchema)]
@@ -676,6 +681,7 @@ async fn load_editions(pool: &Pool, viewer: &Viewer, work_id: &str) -> Result<Ve
     .fetch_all(pool)
     .await?;
     for file in &mut files {
+        file.needs_conversion = needs_conversion(content_type(&file.format));
         if let Some((_, name)) = file.name.rsplit_once('/') {
             file.name = name.to_owned();
         }

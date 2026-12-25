@@ -1,9 +1,10 @@
 //! Tells addresses that an administrator gave about things that happen. See ADR 0033. Each
 //! event is also offered to the plugins approved for it.
 //!
-//! [`Webhooks::emit`] never waits: it puts the event on a bounded queue. One task sorts
-//! events into a bounded queue for each webhook, and each of those is emptied by its own
-//! task, so that a slow receiver delays only itself. Nothing is kept across a restart.
+//! [`Webhooks::emit`] writes a delivery for each webhook that asked and returns: nothing is
+//! sent while it waits. What is waiting is in the database, so a restart loses none of it.
+//! Each webhook's deliveries are sent by a task of its own, so that a slow receiver delays
+//! only itself. Events for plugins are only held in memory.
 
 use crate::db;
 use std::collections::HashMap;
@@ -16,13 +17,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfphonic_storage::{Outbound, OutboundError};
 use sqlx::FromRow;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use url::Url;
 use utoipa::ToSchema;
 
 use crate::App;
 use crate::config::Config;
-use crate::db::{new_id, now_ms};
+use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
 use crate::plugins;
 use crate::secrets::Secrets;
@@ -34,9 +35,12 @@ const PER_PERSON: u32 = 10;
 const HOUR: Duration = Duration::from_secs(3600);
 const MAX_NAME: usize = 100;
 const MAX_URL: usize = 2048;
-/// Events not yet sorted, and deliveries waiting for one webhook.
+/// Events not yet handed to plugins, and deliveries waiting for one webhook.
 const EVENTS_WAITING: usize = 256;
-const DELIVERIES_WAITING: usize = 100;
+const DELIVERIES_WAITING: i64 = 100;
+/// A delivery this old is no longer news, and is dropped. It also bounds what a restored
+/// backup sends again.
+const GOOD_FOR_MS: i64 = 24 * 60 * 60 * 1000;
 /// Waits before the second and third attempts.
 const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(10)];
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -123,10 +127,14 @@ pub struct Change {
 }
 
 /// One thing to be told to one webhook.
+#[derive(FromRow)]
 struct Job {
-    event: &'static str,
-    body: Arc<str>,
+    #[sqlx(rename = "id")]
     delivery: String,
+    event: String,
+    body: String,
+    attempts: i64,
+    created_at: i64,
 }
 
 struct Emitted {
@@ -143,10 +151,13 @@ struct Attempt {
 }
 
 pub struct Webhooks {
+    db: Db,
+    /// Says that there is something new to send.
+    wake: Arc<Notify>,
     secrets: Secrets,
     outbound: Outbound,
     events: mpsc::Sender<Emitted>,
-    /// Taken by the task that sorts events.
+    /// Taken by the task that hands events to plugins.
     receiver: Mutex<Option<mpsc::Receiver<Emitted>>>,
     /// What each person has set off since when.
     set_off: Mutex<HashMap<String, (Instant, u32)>>,
@@ -219,9 +230,11 @@ fn check_events(events: &[Event]) -> Result<Vec<Event>> {
 }
 
 impl Webhooks {
-    pub fn new(config: &Config) -> anyhow::Result<Self> {
+    pub fn new(config: &Config, db: Db) -> anyhow::Result<Self> {
         let (events, receiver) = mpsc::channel(EVENTS_WAITING);
         Ok(Self {
+            db,
+            wake: Arc::default(),
             secrets: Secrets::new(&config.secrets_key_path())?,
             outbound: Outbound::new(config.webhook_networks()?),
             events,
@@ -231,18 +244,51 @@ impl Webhooks {
     }
 
     /// As [`Webhooks::emit`], for what anyone signed in can cause as often as they like.
-    pub fn emit_for(&self, user_id: &str, event: Event, data: Value) {
+    pub async fn emit_for(&self, user_id: &str, event: Event, data: Value) {
         let within = allowed(&mut self.set_off.lock().unwrap_or_else(PoisonError::into_inner), user_id);
         if within {
-            self.emit(event, data);
+            self.emit(event, data).await;
         }
     }
 
-    /// Never waits and never fails: whatever caused the event carries on regardless.
-    pub fn emit(&self, event: Event, data: Value) {
-        if self.events.try_send(Emitted { event, at: now_ms(), data }).is_err() {
-            tracing::warn!(event = event.name(), "too many webhook events are waiting; one was dropped");
+    /// Never fails and never waits for a receiver: whatever caused the event carries on
+    /// regardless. Must not be called while a write transaction is open.
+    pub async fn emit(&self, event: Event, data: Value) {
+        let at = now_ms();
+        if let Err(error) = self.keep(event, at, &data).await {
+            tracing::error!(event = event.name(), %error, "cannot queue a webhook event");
         }
+        if self.events.try_send(Emitted { event, at, data }).is_err() {
+            tracing::warn!(event = event.name(), "too many events are waiting for plugins; one was dropped");
+        }
+    }
+
+    /// Writes down a delivery for each webhook that asked to be told.
+    async fn keep(&self, event: Event, at: i64, data: &Value) -> sqlx::Result<()> {
+        let hooks: Vec<Subscription> =
+            db::query_as("SELECT id, events FROM webhooks WHERE enabled").fetch_all(&self.db.read).await?;
+        for (id, _) in hooks.iter().filter(|(_, wanted)| wanted.0.contains(&event)) {
+            let delivery = new_id();
+            let body = payload(&delivery, event.name(), at, data);
+            let added = db::query(
+                "INSERT INTO webhook_deliveries (id, webhook_id, event, body, created_at)
+                 SELECT ?1, ?2, ?3, ?4, ?5
+                 WHERE (SELECT COUNT(*) FROM webhook_deliveries WHERE webhook_id = ?2) < ?6",
+            )
+            .bind(&delivery)
+            .bind(id)
+            .bind(event.name())
+            .bind(body)
+            .bind(at)
+            .bind(DELIVERIES_WAITING)
+            .execute(&self.db.write)
+            .await?;
+            if added.rows_affected() == 0 {
+                tracing::warn!(webhook = %id, "too many deliveries are waiting; one was dropped");
+            }
+        }
+        self.wake.notify_one();
+        Ok(())
     }
 
     fn check_url(&self, address: &str) -> Result<String> {
@@ -388,8 +434,8 @@ pub async fn remove(app: &App, id: &str) -> Result<()> {
     if done.rows_affected() == 0 { Err(not_found()) } else { Ok(()) }
 }
 
-fn payload(delivery: &str, event: &str, at: i64, data: &Value) -> Arc<str> {
-    json!({ "id": delivery, "event": event, "created_at": at, "data": data }).to_string().into()
+fn payload(delivery: &str, event: &str, at: i64, data: &Value) -> String {
+    json!({ "id": delivery, "event": event, "created_at": at, "data": data }).to_string()
 }
 
 /// Sends once, now, and says how it went. Works for a webhook that is turned off too.
@@ -397,7 +443,7 @@ pub async fn test(app: &App, id: &str) -> Result<Webhook> {
     let row = load(app, id).await?;
     let delivery = new_id();
     let body = payload(&delivery, "test", now_ms(), &json!({}));
-    let job = Job { event: "test", body, delivery };
+    let job = Job { delivery, event: "test".into(), body, attempts: 0, created_at: now_ms() };
     let attempt = send(app, &row, &job).await;
     record(app, id, &job, &attempt, 1).await?;
     get(app, id).await
@@ -419,11 +465,11 @@ async fn send(app: &App, row: &Row, job: &Job) -> Attempt {
     let request = http::Request::post(url.as_str())
         .header("content-type", "application/json")
         .header("user-agent", "Shelfphonic")
-        .header("x-shelfphonic-event", job.event)
+        .header("x-shelfphonic-event", job.event.as_str())
         .header("x-shelfphonic-delivery", job.delivery.as_str())
         .header("x-shelfphonic-timestamp", timestamp)
         .header("x-shelfphonic-signature", signature(&secret, timestamp, &job.body))
-        .body(job.body.as_bytes().to_vec());
+        .body(job.body.clone().into_bytes());
     let Ok(request) = request else { return failed("The address can't be used.", false) };
     match hooks.outbound.exchange(request, MAX_ANSWER, TIMEOUT).await {
         Ok(answer) => {
@@ -459,7 +505,7 @@ async fn record(app: &App, id: &str, job: &Job, attempt: &Attempt, number: i64) 
          WHERE id = ?",
     )
     .bind(now_ms())
-    .bind(job.event)
+    .bind(&job.event)
     .bind(attempt.error.is_none())
     .bind(attempt.status.map(i64::from))
     .bind(&attempt.error)
@@ -470,33 +516,87 @@ async fn record(app: &App, id: &str, job: &Job, attempt: &Attempt, number: i64) 
     Ok(())
 }
 
-/// Empties one webhook's queue.
-async fn deliver(app: Weak<App>, id: String, mut jobs: mpsc::Receiver<Job>) {
-    while let Some(job) = jobs.recv().await {
-        let mut waits = RETRY_AFTER.iter();
-        for number in 1.. {
-            let again = {
+/// What to do after looking at a webhook's queue.
+enum Next {
+    /// There may be more to send.
+    Again,
+    /// The same delivery, after this long.
+    After(Duration),
+    Empty,
+    Stop,
+}
+
+async fn discard(app: &App, delivery: &str) -> Result<()> {
+    db::query("DELETE FROM webhook_deliveries WHERE id = ?").bind(delivery).execute(&app.db.write).await?;
+    Ok(())
+}
+
+/// One attempt at the oldest delivery of one webhook.
+async fn step(app: &Arc<App>, id: &str) -> Result<Next> {
+    if app.jobs.is_stopping() {
+        return Ok(Next::Stop);
+    }
+    let job: Option<Job> = db::query_as(
+        "SELECT id, event, body, attempts, created_at FROM webhook_deliveries
+         WHERE webhook_id = ? ORDER BY created_at, id LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(&app.db.read)
+    .await?;
+    let Some(job) = job else { return Ok(Next::Empty) };
+    // Read each time: it may have been changed, turned off or removed.
+    let row = load(app, id).await?;
+    if !row.enabled {
+        db::query("DELETE FROM webhook_deliveries WHERE webhook_id = ?")
+            .bind(id)
+            .execute(&app.db.write)
+            .await?;
+        return Ok(Next::Empty);
+    }
+    // All its attempts may have been used by runs that ended without saying how they went.
+    if job.attempts > RETRY_AFTER.len() as i64 || now_ms() - job.created_at > GOOD_FOR_MS {
+        discard(app, &job.delivery).await?;
+        return Ok(Next::Again);
+    }
+    // Held until the outcome is written down, which a shutdown waits for.
+    let _sending = app.sending.clone().read_owned().await;
+    let number = job.attempts + 1;
+    // Counted before it is made, so that one that brings the server down is not tried for ever.
+    db::query("UPDATE webhook_deliveries SET attempts = ? WHERE id = ?")
+        .bind(number)
+        .bind(&job.delivery)
+        .execute(&app.db.write)
+        .await?;
+    let attempt = send(app, &row, &job).await;
+    if let Some(error) = &attempt.error {
+        tracing::warn!(webhook = %id, event = job.event, attempt = number, %error, "webhook delivery failed");
+    }
+    let wait = usize::try_from(number - 1).ok().and_then(|n| RETRY_AFTER.get(n));
+    let wait = wait.filter(|_| attempt.error.is_some() && attempt.again);
+    if wait.is_none() {
+        discard(app, &job.delivery).await?;
+    }
+    record(app, id, &job, &attempt, number).await?;
+    Ok(wait.map_or(Next::Again, |wait| Next::After(*wait)))
+}
+
+/// Empties one webhook's queue each time it is told there is something in it.
+async fn deliver(app: Weak<App>, id: String, mut signals: mpsc::Receiver<()>) {
+    while signals.recv().await.is_some() {
+        loop {
+            let next = {
                 let Some(app) = app.upgrade() else { return };
-                if app.jobs.is_stopping() {
-                    return;
-                }
-                // Read each time: it may have been changed, turned off or removed.
-                let Ok(row) = load(&app, &id).await else { break };
-                if !row.enabled {
+                step(&app, &id).await
+            };
+            match next {
+                Ok(Next::Again) => {}
+                Ok(Next::After(wait)) => tokio::time::sleep(wait).await,
+                Ok(Next::Empty) => break,
+                Ok(Next::Stop) => return,
+                Err(error) => {
+                    tracing::warn!(webhook = %id, %error, "cannot send a webhook delivery");
                     break;
                 }
-                let attempt = send(&app, &row, &job).await;
-                if let Err(error) = record(&app, &id, &job, &attempt, number).await {
-                    tracing::error!(%error, "cannot record a webhook delivery");
-                }
-                if let Some(error) = &attempt.error {
-                    tracing::warn!(webhook = %id, event = job.event, attempt = number, %error, "webhook delivery failed");
-                }
-                attempt.error.is_some() && attempt.again
-            };
-            match waits.next() {
-                Some(wait) if again => tokio::time::sleep(*wait).await,
-                _ => break,
             }
         }
     }
@@ -505,37 +605,58 @@ async fn deliver(app: Weak<App>, id: String, mut jobs: mpsc::Receiver<Job>) {
 /// A webhook's id and what it asked for.
 type Subscription = (String, Json<Vec<Event>>);
 
-/// Sorts events into the queues of the webhooks that asked for them.
-pub async fn work(app: Weak<App>) {
-    let receiver = app.upgrade().and_then(|app| app.webhooks.receiver.lock().ok()?.take());
-    let Some(mut events) = receiver else { return };
-    let mut queues: HashMap<String, mpsc::Sender<Job>> = HashMap::new();
+/// Hands events to the plugins approved to be told of them, each through its own queue.
+async fn hand_to_plugins(app: Weak<App>, mut events: mpsc::Receiver<Emitted>) {
     while let Some(emitted) = events.recv().await {
-        let Some(strong) = app.upgrade() else { return };
-        // Plugins approved to be told of it, each through its own queue.
-        plugins::deliver_events(&strong, emitted.event.name(), emitted.at, &emitted.data).await;
-        let hooks: std::result::Result<Vec<Subscription>, _> =
-            db::query_as("SELECT id, events FROM webhooks WHERE enabled").fetch_all(&strong.db.read).await;
-        drop(strong);
-        let hooks = match hooks {
-            Ok(hooks) => hooks,
-            Err(error) => {
-                tracing::error!(%error, "cannot read the webhooks");
-                continue;
+        let Some(app) = app.upgrade() else { return };
+        plugins::deliver_events(&app, emitted.event.name(), emitted.at, &emitted.data).await;
+    }
+}
+
+/// Starts a task for each webhook that has something waiting, beginning with what an earlier
+/// run left.
+pub async fn work(app: Weak<App>) {
+    let Some(strong) = app.upgrade() else { return };
+    let receiver = strong.webhooks.receiver.lock().ok().and_then(|mut receiver| receiver.take());
+    let wake = strong.webhooks.wake.clone();
+    drop(strong);
+    let Some(events) = receiver else { return };
+    tokio::spawn(hand_to_plugins(app.clone(), events));
+    let mut queues: HashMap<String, mpsc::Sender<()>> = HashMap::new();
+    loop {
+        let found = {
+            let Some(app) = app.upgrade() else { return };
+            if app.jobs.is_stopping() {
+                return;
             }
+            let all: sqlx::Result<Vec<String>> =
+                db::query_scalar("SELECT id FROM webhooks").fetch_all(&app.db.read).await;
+            let waiting: sqlx::Result<Vec<String>> =
+                db::query_scalar("SELECT DISTINCT webhook_id FROM webhook_deliveries")
+                    .fetch_all(&app.db.read)
+                    .await;
+            all.and_then(|all| Ok((all, waiting?)))
         };
-        queues.retain(|id, _| hooks.iter().any(|(other, _)| other == id));
-        for (id, _) in hooks.iter().filter(|(_, wanted)| wanted.0.contains(&emitted.event)) {
-            let queue = queues.entry(id.clone()).or_insert_with(|| {
-                let (sender, jobs) = mpsc::channel(DELIVERIES_WAITING);
-                tokio::spawn(deliver(app.clone(), id.clone(), jobs));
-                sender
-            });
-            let delivery = new_id();
-            let body = payload(&delivery, emitted.event.name(), emitted.at, &emitted.data);
-            if queue.try_send(Job { event: emitted.event.name(), body, delivery }).is_err() {
-                tracing::warn!(webhook = %id, "too many deliveries are waiting; one was dropped");
+        match found {
+            Ok((all, waiting)) => {
+                // Only for one that is gone: two tasks for one webhook would send things twice.
+                queues.retain(|id, _| all.contains(id));
+                for id in waiting {
+                    let queue = queues.entry(id.clone()).or_insert_with(|| {
+                        let (sender, signals) = mpsc::channel(1);
+                        tokio::spawn(deliver(app.clone(), id.clone(), signals));
+                        sender
+                    });
+                    // Full means that it has not yet looked since it was last told.
+                    let _ = queue.try_send(());
+                }
             }
+            Err(error) => tracing::error!(%error, "cannot read the webhooks"),
+        }
+        // Also looked at now and then, in case a queue was left by a failing database.
+        tokio::select! {
+            () = wake.notified() => {}
+            () = tokio::time::sleep(Duration::from_secs(60)) => {}
         }
     }
 }

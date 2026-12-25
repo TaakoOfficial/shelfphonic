@@ -1,7 +1,9 @@
 use axum::extract::State;
+use axum::http::StatusCode;
 
-use super::{Body, Private, Shared};
+use super::{Body, Path, Private, Shared};
 use crate::auth::Viewer;
+use crate::catalog::WorkSummary;
 use crate::error::{ErrorBody, Result};
 use crate::home::{self, Favourites, Layout, NextInSeries, Recommendation};
 use crate::podcasts::EpisodeDetail;
@@ -44,6 +46,37 @@ pub async fn recommendations(
     viewer: Viewer,
 ) -> Result<Private<Vec<Recommendation>>> {
     home::recommendations(&app.db, &viewer).await.map(Private)
+}
+
+/// Books you asked not to be recommended, the latest first
+#[utoipa::path(get, path = "/home/dismissed", tag = "home",
+    responses((status = 200, body = [WorkSummary])))]
+pub async fn dismissed(State(app): State<Shared>, viewer: Viewer) -> Result<Private<Vec<WorkSummary>>> {
+    home::dismissed(&app.db, &viewer).await.map(Private)
+}
+
+/// Stop recommending a book to you
+#[utoipa::path(put, path = "/home/dismissed/{work_id}", tag = "home", params(("work_id" = String, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn dismiss(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Path(work_id): Path<String>,
+) -> Result<StatusCode> {
+    home::dismiss(&app.db, &viewer, &work_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Let a book be recommended again
+#[utoipa::path(delete, path = "/home/dismissed/{work_id}", tag = "home", params(("work_id" = String, Path)),
+    responses((status = 204)))]
+pub async fn restore(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Path(work_id): Path<String>,
+) -> Result<StatusCode> {
+    home::restore(&app.db, &viewer, &work_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The authors and narrators of most of the books you have taken up

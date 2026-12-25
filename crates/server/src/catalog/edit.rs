@@ -440,6 +440,16 @@ pub async fn merge(db: &Db, viewer: &Viewer, target: &str, sources: &[String]) -
             .bind(source)
             .execute(&mut *tx)
             .await?;
+        // Who did not want the joined book suggested does not want this one either.
+        db::query(
+            "INSERT INTO dismissed_recommendations (user_id, work_id, dismissed_at)
+             SELECT user_id, ?1, dismissed_at FROM dismissed_recommendations WHERE work_id = ?2
+             ON CONFLICT (user_id, work_id) DO NOTHING",
+        )
+        .bind(target)
+        .bind(source)
+        .execute(&mut *tx)
+        .await?;
         write::delete_if_empty(&mut tx, source).await?;
     }
     db::query("UPDATE editions SET work_pinned = TRUE WHERE work_id = ?")

@@ -79,8 +79,8 @@ async fn record(app: &Shared, admin: &Viewer, action: &str, target: &str, client
 }
 
 /// Says nothing about who asked, or what either side wrote beyond the book's name.
-fn announce(app: &Shared, event: Event, request: &BookRequest) {
-    app.webhooks.emit(event, told(request));
+async fn announce(app: &Shared, event: Event, request: &BookRequest) {
+    app.webhooks.emit(event, told(request)).await;
 }
 
 /// What a webhook is told about a request.
@@ -119,7 +119,7 @@ pub async fn create(
 ) -> Result<Private<BookRequest>> {
     let new = NewRequest { title: body.title, author: body.author, kind: body.kind, note: body.note };
     let request = requests::create(&app.db, &viewer, new).await?;
-    app.webhooks.emit_for(&viewer.user_id, Event::RequestCreated, told(&request));
+    app.webhooks.emit_for(&viewer.user_id, Event::RequestCreated, told(&request)).await;
     Ok(Private(request))
 }
 
@@ -172,7 +172,7 @@ pub async fn decline(
 ) -> Result<Private<BookRequest>> {
     let request = requests::decline(&app.db, &admin, &id, &body.reason).await?;
     record(&app, &admin, "request.declined", &id, &client).await;
-    announce(&app, Event::RequestAnswered, &request);
+    announce(&app, Event::RequestAnswered, &request).await;
     notify::request_answered(&app, &admin.user_id, &id).await;
     Ok(Private(request))
 }
@@ -192,7 +192,7 @@ pub async fn fulfil(
 ) -> Result<Private<BookRequest>> {
     let request = requests::fulfil(&app.auth, &app.db, &admin, &id, body.work_id.as_deref()).await?;
     record(&app, &admin, "request.fulfilled", &id, &client).await;
-    announce(&app, Event::RequestAnswered, &request);
+    announce(&app, Event::RequestAnswered, &request).await;
     notify::request_answered(&app, &admin.user_id, &id).await;
     Ok(Private(request))
 }

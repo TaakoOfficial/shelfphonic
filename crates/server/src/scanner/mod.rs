@@ -177,14 +177,16 @@ async fn announce_books(app: &App, library_id: &str, report: &Reporter<'_>) -> R
             books.push(serde_json::json!({ "id": id, "title": title }));
         }
     }
-    app.webhooks.emit(
-        Event::BooksAdded,
-        serde_json::json!({
-            "library": { "id": library_id, "name": library },
-            "count": report.created_count,
-            "books": books,
-        }),
-    );
+    app.webhooks
+        .emit(
+            Event::BooksAdded,
+            serde_json::json!({
+                "library": { "id": library_id, "name": library },
+                "count": report.created_count,
+                "books": books,
+            }),
+        )
+        .await;
     Ok(())
 }
 

@@ -77,6 +77,9 @@ pub(super) async fn run(app: &App, job: &Claimed, progress: &Progress) -> Result
             if crate::instance::usage::check_room(app, size).await.is_err() {
                 return Err(fail("This server's storage limit leaves no room for what this would make."));
             }
+            if !super::made::fits(app, size).await? {
+                return Err(fail(super::jobs::OUTPUT_FULL));
+            }
             make(app, job, &book, progress).await
         }
         AudioJobKind::Check => check(app, &book, progress).await.map(|()| Vec::new()),
@@ -299,6 +302,11 @@ async fn make(
     for name in names {
         let size = tokio::fs::metadata(made.join(&name)).await?.len();
         files.push(OutputFile { name, size, path: String::new() });
+    }
+    // What came out is checked as well as what was expected.
+    let total = files.iter().map(|f| f.size).fold(0, u64::saturating_add);
+    if !super::made::fits(app, total).await? {
+        return Err(fail(super::jobs::OUTPUT_FULL));
     }
     tokio::fs::write(made.join(MARKER), &job.id).await.map_err(unwritable)?;
     let folder = publish(&root, &made, &details.author, &details.title, &job.id).map_err(unwritable)?;

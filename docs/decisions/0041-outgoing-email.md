@@ -24,9 +24,26 @@ header loses its control characters and line separators. The library writes the 
 encodings. Attachment names are built from the title with a short list of allowed characters.
 
 **Queues.** Sending never happens in the request that caused it. Letters (500 places, two at a
-time) and books (20 places, one at a time) queue separately in memory. Failures that might pass are
-tried again after 2 and 10 seconds. Nothing queued survives a restart. A book that was waiting is
-marked as failed at the next start.
+time) and books (20 places, one at a time) queue separately in the database. Failures that might
+pass are tried again after 2 and 10 seconds.
+
+**Across restarts.** A letter waits in `outgoing_letters`, with its address, subject and text
+sealed together with `secrets.key` and bound to its row: they carry confirmation codes and reset
+links, which are otherwise kept only as hashes. A book waits as its row in `ereader_sends`. Either
+way the queue is part of the database, so backups and the move to or from PostgreSQL carry it.
+
+- An attempt is counted before it is made, so something that brings the server down is tried three
+  times in all, not for ever.
+- A row is removed as soon as the mail server has taken the letter. A shutdown waits up to eight
+  seconds for what is on its way. What is left of a window, a crash between acceptance and that
+  write, sends a letter twice.
+- A book is marked while the mail server may be taking it. One found so marked at start is shown
+  as "may or may not have arrived" and not sent again, since its sender can ask for that. A letter
+  has nobody to ask, so it is sent again.
+- What waits expires: a reset link after its 30 minutes, an address code after its hour, everything
+  else after a day. This also bounds what restoring an old backup sends a second time. It can't
+  know what was sent after it was made.
+- A backup restored without its `secrets.key` has letters nothing can read, which are dropped.
 
 **E-readers.** A person keeps up to five addresses of their own. Sending needs the download
 permission, and the edition must be one they may see, within their libraries and age limit. All of
@@ -71,6 +88,6 @@ Whoever controls an account's mailbox can set its password, unless two-step sign
 administers the mail server, or can read what passes through it, can read reset links while they
 last. Someone who knows a user name can have up to three mails an hour sent to its owner.
 
-Mail lost to a restart is not sent later, and a connection that drops just after the server took a
-message can make it arrive twice. Delivery failures after acceptance (bounces, a service refusing a
+Mail can arrive twice, after a crash or a connection that drops just after the server took a
+message. Delivery failures after acceptance (bounces, a service refusing a
 sender) are not seen. No real mail service or device has been tried.

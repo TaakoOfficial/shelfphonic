@@ -85,6 +85,10 @@ pub struct Config {
           value_parser = |v: &str| Ok::<_, std::convert::Infallible>(PathBuf::from(v)))]
     pub output_dir: Option<PathBuf>,
 
+    /// The most bytes that the files the audiobook tools make may take in all. 0 is no limit.
+    #[arg(long, env = "SHELFPHONIC_OUTPUT_MAX_BYTES", default_value_t = 0, global = true)]
+    pub output_max_bytes: u64,
+
     /// When set, first-run setup asks for this value.
     #[arg(long, env = "SHELFPHONIC_SETUP_TOKEN", hide_env_values = true, global = true)]
     pub setup_token: Option<String>,

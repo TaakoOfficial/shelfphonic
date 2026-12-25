@@ -56,15 +56,17 @@ interface Track {
 	format: string;
 	start: number;
 	duration: number;
+	/** No browser plays it as it is, so the server is asked for it converted from the start. */
+	convert?: boolean;
 }
 
 /** The files that can be played, and where each begins in the whole recording. */
 export function tracksOf(files: Edition['files']): Track[] {
 	let start = 0;
-	return files.flatMap(({ id, name, format, duration_ms: duration }) => {
+	return files.flatMap(({ id, name, format, duration_ms: duration, needs_conversion: convert }) => {
 		if (!duration) return [];
 		start += duration;
-		return [{ id, name, format, start: start - duration, duration }];
+		return [{ id, name, format, start: start - duration, duration, convert }];
 	});
 }
 
@@ -531,10 +533,10 @@ class Player {
 		const track = this.#tracks[index];
 		if (!track) return;
 		// There is nothing to convert at the very end, so a jump there plays the last second.
-		const last = this.#converting ? Math.max(track.duration - 1000, 0) : track.duration;
+		const last = this.#converts(track) ? Math.max(track.duration - 1000, 0) : track.duration;
 		const offset = Math.min(target - track.start, last) / 1000;
 		// A converted stream can't be sought in: a new one is asked for from there.
-		if (index !== this.#track || this.#converting) {
+		if (index !== this.#track || this.#converts(track)) {
 			if (index !== this.#track) this.#direct = false;
 			this.#track = index;
 			this.#load(track, offset);
@@ -544,9 +546,14 @@ class Player {
 		this.#tellPosition();
 	}
 
+	/** Whether what plays for this track is converted: always, or since the browser refused. */
+	#converts(track: Track): boolean {
+		return this.#converting || !!track.convert;
+	}
+
 	#load(track: Track, offset: number) {
 		this.#countedAt = 0;
-		if (this.#converting) {
+		if (this.#converts(track)) {
 			this.#from = Math.round(offset * 1000);
 			this.#pending = null;
 			this.#audio.src = `/api/v1/files/${track.id}/converted?start_ms=${this.#from}${this.#direct ? '&direct=true' : ''}`;
@@ -597,7 +604,7 @@ class Player {
 		// when converting fails. That must never count as having heard the rest.
 		const track = this.#tracks[this.#track];
 		const short = track && this.position < track.start + track.duration - 5000;
-		if (this.#converting && short) {
+		if (track && this.#converts(track) && short) {
 			// Carry on from here, unless this attempt got nowhere.
 			if (this.#audio.currentTime > 1) {
 				this.#go(this.position);
@@ -832,7 +839,7 @@ class Player {
 			return;
 		}
 		if (moved()) return;
-		if (this.#converting) return this.#giveUp(track);
+		if (this.#converts(track)) return this.#giveUp(track);
 		// The file is there, so it is the format: have the server convert it.
 		this.#converting = true;
 		this.loading = this.playing;
@@ -842,7 +849,9 @@ class Player {
 	#giveUp(track: Track) {
 		this.unplayable = track;
 		this.#stop(
-			`This browser can't play this ${track.format.toUpperCase()} file, and the server couldn't convert it just now.`
+			`This browser can't play this ${track.format.toUpperCase()} file, and the server couldn't convert it just now.${
+				track.convert ? ' Converting may be turned off on this server.' : ''
+			}`
 		);
 	}
 

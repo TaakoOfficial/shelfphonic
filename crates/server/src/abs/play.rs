@@ -36,12 +36,15 @@ pub struct StartRequest {
 
 impl StartRequest {
     /// Whether this player should be sent converted audio: it asks for that, or names what
-    /// it can play and these files are not among it.
+    /// it can play and these files are not among it. A player that names nothing is sent
+    /// converted audio only for a format that no player is expected to have.
     pub fn wants_conversion<'a>(&self, kinds: impl IntoIterator<Item = &'a str>) -> bool {
-        let lacks = |kind| !self.supported_mime_types.iter().any(|known| known == kind);
-        !self.force_direct_play
-            && (self.force_transcode
-                || (!self.supported_mime_types.is_empty() && kinds.into_iter().any(lacks)))
+        let named = &self.supported_mime_types;
+        let lacks = |kind: &str| {
+            !named.iter().any(|known| known == kind)
+                && (!named.is_empty() || delivery::needs_conversion(kind))
+        };
+        !self.force_direct_play && (self.force_transcode || kinds.into_iter().any(lacks))
     }
 }
 

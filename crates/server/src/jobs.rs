@@ -340,14 +340,16 @@ async fn announce(app: &App, id: &str) {
     if !matches!(job.state, JobState::Completed | JobState::Failed | JobState::Cancelled) {
         return;
     }
-    app.webhooks.emit(
-        Event::ScanFinished,
-        serde_json::json!({
-            "library": { "id": job.library_id, "name": job.library_name },
-            "state": job.state,
-            "progress": job.progress,
-        }),
-    );
+    app.webhooks
+        .emit(
+            Event::ScanFinished,
+            serde_json::json!({
+                "library": { "id": job.library_id, "name": job.library_name },
+                "state": job.state,
+                "progress": job.progress,
+            }),
+        )
+        .await;
 }
 
 /// Runs queued jobs until shutdown, and queues scheduled scans.

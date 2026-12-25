@@ -34,6 +34,7 @@ mod passkeys;
 mod plugins;
 mod podcasts;
 mod progress;
+mod queues;
 mod reading;
 mod recovery;
 mod requests;

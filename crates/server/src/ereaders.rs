@@ -5,12 +5,14 @@
 //! device's service does with it afterwards is not reported back.
 
 use crate::db;
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use shelfphonic_storage::ObjectKey;
 use sqlx::FromRow;
+use tokio::sync::Notify;
 use utoipa::ToSchema;
 
 use crate::App;
@@ -19,7 +21,7 @@ use crate::catalog::{self, EditionKind, FileLocation};
 use crate::db::{new_id, now_ms};
 use crate::delivery::{content_type, storage_error};
 use crate::email::smtp::{self, Failure};
-use crate::email::{self, BOOK_WITHIN, message};
+use crate::email::{self, BOOK_WITHIN, BOOKS_WAITING, GOOD_FOR_MS, RETRY_AFTER, message};
 use crate::error::{AppError, Result};
 
 const MAX_DEVICES: i64 = 5;
@@ -246,7 +248,8 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
          WHERE (SELECT COUNT(*) FROM ereader_sends WHERE user_id = ?2 AND created_at > ?7 - ?8) < ?9
            AND (SELECT COUNT(*) FROM ereader_sends WHERE user_id = ?2 AND created_at > ?7 - ?10) < ?11
            -- The queue is shared, so one person may only hold a little of it.
-           AND (SELECT COUNT(*) FROM ereader_sends WHERE user_id = ?2 AND state IN ('queued', 'sending')) < ?12",
+           AND (SELECT COUNT(*) FROM ereader_sends WHERE user_id = ?2 AND state IN ('queued', 'sending')) < ?12
+           AND (SELECT COUNT(*) FROM ereader_sends WHERE state IN ('queued', 'sending')) < ?13",
     )
     .bind(&sending.id)
     .bind(&viewer.user_id)
@@ -260,9 +263,20 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
     .bind(DAY_MS)
     .bind(PER_DAY)
     .bind(WAITING_EACH)
+    .bind(BOOKS_WAITING)
     .execute(&app.db.write)
     .await?;
     if added.rows_affected() == 0 {
+        let waiting: i64 =
+            db::query_scalar("SELECT COUNT(*) FROM ereader_sends WHERE state IN ('queued', 'sending')")
+                .fetch_one(&app.db.read)
+                .await?;
+        if waiting >= BOOKS_WAITING {
+            return Err(AppError::unavailable(
+                "mail_busy",
+                "Too many books are waiting to be sent. Try again shortly.",
+            ));
+        }
         return Err(AppError::too_many(
             "too_many_sendings",
             format!(
@@ -271,26 +285,29 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
             ),
         ));
     }
-    if !app.mail.post_book(&sending.id) {
-        db::query("DELETE FROM ereader_sends WHERE id = ?").bind(&sending.id).execute(&app.db.write).await?;
-        return Err(AppError::unavailable(
-            "mail_busy",
-            "Too many books are waiting to be sent. Try again shortly.",
-        ));
-    }
+    app.mail.post_book();
     Ok(sending)
 }
 
-/// Marks what a restart interrupted. The queue is not kept, so it will not be sent.
-pub async fn forget_interrupted(app: &App) -> Result<()> {
-    db::query(
-        "UPDATE ereader_sends SET state = 'failed', finished_at = ?,
-                error = 'The server restarted before it was known to be sent.'
-         WHERE state IN ('queued', 'sending')",
-    )
-    .bind(now_ms())
-    .execute(&app.db.write)
-    .await?;
+/// Sorts out what a restart interrupted. What the mail server may already have taken is not
+/// sent again by itself, since the person can ask for that. The rest goes back in the queue.
+pub async fn recover(app: &App) -> Result<()> {
+    for (which, why) in [
+        ("handed_over", "The server restarted while it was being sent. It may or may not have arrived."),
+        ("attempts >= 3", "The server stopped each time it was tried."),
+    ] {
+        db::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE ereader_sends SET state = 'failed', finished_at = ?, error = ?
+             WHERE state = 'sending' AND {which}"
+        )))
+        .bind(now_ms())
+        .bind(why)
+        .execute(&app.db.write)
+        .await?;
+    }
+    db::query("UPDATE ereader_sends SET state = 'queued' WHERE state = 'sending'")
+        .execute(&app.db.write)
+        .await?;
     Ok(())
 }
 
@@ -379,39 +396,107 @@ async fn attempt(app: &App, id: &str) -> std::result::Result<(), Failure> {
     let text = "Sent to your reading device by Shelfphonic.\n";
     let letter = message::build(&ready.from, &address, &book.title, text, Some(file))
         .ok_or_else(|| stopped("The message could not be built.".into()))?;
+    handed_over(app, id, true).await.map_err(gone)?;
     smtp::send(&app.mail.outbound, &ready.server, &letter, BOOK_WITHIN).await?;
     app.instance.sent(book.size);
     Ok(())
 }
 
-/// Sends a queued book and records how it went.
-pub async fn deliver(app: &Weak<App>, id: &str) {
-    let Some(strong) = app.upgrade() else { return };
-    if let Err(error) = record(&strong, id, SendState::Sending, None).await {
-        tracing::error!(%error, "cannot record a sending");
+async fn handed_over(app: &App, id: &str, yes: bool) -> Result<()> {
+    db::query("UPDATE ereader_sends SET handed_over = ? WHERE id = ?")
+        .bind(yes)
+        .bind(id)
+        .execute(&app.db.write)
+        .await?;
+    Ok(())
+}
+
+/// One attempt at a queued book, recording how it went. How long to wait before the next, if
+/// there is to be one.
+async fn step(app: &Arc<App>, id: &str) -> Result<Option<Duration>> {
+    if app.jobs.is_stopping() {
+        // Between attempts, so the next run can safely send it.
+        db::query("UPDATE ereader_sends SET state = 'queued' WHERE id = ? AND state = 'sending'")
+            .bind(id)
+            .execute(&app.db.write)
+            .await?;
+        return Ok(None);
     }
-    drop(strong);
-    let sent = email::with_retries(|| async {
-        match app.upgrade() {
-            Some(app) if !app.jobs.is_stopping() => attempt(&app, id).await,
-            _ => Err(Failure::Refused { permanent: true, code: None, reply: "The server stopped.".into() }),
-        }
-    })
-    .await;
-    let Some(app) = app.upgrade() else { return };
-    let (state, error) = match &sent {
-        Ok(()) => (SendState::Accepted, None),
-        Err(failure) => {
-            tracing::warn!(error = %failure.detailed(), "a book could not be sent by email");
-            // What this server found out is for the person; what the mail server said is not.
-            let why = match failure {
-                Failure::Refused { code: None, permanent: true, reply } => reply.clone(),
-                other => other.brief(),
-            };
-            (SendState::Failed, Some(why))
-        }
+    // Held until the outcome is written down, which a shutdown waits for.
+    let _sending = app.sending.clone().read_owned().await;
+    // Counted before it is made, so that one that brings the server down is not tried for ever.
+    let number: Option<i64> = db::query_scalar(
+        "UPDATE ereader_sends SET state = 'sending', attempts = attempts + 1
+         WHERE id = ? AND state IN ('queued', 'sending') RETURNING attempts",
+    )
+    .bind(id)
+    .fetch_optional(&app.db.write)
+    .await?;
+    let Some(number) = number else { return Ok(None) };
+    let created: i64 = db::query_scalar("SELECT created_at FROM ereader_sends WHERE id = ?")
+        .bind(id)
+        .fetch_one(&app.db.read)
+        .await?;
+    if now_ms() - created > GOOD_FOR_MS {
+        record(app, id, SendState::Failed, Some("It waited more than a day to be sent.")).await?;
+        return Ok(None);
+    }
+    let Err(failure) = attempt(app, id).await else {
+        record(app, id, SendState::Accepted, None).await?;
+        return Ok(None);
     };
-    if let Err(error) = record(&app, id, state, error.as_deref()).await {
-        tracing::error!(%error, "cannot record a sending");
+    handed_over(app, id, false).await?;
+    let wait = usize::try_from(number - 1).ok().and_then(|n| RETRY_AFTER.get(n));
+    if let Some(wait) = wait.filter(|_| failure.again()) {
+        return Ok(Some(*wait));
+    }
+    tracing::warn!(error = %failure.detailed(), "a book could not be sent by email");
+    // What this server found out is for the person; what the mail server said is not.
+    let why = match &failure {
+        Failure::Refused { code: None, permanent: true, reply } => reply.clone(),
+        other => other.brief(),
+    };
+    record(app, id, SendState::Failed, Some(&why)).await?;
+    Ok(None)
+}
+
+async fn deliver(app: &Weak<App>, id: &str) -> Result<()> {
+    loop {
+        let Some(strong) = app.upgrade() else { return Ok(()) };
+        let next = step(&strong, id).await?;
+        drop(strong);
+        match next {
+            Some(wait) => tokio::time::sleep(wait).await,
+            None => return Ok(()),
+        }
+    }
+}
+
+/// Sends the queued books one at a time, oldest first.
+pub async fn work(app: Weak<App>, wake: Arc<Notify>) {
+    loop {
+        let next: sqlx::Result<Option<String>> = {
+            let Some(app) = app.upgrade() else { return };
+            if app.jobs.is_stopping() {
+                return;
+            }
+            db::query_scalar(
+                "SELECT id FROM ereader_sends WHERE state = 'queued' ORDER BY created_at, id LIMIT 1",
+            )
+            .fetch_optional(&app.db.read)
+            .await
+        };
+        let sent = match next {
+            Ok(Some(id)) => deliver(&app, &id).await,
+            Ok(None) => {
+                wake.notified().await;
+                continue;
+            }
+            Err(error) => Err(error.into()),
+        };
+        if let Err(error) = sent {
+            tracing::error!(%error, "cannot send a queued book");
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
     }
 }

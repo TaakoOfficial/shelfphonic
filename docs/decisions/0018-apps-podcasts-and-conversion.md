@@ -46,6 +46,15 @@ reader rebuilds the EPUB document, so resolving a pointer into the original tree
 unreliable. Keep the app's CFI for other apps and use the fraction read in the browser.
 See the [compatibility notes](../abs-compatibility/README.md#reading-places).
 
+**WMA is always converted.** The scanner takes in `.wma` files (FFmpeg's `asf` demuxer is the one
+addition to what the media tools may read), though no browser or phone plays them. So the server
+says so: each file of a book carries `needs_conversion`, and the web player asks for the converted
+audio from the start instead of waiting for the browser to fail. In the app API a client that names
+what it can play gets the converted session unless it names `audio/x-ms-wma`. One that names
+nothing gets it for WMA too, where it gets every other format as it is. `forceDirectPlay` still
+gets the original. Copy-protected WMA is not told apart when scanning: it is listed, and fails
+when played.
+
 ## Consequences
 
 - Positions saved from apps for episodes are not cut to the feed's length, which is often wrong.

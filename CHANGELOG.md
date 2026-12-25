@@ -4,6 +4,19 @@
 
 First working version.
 
+- Files made by the audiobook tools can be deleted, from the book or under **Settings, Made
+  files**, and `SHELFPHONIC_OUTPUT_MAX_BYTES` limits the space they take.
+
+- A book recommended on the home page can be dismissed with **Not interested**, and brought back
+  again. It applies to your account only.
+
+- Mail, books on their way to e-readers and webhook deliveries are no longer lost when the server
+  restarts. They wait in the database, with letters encrypted, and expire after a day at most.
+
+- WMA files are now taken into libraries, with their tags, chapters and covers. No browser or phone
+  plays WMA, so the server converts it as you listen, in the web player and in apps, and marks such
+  files `needs_conversion` in the API.
+
 - The mobile app now runs on an Android emulator and an iPhone simulator, which also takes its
   screenshots. That found downloaded audio not playing on iPhone, which is fixed. It has still not
   been run on a real phone; the entries below were written before it had run at all.

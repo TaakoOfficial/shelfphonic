@@ -118,12 +118,14 @@ pub async fn set_email(
          on the email settings page within an hour:\n\n    {code}\n\nIf it wasn't, ignore this message.\n",
         message::line(&viewer.username)
     );
-    app.mail.post(Letter {
-        kind: "address confirmation",
-        to: address,
-        subject: "Confirm your email address".into(),
-        text,
-    });
+    app.mail
+        .post(Letter {
+            kind: "address confirmation",
+            to: address,
+            subject: "Confirm your email address".into(),
+            text,
+        })
+        .await;
     status(&app, &viewer).await
 }
 
@@ -143,12 +145,14 @@ pub async fn confirm_email(
              comes here.\n\nIf you didn't do this, ask an administrator for help.\n",
             message::line(&viewer.username)
         );
-        app.mail.post(Letter {
-            kind: "address changed",
-            to: old,
-            subject: "Your Shelfphonic email address was changed".into(),
-            text,
-        });
+        app.mail
+            .post(Letter {
+                kind: "address changed",
+                to: old,
+                subject: "Your Shelfphonic email address was changed".into(),
+                text,
+            })
+            .await;
     }
     status(&app, &viewer).await
 }
@@ -178,7 +182,7 @@ pub async fn set_notifications(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn mail_link(app: &Shared, address: &str, link: ResetLink) {
+async fn mail_link(app: &Shared, address: &str, link: ResetLink) {
     // After `#`, which browsers don't send, so the token is in no server's or proxy's log.
     let text = format!(
         "A new password was asked for the Shelfphonic account {}.\n\nTo choose one, open this link \
@@ -187,12 +191,14 @@ fn mail_link(app: &Shared, address: &str, link: ResetLink) {
         message::line(&link.username),
         link.token
     );
-    app.mail.post(Letter {
-        kind: "password reset",
-        to: link.address,
-        subject: "Choose a new Shelfphonic password".into(),
-        text,
-    });
+    app.mail
+        .post(Letter {
+            kind: "password reset",
+            to: link.address,
+            subject: "Choose a new Shelfphonic password".into(),
+            text,
+        })
+        .await;
 }
 
 /// Ask for a link to set a new password
@@ -226,7 +232,11 @@ pub async fn recover(
         tokio::spawn(async move {
             let _place = place;
             match app.auth.reset_links(&body.identifier, &client).await {
-                Ok(links) => links.into_iter().for_each(|link| mail_link(&app, &address, link)),
+                Ok(links) => {
+                    for link in links {
+                        mail_link(&app, &address, link).await;
+                    }
+                }
                 Err(error) => tracing::error!(%error, "cannot make a password reset link"),
             }
         });
@@ -255,11 +265,13 @@ pub async fn reset_password(
          It is signed out everywhere.\n\nIf you didn't do this, ask an administrator for help at once.\n",
         message::line(&done.username)
     );
-    app.mail.post(Letter {
-        kind: "password changed",
-        to: done.address,
-        subject: "Your Shelfphonic password was changed".into(),
-        text,
-    });
+    app.mail
+        .post(Letter {
+            kind: "password changed",
+            to: done.address,
+            subject: "Your Shelfphonic password was changed".into(),
+            text,
+        })
+        .await;
     Ok(StatusCode::NO_CONTENT)
 }

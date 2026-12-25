@@ -226,3 +226,54 @@ async fn a_book_above_the_age_limit_is_not_suggested_or_counted() {
     // "Alone" only: the rated book is not among what more there is by this author.
     assert_eq!(get(&server, &token, "/home/favourites").await["authors"][0]["more"], 1);
 }
+
+#[tokio::test]
+async fn a_dismissed_book_is_not_recommended_until_that_is_undone() {
+    let (server, open, _) = shelves().await;
+    let reader = server.user("reader", &[&open], false).await;
+    let other = server.user("other", &[&open], false).await;
+    for token in [&reader, &other] {
+        read(&server, token, "One", 1.0).await;
+    }
+    let two = book(&server, "Two").await.0;
+    let path = format!("/home/dismissed/{two}");
+
+    for _ in 0..2 {
+        let done = server.send(Method::PUT, &path, &reader, None).await;
+        assert_eq!(done.status, 204);
+    }
+    let found = get(&server, &reader, "/home/recommendations").await;
+    assert_eq!(titles(&found), ["Three", "Alone"], "{found}");
+    // It is still the next of its series, and others are told of it as before.
+    assert_eq!(titles(&get(&server, &reader, "/home/next-in-series").await), ["Two"]);
+    assert_eq!(titles(&get(&server, &other, "/home/recommendations").await), ["Two", "Three", "Alone"]);
+    let listed = get(&server, &reader, "/home/dismissed").await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["title"], "Two");
+    assert_eq!(get(&server, &other, "/home/dismissed").await, json!([]));
+
+    assert_eq!(server.send(Method::DELETE, &path, &reader, None).await.status, 204);
+    assert_eq!(server.send(Method::DELETE, &path, &reader, None).await.status, 204);
+    assert_eq!(get(&server, &reader, "/home/dismissed").await, json!([]));
+    assert_eq!(titles(&get(&server, &reader, "/home/recommendations").await), ["Two", "Three", "Alone"]);
+}
+
+#[tokio::test]
+async fn only_books_you_can_see_can_be_dismissed_and_a_merge_keeps_it() {
+    let (server, open, secret) = shelves().await;
+    let reader = server.user("reader", &[&open], false).await;
+    let hidden = book(&server, "Hidden").await.0;
+    let path = format!("/home/dismissed/{hidden}");
+    server.send(Method::PUT, &path, &reader, None).await.fails(404, "work_not_found");
+    server.send(Method::PUT, "/home/dismissed/nothing", &reader, None).await.fails(404, "work_not_found");
+
+    // Dismissed, then its library is taken away: it is not listed either.
+    let both = server.user("both", &[&open, &secret], false).await;
+    assert_eq!(server.send(Method::PUT, &path, &both, None).await.status, 204);
+    assert_eq!(get(&server, &both, "/home/dismissed").await[0]["title"], "Hidden");
+
+    let second = book(&server, "Hidden Two").await.0;
+    server.post(&format!("/works/{second}/merge"), json!({ "work_ids": [hidden] })).await;
+    let listed = get(&server, &both, "/home/dismissed").await;
+    assert_eq!(listed[0]["id"], second.as_str(), "{listed}");
+}

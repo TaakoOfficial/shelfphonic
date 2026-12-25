@@ -53,7 +53,7 @@ pub(crate) fn format_of(key: &ObjectKey) -> Option<String> {
 
 fn classify(key: &ObjectKey) -> Option<FileKind> {
     Some(match format_of(key)?.as_str() {
-        "m4b" | "m4a" | "mp3" | "flac" | "aac" | "ogg" | "opus" | "wav" => FileKind::Audio,
+        "m4b" | "m4a" | "mp3" | "flac" | "aac" | "ogg" | "opus" | "wav" | "wma" => FileKind::Audio,
         "epub" | "kepub" | "pdf" | "mobi" | "azw3" | "fb2" | "fbz" | "cbz" | "cbr" | "cb7" => FileKind::Ebook,
         "jpg" | "jpeg" | "png" | "webp" => FileKind::Image,
         _ => return None,

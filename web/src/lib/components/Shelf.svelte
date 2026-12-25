@@ -16,8 +16,10 @@
 		picked?: SvelteSet<string>;
 		/** A line under a book, by its id, such as why it is suggested. */
 		notes?: Record<string, string>;
+		/** When given, each book can be turned down. */
+		dismiss?: (work: WorkSummary) => void;
 	}
-	let { works, seriesId = null, single = false, label, picked, notes }: Props = $props();
+	let { works, seriesId = null, single = false, label, picked, notes, dismiss }: Props = $props();
 
 	function pick(id: string, on: boolean) {
 		if (on) picked?.add(id);
@@ -98,6 +100,11 @@
 					{/if}
 				</span>
 			</a>
+			{#if dismiss}
+				<button class="button small mt-1.5 min-h-11" onclick={() => dismiss(work)}>
+					Not interested<span class="sr-only"> in {work.title}</span>
+				</button>
+			{/if}
 		</li>
 	{/each}
 </ul>

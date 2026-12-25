@@ -216,6 +216,81 @@ async fn failures_are_retried_a_few_times_and_never_delay_the_cause() {
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
+async fn pending(server: &Server) -> Vec<(String, i64)> {
+    db::query_as("SELECT id, attempts FROM webhook_deliveries ORDER BY created_at, id")
+        .fetch_all(&server.inner.db.read)
+        .await
+        .unwrap()
+}
+
+async fn all_sent(server: &Server) {
+    for _ in 0..1000 {
+        if pending(server).await.is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("deliveries are still waiting");
+}
+
+#[tokio::test]
+async fn what_is_waiting_is_delivered_after_a_restart() {
+    let server = server().await;
+    let (receiver, address) = Receiver::start().await;
+    add(&server, &address, &["request.created"]).await;
+    receiver.answers(&[503]);
+    let ask = |title: &str| {
+        let body = json!({ "title": title, "author": "A", "kind": "ebook" });
+        server.post("/requests", body)
+    };
+    ask("One").await.ok();
+    ask("Two").await.ok();
+    receiver.wait(1).await;
+    // Stopped while the first waits to be tried again.
+    server.inner.jobs.shutdown().await;
+    server.inner.finish_sending().await;
+    let held = pending(&server).await;
+    assert_eq!(held.iter().map(|d| d.1).collect::<Vec<_>>(), [1, 0]);
+
+    let server = server.restart(|config| config.webhook_allow = vec!["127.0.0.1/32".into()]).await;
+    let sent = receiver.wait(3).await;
+    all_sent(&server).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(receiver.count(), 3);
+    assert_eq!(sent[0]["id"], held[0].0.as_str());
+    assert_eq!(sent[1], sent[0], "the same delivery, not another");
+    assert_eq!(sent[2]["id"], held[1].0.as_str());
+}
+
+#[tokio::test]
+async fn a_delivery_that_is_spent_or_stale_is_dropped() {
+    let server = server().await;
+    let (receiver, address) = Receiver::start().await;
+    add(&server, &address, &["request.created"]).await;
+    receiver.answers(&[503]);
+    for title in ["One", "Two", "Three"] {
+        server.post("/requests", json!({ "title": title, "author": "A", "kind": "ebook" })).await.ok();
+    }
+    receiver.wait(1).await;
+    server.inner.jobs.shutdown().await;
+    server.inner.finish_sending().await;
+    let held = pending(&server).await;
+    for (change, id) in [("attempts = 3", &held[0].0), ("created_at = 0", &held[1].0)] {
+        db::query(sqlx::AssertSqlSafe(format!("UPDATE webhook_deliveries SET {change} WHERE id = ?")))
+            .bind(id)
+            .execute(&server.inner.db.write)
+            .await
+            .unwrap();
+    }
+
+    let server = server.restart(|config| config.webhook_allow = vec!["127.0.0.1/32".into()]).await;
+    all_sent(&server).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let sent = receiver.wait(2).await;
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1]["data"]["title"], "Three");
+}
+
 #[tokio::test]
 async fn one_that_is_off_or_removed_hears_nothing() {
     let server = server().await;

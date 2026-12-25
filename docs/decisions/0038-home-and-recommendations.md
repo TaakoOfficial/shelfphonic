@@ -31,6 +31,14 @@ every other list (`push_scope`), so a library taken away disappears from suggest
 counts and favourites at once. Layouts are only ever the signed-in account's. API keys may read
 these; a read-only key can't change the layout.
 
-**Not covered.** Nothing learns from what you dismiss, and there is no "not interested" button.
+**Not interested.** A recommended book can be dismissed. It is then left out of *Recommended for
+you*, for that account only, before the row is filled, so another book takes its place. *Next in
+your series* is not affected: it says where you are, not what you might like. It can be undone
+straight away, or later from *Arrange*, which lists what was dismissed and still can be seen. Only
+a book you can see can be dismissed. The choice stays with the book when two are merged, and goes
+with the book or the account when either is removed.
+
+**Not covered.** Nothing learns from what you dismiss: dismissing one book says nothing about
+others like it.
 Recommendations are computed on each visit to the home page, which reads every book that shares a
 genre with yours; a very large library with broad genres may want this cached.

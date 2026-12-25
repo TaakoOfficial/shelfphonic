@@ -113,6 +113,7 @@ Before letting other computers reach it, read
 | Format | Listed and downloadable | Details read from the file |
 | --- | --- | --- |
 | M4B, M4A, MP3, FLAC, AAC, OGG, Opus, WAV | Yes | Tags, chapters, length, cover |
+| WMA | Yes; played converted to MP3 | Tags, chapters, length, cover |
 | EPUB, KEPUB | Yes | Title, people, series, cover and more |
 | FB2, also zipped (`.fb2.zip`, `.fbz`) | Yes | Title, people, series, cover and more |
 | MOBI, AZW3 | Yes | Title, authors, cover and more |

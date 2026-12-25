@@ -98,6 +98,8 @@ pub struct App {
     webhooks: webhooks::Webhooks,
     plugins: Arc<plugins::Plugins>,
     mail: email::Mailer,
+    /// Held for reading while something is being sent, so that a shutdown can wait for it.
+    sending: Arc<tokio::sync::RwLock<()>>,
     /// One place for each password recovery being worked on.
     recovering: Arc<tokio::sync::Semaphore>,
     /// Who has asked for a link lately.
@@ -167,9 +169,10 @@ impl App {
             koreader: koreader::Sync::default(),
             streams: streams::Streams::default(),
             content: content::Content::new(&config, plugins.clone())?,
-            webhooks: webhooks::Webhooks::new(&config)?,
+            webhooks: webhooks::Webhooks::new(&config, db.clone())?,
             plugins,
-            mail: email::Mailer::new(&config)?,
+            mail: email::Mailer::new(&config, db.clone())?,
+            sending: Arc::default(),
             recovering: Arc::new(tokio::sync::Semaphore::new(8)),
             recoveries: auth::Limiter::default(),
             config,
@@ -177,7 +180,7 @@ impl App {
         });
         tokio::spawn(webhooks::work(Arc::downgrade(&app)));
         tokio::spawn(plugins::schedule(Arc::downgrade(&app)));
-        ereaders::forget_interrupted(&app).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+        ereaders::recover(&app).await.map_err(|e| anyhow::anyhow!("{e}"))?;
         email::start(&app);
         let recovered = app.jobs.recover().await?;
         if recovered > 0 {
@@ -203,6 +206,14 @@ impl App {
             tokio::spawn(watch::run(Arc::downgrade(&app)));
         }
         Ok(app)
+    }
+
+    /// Waits a while for mail and webhooks that are on their way, so that they are not sent
+    /// again by the next run. Call once the jobs are shut down, which stops new ones.
+    pub async fn finish_sending(&self) {
+        if tokio::time::timeout(std::time::Duration::from_secs(8), self.sending.write()).await.is_err() {
+            tracing::warn!("something was still being sent; it may be sent again");
+        }
     }
 
     /// Writes down what is only held in memory. Call before closing the database.

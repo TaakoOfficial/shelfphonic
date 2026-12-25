@@ -107,12 +107,17 @@ On an audiobook's page, **Audiobook tools** opens one of its audiobook editions.
 - **Combine into one M4B** makes a single file with chapters, details and the cover. The audio is
   encoded again; **Even out the loudness** helps when tracks differ in volume.
 - **Write details into copies** keeps each track's audio as it is and writes details, chapters and
-  the cover into a copy of it. Ogg, Opus and WAV copies get no cover.
+  the cover into a copy of it. Ogg, Opus and WAV copies get no cover. Nothing can be written into
+  WMA files; combine those into an M4B instead.
 
 Save your edits before making files. Large books take a while: **Recent work** shows how far a job
 is and lets you cancel it. New files go to a folder named after the author and title in the
 [output folder](configuration/README.md#output-folder), and nothing there is ever replaced. You can
-download them if you also have *Download files*. The server doesn't delete them.
+download them if you also have *Download files*. **Delete these files** removes what a job made; your
+own files, and anything you added to that folder yourself, stay.
+
+Administrators see everything that was made, including files of books that have since been removed,
+under **Settings, Made files**, with the space it takes, and can delete it there.
 
 ### Looking up details
 
@@ -170,6 +175,10 @@ It also shows your collection, recently added books and a shelf for each library
 section with nothing in it is left out. Everything comes from your own server and only from
 libraries you can open.
 
+Choose **Not interested** under a recommendation to stop it being suggested to you. **Undo** brings
+it back straight away, and **Arrange** lists every book you have dismissed, each with **Suggest
+again**. This changes nothing about the book, and nothing for other accounts.
+
 Choose **Arrange** to move sections up and down or hide them, then **Save**. The arrangement belongs
 to your account, so it is the same in every browser. **Use the usual layout** puts it back.
 
@@ -196,6 +205,11 @@ If your browser can't play a file, the server converts it to MP3 as you listen, 
 you're at. Jumping takes a moment longer then. Nothing extra is stored, and the file is never
 changed. If converting fails too, or too many are being converted at once, the player says so and
 offers the file. Apps and downloads always get the original.
+
+**WMA.** No browser or phone plays Windows Media Audio, so these files are converted from the start,
+in the browser and in apps, and need converting to be turned on. They can't be kept in the browser
+for playing without a connection. Files with copy protection (DRM), as older shops and library
+lending sold them, can be listed but not played.
 
 A book in several files can be downloaded in one go: open its list of files and choose **Download
 all as one ZIP**. It is made while it is sent, so the browser can't say how long it will take, and
@@ -727,7 +741,9 @@ webhook shows how its last delivery went.
 
 An address on your own network, or one that uses plain http, must be listed in
 [`SHELFPHONIC_WEBHOOK_ALLOW`](configuration/README.md). A delivery that fails is tried twice more,
-after 2 and then 10 seconds, and then given up; a restart loses what was waiting.
+after 2 and then 10 seconds, and then given up. What is waiting is kept when the server restarts,
+for up to a day. A receiver may occasionally get a delivery twice, for instance after a crash;
+the `id` is the same both times.
 
 Each delivery is a `POST` of JSON:
 
@@ -817,8 +833,11 @@ port, a user name and password if it asks for them, and the address mail comes f
 The password is stored encrypted and never shown again. Changing the server, port, security or
 user name asks for it again.
 
-Mail waits in memory. A failure that may pass is tried twice more; a restart loses what was
-waiting.
+A failure that may pass is tried twice more. Waiting mail and books are kept when the server
+restarts: a password reset link for up to 30 minutes, an address code for an hour, and everything
+else for a day. A crash can make a message arrive twice. A book the mail server was in the middle
+of taking is not sent again by itself: **Sent lately** says it may or may not have arrived, and you
+can send it once more.
 
 ### Your email address
 

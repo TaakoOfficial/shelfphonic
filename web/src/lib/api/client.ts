@@ -16,6 +16,7 @@ export type ReadingProgress = Schemas['ReadingProgress'];
 export type Chapter = Schemas['Chapter'];
 export type AudiobookView = Schemas['AudiobookView'];
 export type AudioJob = Schemas['AudioJob'];
+export type MadeFiles = Schemas['MadeFiles'];
 export type Progress = Schemas['Progress'];
 export type Library = Schemas['Library'];
 export type NewS3 = Schemas['NewS3'];

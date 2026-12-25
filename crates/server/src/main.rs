@@ -153,7 +153,9 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     app.jobs.shutdown().await;
     let _ = stop.send(());
     // An open audio stream could hold the server for hours; don't wait for it.
-    if let Ok(result) = tokio::time::timeout(Duration::from_secs(8), server).await {
+    let (served, ()) =
+        tokio::join!(tokio::time::timeout(Duration::from_secs(8), server), app.finish_sending());
+    if let Ok(result) = served {
         result??;
     }
     app.save_counts().await;

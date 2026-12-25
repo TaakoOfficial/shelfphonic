@@ -18,6 +18,7 @@ services:
       SHELFPHONIC_MEDIA_ROOTS: /books
       # Where the audiobook tools write. /output for the folder above; empty for /data/output.
       SHELFPHONIC_OUTPUT_DIR: ${SHELFPHONIC_OUTPUT_DIR:-}
+      SHELFPHONIC_OUTPUT_MAX_BYTES: ${SHELFPHONIC_OUTPUT_MAX_BYTES:-0}
       # Set the interval to 24 for daily database snapshots in /data/backups.
       SHELFPHONIC_BACKUP_INTERVAL_HOURS: ${SHELFPHONIC_BACKUP_INTERVAL_HOURS:-0}
       SHELFPHONIC_BACKUP_KEEP: ${SHELFPHONIC_BACKUP_KEEP:-7}

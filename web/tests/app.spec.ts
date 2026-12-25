@@ -3089,6 +3089,48 @@ test('suggests from your own books, and lets you arrange the home page', async (
 		await page.getByRole('button', { name: 'Arrange' }).click();
 		await page.getByRole('button', { name: 'Use the usual layout' }).click();
 		await expect(page.getByRole('heading', { name: 'Your collection' })).toBeVisible();
+
+		// A shared genre makes one book worth suggesting, until it is turned down.
+		const shared: { items: { id: string }[] } = await books.get('/works?q=Dracula');
+		const other = shared.items[0]!.id;
+		const tag = async (genres: string[]) => {
+			for (const id of [books.first.id, other]) {
+				await request.patch(`/api/v1/works/${id}`, { headers: books.headers, data: { genres } });
+			}
+		};
+		await tag(['Curious']);
+		try {
+			await page.reload();
+			const suggested = page.getByRole('list', { name: 'Recommended for you' });
+			const decline = suggested.getByRole('button', { name: 'Not interested in Dracula' });
+			await decline.click();
+			await expect(page.getByRole('status').filter({ hasText: 'suggested' })).toContainText(
+				'Dracula'
+			);
+			const undo = page.getByRole('button', { name: 'Undo' });
+			await expect(undo).toBeFocused();
+			await expect(decline).toHaveCount(0);
+			await accessible(page);
+			await undo.press('Enter');
+			await expect(decline).toBeVisible();
+
+			// Turned down again, and taken back later from where the page is arranged.
+			await decline.click();
+			await expect(decline).toHaveCount(0);
+			await page.reload();
+			await expect(decline).toHaveCount(0);
+			await page.getByRole('button', { name: 'Arrange' }).click();
+			await page.setViewportSize({ width: 320, height: 800 });
+			const again = page.getByRole('button', { name: 'Suggest again: Dracula' });
+			await expect(again).toBeVisible();
+			expect(await sideways(page)).toBeLessThanOrEqual(0);
+			await accessible(page);
+			await again.click();
+			await expect(decline).toBeVisible();
+			await page.setViewportSize({ width: 1280, height: 720 });
+		} finally {
+			await tag([]);
+		}
 	} finally {
 		await request.delete('/api/v1/home/layout', { headers: books.headers });
 		await books.undo();
@@ -3233,9 +3275,10 @@ test('sends email: a test, books to an e-reader, and a forgotten password', asyn
 		await narrow();
 
 		const reset = await mail.letter('forgetful@example.com', '/reset-password#');
-		const link = /http:\/\/localhost:14284\/reset-password#\S+/.exec(reset)![0];
+		const address = `http://localhost:${process.env.E2E_PORT ?? '14284'}/reset-password`;
+		const link = new RegExp(`${address}#\\S+`).exec(reset)![0];
 		await page.goto(link);
-		await expect(page).toHaveURL('http://localhost:14284/reset-password');
+		await expect(page).toHaveURL(address);
 		await narrow();
 		const changed = 'another horse entirely';
 		await page.getByLabel('New password', { exact: true }).fill(changed);
@@ -3301,6 +3344,22 @@ test('edits chapters and track order, and makes one file from the tracks', async
 	await page.setViewportSize({ width: 320, height: 800 });
 	expect(await sideways(page)).toBeLessThanOrEqual(0);
 	await accessible(page);
+
+	// An administrator sees what was made across all books.
+	const tools = page.url();
+	await page.goto('/settings/made-files');
+	await expect(page.getByText('Alice.m4b')).toBeVisible();
+	await expect(page.getByText(/in 1 folder/)).toBeVisible();
+	expect(await sideways(page)).toBeLessThanOrEqual(0);
+	await accessible(page);
+	await page.goto(tools);
+
+	await page.getByRole('button', { name: 'Delete these files: Combine into one M4B' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+	await expect(download).toBeHidden();
+	await page.goto('/settings/made-files');
+	await expect(page.getByText(/in 0 folders/)).toBeVisible();
+	await page.goto(tools);
 
 	// Both edits can be given back to the files.
 	const restore = async (section: string) => {

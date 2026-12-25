@@ -19,7 +19,7 @@ mod produce;
 pub use produce::{BYTES_PER_SAMPLE, Container, Encode, Mux, SAMPLE_RATE, metadata_chapters};
 
 /// Only plain audio containers. Playlist-style demuxers could open other files.
-const DEMUXERS: &str = "mov,mp3,flac,ogg,wav,aac";
+const DEMUXERS: &str = "mov,mp3,flac,ogg,wav,aac,asf";
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// Far more than a segment of seconds comes to.
 const MAX_SEGMENT: u64 = 8 * 1024 * 1024;

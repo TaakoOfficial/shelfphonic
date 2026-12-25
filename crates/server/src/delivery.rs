@@ -41,6 +41,14 @@ pub async fn cover_image(
     Ok((headers, bytes).into_response())
 }
 
+const WMA: &str = "audio/x-ms-wma";
+
+/// Whether no browser or phone plays audio of this type as it is, so that it has to be
+/// converted. Takes what [`content_type`] gives.
+pub fn needs_conversion(content_type: &str) -> bool {
+    content_type == WMA
+}
+
 pub fn content_type(format: &str) -> &'static str {
     match format {
         "mp3" => "audio/mpeg",
@@ -49,6 +57,7 @@ pub fn content_type(format: &str) -> &'static str {
         "aac" => "audio/aac",
         "ogg" | "opus" => "audio/ogg",
         "wav" => "audio/wav",
+        "wma" => WMA,
         "epub" | "kepub" => "application/epub+zip",
         "pdf" => "application/pdf",
         "cbz" => "application/vnd.comicbook+zip",

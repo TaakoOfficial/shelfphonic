@@ -15,6 +15,7 @@
 					{ href: '/settings/people', label: 'People' },
 					{ href: '/settings/sign-in', label: 'Sign-in provider' },
 					{ href: '/settings/import', label: 'Import' },
+					{ href: '/settings/made-files', label: 'Made files' },
 					{ href: '/settings/mail', label: 'Mail server' },
 					{ href: '/settings/webhooks', label: 'Webhooks' },
 					{ href: '/settings/plugins', label: 'Plugins' }

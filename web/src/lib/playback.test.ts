@@ -71,7 +71,17 @@ function answer(path: string, id: string) {
 		narrators: [],
 		chapters: [],
 		duration_ms: 100_000,
-		files: [{ id: `f-${id}`, name: '1.mp3', format: 'mp3', duration_ms: 100_000 }],
+		files: [
+			id === 'wma'
+				? {
+						id: `f-${id}`,
+						name: '1.wma',
+						format: 'wma',
+						duration_ms: 100_000,
+						needs_conversion: true
+					}
+				: { id: `f-${id}`, name: '1.mp3', format: 'mp3', duration_ms: 100_000 }
+		],
 		progress
 	};
 	const work = { id, title: id, authors: [], series: [], cover: null, editions: [edition] };
@@ -123,6 +133,24 @@ afterEach(() => {
 	player.close();
 	vi.clearAllMocks();
 	vi.useRealTimers();
+});
+
+describe('a format no browser plays', () => {
+	it('asks for it converted from the start, and again from wherever it jumps to', async () => {
+		await player.open('wma');
+		expect(speaker.src).toBe('/api/v1/files/f-wma/converted?start_ms=0');
+		hear(5);
+		player.seek(40_000);
+		expect(speaker.src).toBe('/api/v1/files/f-wma/converted?start_ms=40000');
+		hear(2);
+		expect(player.position).toBe(42_000);
+	});
+
+	it('leaves other books as they are afterwards', async () => {
+		await player.open('wma');
+		await player.open('a');
+		expect(speaker.src).toBe('/api/v1/files/f-a/stream');
+	});
 });
 
 describe('stepping back', () => {

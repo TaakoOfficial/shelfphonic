@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { ArrowDown, ArrowUp } from '@lucide/svelte';
-	import { api, ok } from '#lib/api/client.ts';
+	import { onMount, tick } from 'svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { api, ok, type WorkSummary } from '#lib/api/client.ts';
+	import { names } from '#lib/format.ts';
 	import { moved, sectionNames, type Section } from '#lib/home.ts';
 	import { Task } from '#lib/task.svelte.ts';
 	import Notice from './Notice.svelte';
@@ -17,6 +20,28 @@
 	let draft = $state.raw(sections.map((s) => ({ ...s })));
 	let said = $state('');
 	const task = new Task();
+
+	let dismissed = $state.raw<WorkSummary[]>([]);
+	let turnedDown = $state<HTMLElement>();
+	const restoring = new Task();
+	onMount(() => {
+		void restoring.run(async () => (dismissed = await ok(api.GET('/api/v1/home/dismissed'))));
+	});
+
+	/** Lets a book be suggested again, which the page shows at once. */
+	async function restore(work: WorkSummary) {
+		const done = await restoring.run(async () => {
+			await ok(
+				api.DELETE('/api/v1/home/dismissed/{work_id}', { params: { path: { work_id: work.id } } })
+			);
+			dismissed = dismissed.filter((d) => d.id !== work.id);
+			await invalidateAll();
+		}, `${work.title} can be suggested again.`);
+		if (!done) return;
+		// The button pressed is gone.
+		await tick();
+		turnedDown?.focus();
+	}
 
 	function move(index: number, by: -1 | 1) {
 		const next = moved(draft, index, by);
@@ -79,6 +104,33 @@
 		{/each}
 	</ol>
 	<p class="sr-only" role="status">{said}</p>
+	{#if dismissed.length > 0 || restoring.done}
+		<h3 class="mt-4 text-sm font-semibold" tabindex="-1" bind:this={turnedDown}>
+			Books not suggested to you
+		</h3>
+		<ul class="mt-1 max-w-lg" aria-label="Books not suggested to you">
+			{#each dismissed as work (work.id)}
+				<li class="flex items-center gap-3 border-t border-line py-1.5">
+					<a class="min-w-0 flex-1 break-words hover:underline" href="/book/{work.id}">
+						{work.title}
+						{#if work.authors.length > 0}
+							<span class="block text-sm text-soft">{names(work.authors)}</span>
+						{/if}
+					</a>
+					<button
+						class="button shrink-0"
+						aria-label="Suggest again: {work.title}"
+						disabled={restoring.busy}
+						onclick={() => restore(work)}
+					>
+						Suggest again
+					</button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	<p class="mt-1 text-sm text-soft" role="status">{restoring.done}</p>
+	{#if restoring.error}<Notice>{restoring.error}</Notice>{/if}
 	{#if task.error}<Notice>{task.error}</Notice>{/if}
 	<div class="mt-4 flex flex-wrap gap-2">
 		<button class="button button-main" disabled={task.busy} onclick={save}>Save</button>

@@ -5,6 +5,7 @@
 use crate::db;
 use crate::db::{Conn, QueryBuilder};
 pub mod jobs;
+pub mod made;
 mod produce;
 mod report;
 

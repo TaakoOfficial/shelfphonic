@@ -95,6 +95,24 @@ async fn fill(server: &Server) {
     server.post("/lists", body).await.ok();
 }
 
+/// Rows waiting in each queue, written straight in so that nothing takes them up.
+async fn queue_something(server: &Server) {
+    for statement in [
+        "INSERT INTO webhooks (id, name, url, secret, events, enabled, created_at)
+         VALUES ('w', 'Hook', x'00ff', x'01', '[]', FALSE, 1)",
+        "INSERT INTO webhook_deliveries (id, webhook_id, event, body, attempts, created_at)
+         VALUES ('d', 'w', 'books.added', '{}', 2, 1)",
+        "INSERT INTO outgoing_letters (id, kind, sealed, attempts, created_at, expires_at)
+         VALUES ('l', 'password reset', x'000102', 1, 1, 2)",
+        "INSERT INTO ereader_sends (id, user_id, edition_id, title, device, address, state,
+                                    created_at, attempts, handed_over)
+         SELECT 's', id, 'e', 'T', 'D', 'a@example.com', 'sending', 1, 2, TRUE FROM users
+         WHERE username = 'admin'",
+    ] {
+        db::query(statement).execute(&server.inner.db.write).await.unwrap();
+    }
+}
+
 /// What a person sees of it.
 async fn seen(server: &Server, token: &str) -> Value {
     let mut all = Vec::new();
@@ -144,6 +162,7 @@ async fn an_installation_moves_to_postgresql_and_back_with_nothing_lost() {
     let Some(database) = Database::create().await else { return };
     let from = Server::on_sqlite().await;
     fill(&from).await;
+    queue_something(&from).await;
     let before = seen(&from, &from.admin).await;
     let outside = tempfile::tempdir().unwrap();
     let original = outside.path().join("sqlite.db");
@@ -160,6 +179,10 @@ async fn an_installation_moves_to_postgresql_and_back_with_nothing_lost() {
     let expected = contents(&original).await;
     assert!(expected["users"].len() == 2 && !expected["progress"].is_empty(), "{expected:?}");
     assert_eq!(contents(&again).await, expected);
+    // What waits to be sent moves too.
+    for table in ["outgoing_letters", "webhook_deliveries", "ereader_sends"] {
+        assert_eq!(expected[table].len(), 1, "{table}");
+    }
 
     // And back to SQLite.
     let back = outside.path().join("back.db");

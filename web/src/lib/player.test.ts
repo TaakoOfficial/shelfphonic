@@ -14,6 +14,7 @@ const file = (id: string, duration_ms: number | null) => ({
 	name: `${id}.mp3`,
 	format: 'mp3',
 	size: 1,
+	needs_conversion: false,
 	duration_ms
 });
 

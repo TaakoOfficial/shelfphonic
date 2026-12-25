@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { instance } from '#lib/instance.svelte.ts';
 	import { ArrowDown, ArrowLeft, ArrowUp, Download, Plus, Trash2 } from '@lucide/svelte';
 	import { api, ok, type AudioJob, type AudiobookView } from '#lib/api/client.ts';
@@ -97,6 +98,23 @@
 		completed: 'Done',
 		failed: 'Failed',
 		cancelled: 'Cancelled'
+	};
+
+	let deleting = $state<AudioJob>();
+	let confirmDelete: ReturnType<typeof Confirm>;
+	async function askDelete(job: AudioJob) {
+		deleting = job;
+		await tick();
+		confirmDelete.open();
+	}
+	const deleteFiles = () => {
+		const job = deleting;
+		if (!job) return;
+		void working.run(async () => {
+			const params = { path: { id: job.id } };
+			await ok(api.DELETE('/api/v1/audio-jobs/{id}/files', { params }));
+			await reload();
+		});
 	};
 
 	let restoreChapters: ReturnType<typeof Confirm>;
@@ -363,6 +381,14 @@
 									</li>
 								{/each}
 							</ul>
+							<button
+								class="button button-danger mt-2"
+								aria-label="Delete these files: {labels[job.kind]}"
+								disabled={working.busy}
+								onclick={() => askDelete(job)}
+							>
+								Delete these files
+							</button>
 						{/if}
 					</li>
 				{/each}
@@ -371,6 +397,13 @@
 	{/if}
 </div>
 
+<Confirm
+	bind:this={confirmDelete}
+	title="Delete these files?"
+	body="The files this work made are deleted from the server. Your original files are not touched."
+	action="Delete"
+	onconfirm={deleteFiles}
+/>
 <Confirm
 	bind:this={restoreChapters}
 	title="Restore chapters?"

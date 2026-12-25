@@ -228,6 +228,8 @@ fn audio(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(audiobooks::job))
         .routes(routes!(audiobooks::cancel))
         .routes(routes!(audiobooks::output))
+        .routes(routes!(audiobooks::delete_output))
+        .routes(routes!(audiobooks::made_files, audiobooks::delete_made))
 }
 
 fn personal(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
@@ -274,6 +276,8 @@ fn discovery(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(home::layout, home::save_layout, home::reset_layout))
         .routes(routes!(home::next_in_series))
         .routes(routes!(home::recommendations))
+        .routes(routes!(home::dismissed))
+        .routes(routes!(home::dismiss, home::restore))
         .routes(routes!(home::favourites))
         .routes(routes!(home::new_episodes))
         .routes(routes!(smart::all, smart::create))
@@ -410,6 +414,7 @@ mod tests {
             "fonts",
             "imports",
             "instance",
+            "made-files",
             "oidc",
             "plugins",
             "setup",

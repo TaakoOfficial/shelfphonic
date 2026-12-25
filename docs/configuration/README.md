@@ -84,9 +84,14 @@ What differs from SQLite:
 
 The [audiobook tools](../user-guide.md#audiobook-tools) write every new file below this folder, as
 `Author/Title [id]`, and replace nothing. A folder you set must already exist and be writable by
-the server; the default is made at start. The server never removes what is there, and there is no
-limit on its size, so give a large library a disk with room. A new file needs about as much space
-as the book, and a little more while it is made.
+the server; the default is made at start. The server removes what it made there only when somebody
+asks it to, under the book's audiobook tools or **Settings, Made files**. A new file needs about as
+much space as the book, and a little more while it is made.
+
+`SHELFPHONIC_OUTPUT_MAX_BYTES` (default `0`, no limit) is the most that made files may take in all,
+in bytes: for 50 GB, `50000000000`. A job that would not fit is refused, going by the size expected
+of it, and what was actually made is checked again before it is kept. Files still being made are not
+counted. A hosting limit on stored bytes, where one is set, applies as well.
 
 In Docker, mount a folder and name it, for example `./made:/output` under `volumes` and
 `SHELFPHONIC_OUTPUT_DIR=/output`. Keep it outside your library folders unless you want the next

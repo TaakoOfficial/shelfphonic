@@ -38,7 +38,7 @@ pub(super) async fn work(app: Weak<App>) {
                 }
                 Err(error) => {
                     if !std::mem::replace(&mut failing, true) {
-                        app.webhooks.emit(Event::BackupFailed, serde_json::json!({}));
+                        app.webhooks.emit(Event::BackupFailed, serde_json::json!({})).await;
                     }
                     app.backups.failures.fetch_add(1, Ordering::Relaxed);
                     tracing::error!(error = %format_args!("{error:#}"), "scheduled backup failed, retrying in five minutes");

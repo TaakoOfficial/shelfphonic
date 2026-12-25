@@ -1,38 +1,44 @@
 //! Outgoing mail. See ADR 0041.
 //!
-//! [`Mailer::post`] and [`Mailer::post_book`] never wait: they put work on a bounded queue,
-//! so that whatever caused a message is not delayed by the mail server. Letters and books
-//! have queues of their own, so that a large book does not hold up a link someone is waiting
-//! for. Nothing queued survives a restart.
+//! [`Mailer::post`] writes a letter down and returns, so that whatever caused it is not
+//! delayed by the mail server. Letters and books are sent by tasks of their own, so that a
+//! large book does not hold up a link someone is waiting for. What is waiting is in the
+//! database, so a restart loses none of it.
 
 use crate::db;
 pub mod message;
 pub mod notify;
 pub mod smtp;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use shelfphonic_storage::Outbound;
 use sqlx::FromRow;
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Notify, Semaphore};
 use utoipa::ToSchema;
 
 use crate::App;
+use crate::auth::recovery::LINK_MINUTES;
 use crate::config::Config;
-use crate::db::now_ms;
+use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
 use crate::secrets::Secrets;
 use smtp::{Failure, Security, Server};
 
-const LETTERS_WAITING: usize = 500;
-const BOOKS_WAITING: usize = 20;
+const LETTERS_WAITING: i64 = 500;
+pub const BOOKS_WAITING: i64 = 20;
+/// How long a letter or a book may wait to be sent. It also bounds what a restored backup
+/// sends again.
+pub const GOOD_FOR_MS: i64 = 24 * 60 * 60 * 1000;
+/// How long a code to confirm an address works.
+const CODE_GOOD_FOR_MS: i64 = 60 * 60 * 1000;
 /// Letters on their way at once.
 const AT_ONCE: usize = 2;
 /// Waits before the second and third attempts.
-const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(10)];
+pub const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(10)];
 /// For the whole of one letter, and of one book.
 const LETTER_WITHIN: Duration = Duration::from_secs(30);
 pub const BOOK_WITHIN: Duration = Duration::from_secs(5 * 60);
@@ -50,6 +56,18 @@ pub struct Letter {
     pub to: String,
     pub subject: String,
     pub text: String,
+}
+
+/// What of a letter is sealed while it waits.
+#[derive(Serialize, Deserialize)]
+struct Sealed {
+    to: String,
+    subject: String,
+    text: String,
+}
+
+fn letter_owner(id: &str) -> String {
+    format!("letter:{id}")
 }
 
 #[derive(FromRow)]
@@ -112,40 +130,67 @@ pub struct Ready {
 }
 
 pub struct Mailer {
+    db: Db,
     secrets: Secrets,
     pub outbound: Outbound,
-    letters: mpsc::Sender<Letter>,
-    books: mpsc::Sender<String>,
-    /// Taken by the tasks that send.
-    receivers: Mutex<Option<(mpsc::Receiver<Letter>, mpsc::Receiver<String>)>>,
+    /// Say that there is something new to send.
+    letters: Arc<Notify>,
+    books: Arc<Notify>,
     notices: Mutex<HashMap<String, (Instant, u32)>>,
 }
 
 impl Mailer {
-    pub fn new(config: &Config) -> anyhow::Result<Self> {
-        let (letters, waiting_letters) = mpsc::channel(LETTERS_WAITING);
-        let (books, waiting_books) = mpsc::channel(BOOKS_WAITING);
+    pub fn new(config: &Config, db: Db) -> anyhow::Result<Self> {
         Ok(Self {
+            db,
             secrets: Secrets::new(&config.secrets_key_path())?,
             outbound: Outbound::new(config.smtp_networks()?),
-            letters,
-            books,
-            receivers: Mutex::new(Some((waiting_letters, waiting_books))),
+            letters: Arc::default(),
+            books: Arc::default(),
             notices: Mutex::default(),
         })
     }
 
-    /// Never waits and never fails: whatever caused the letter carries on regardless.
-    pub fn post(&self, letter: Letter) {
+    /// Never fails and never waits for the mail server: whatever caused the letter carries on
+    /// regardless. Must not be called while a write transaction is open.
+    pub async fn post(&self, letter: Letter) {
         let kind = letter.kind;
-        if self.letters.try_send(letter).is_err() {
-            tracing::warn!(kind, "too many letters are waiting; one was dropped");
+        match self.keep(letter).await {
+            Ok(true) => self.letters.notify_one(),
+            Ok(false) => tracing::warn!(kind, "too many letters are waiting; one was dropped"),
+            Err(error) => tracing::error!(kind, %error, "cannot queue a letter"),
         }
     }
 
-    /// Queues the sending recorded under this id. False if there is no room.
-    pub fn post_book(&self, send_id: &str) -> bool {
-        self.books.try_send(send_id.to_owned()).is_ok()
+    /// False if there is no room.
+    async fn keep(&self, letter: Letter) -> anyhow::Result<bool> {
+        let id = new_id();
+        let now = now_ms();
+        let good_for = match letter.kind {
+            "password reset" => LINK_MINUTES * 60 * 1000,
+            "address confirmation" => CODE_GOOD_FOR_MS,
+            _ => GOOD_FOR_MS,
+        };
+        let held = Sealed { to: letter.to, subject: letter.subject, text: letter.text };
+        let sealed = self.secrets.seal(&serde_json::to_vec(&held)?, &letter_owner(&id))?;
+        let added = db::query(
+            "INSERT INTO outgoing_letters (id, kind, sealed, created_at, expires_at)
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM outgoing_letters) < ?6",
+        )
+        .bind(&id)
+        .bind(letter.kind)
+        .bind(sealed)
+        .bind(now)
+        .bind(now + good_for)
+        .bind(LETTERS_WAITING)
+        .execute(&self.db.write)
+        .await?;
+        Ok(added.rows_affected() > 0)
+    }
+
+    /// Says that a sending of a book has been recorded.
+    pub fn post_book(&self) {
+        self.books.notify_one();
     }
 
     /// Counts one more notification for an account and says whether it is within the day's
@@ -342,7 +387,7 @@ pub async fn test(app: &App, to: &str) -> Result<Option<String>> {
 }
 
 /// One attempt at a letter. None if there is nothing more to try.
-async fn attempt(app: &App, letter: &Letter) -> std::result::Result<(), Failure> {
+async fn attempt(app: &App, letter: &Sealed) -> std::result::Result<(), Failure> {
     let ready = match current(app).await {
         Ok(Some(ready)) => ready?,
         // Turned off since it was queued.
@@ -355,61 +400,114 @@ async fn attempt(app: &App, letter: &Letter) -> std::result::Result<(), Failure>
     smtp::send(&app.mail.outbound, &ready.server, &message, LETTER_WITHIN).await
 }
 
-/// Runs `once` until it succeeds, can't be helped by trying again, or has run three times.
-pub async fn with_retries<F, Fut>(mut once: F) -> std::result::Result<(), Failure>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = std::result::Result<(), Failure>>,
-{
-    let mut waits = RETRY_AFTER.iter();
-    loop {
-        let failure = match once().await {
-            Ok(()) => return Ok(()),
-            Err(failure) => failure,
-        };
-        match waits.next() {
-            Some(wait) if failure.again() => tokio::time::sleep(*wait).await,
-            _ => return Err(failure),
-        }
-    }
+async fn discard(app: &App, id: &str) -> Result<()> {
+    db::query("DELETE FROM outgoing_letters WHERE id = ?").bind(id).execute(&app.db.write).await?;
+    Ok(())
 }
 
-async fn deliver(app: Weak<App>, letter: Letter) {
-    let sent = with_retries(|| async {
-        match app.upgrade() {
-            Some(app) if !app.jobs.is_stopping() => attempt(&app, &letter).await,
-            _ => Ok(()),
-        }
-    })
-    .await;
-    if let Err(failure) = sent {
-        tracing::warn!(kind = letter.kind, error = %failure.detailed(), "a letter could not be sent");
+/// One attempt at a waiting letter. How long to wait before the next, if there is to be one.
+async fn step(app: &Arc<App>, id: &str) -> Result<Option<Duration>> {
+    if app.jobs.is_stopping() {
+        return Ok(None);
     }
-}
-
-/// Sends what is queued, until the server is gone.
-pub fn start(app: &Arc<App>) {
-    let Some((mut letters, mut books)) =
-        app.mail.receivers.lock().unwrap_or_else(PoisonError::into_inner).take()
-    else {
-        return;
+    let row: Option<(String, Vec<u8>, i64, i64)> =
+        db::query_as("SELECT kind, sealed, attempts, expires_at FROM outgoing_letters WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&app.db.read)
+            .await?;
+    let Some((kind, sealed, attempts, expires_at)) = row else { return Ok(None) };
+    let letter = app
+        .mail
+        .secrets
+        .open(&sealed, &letter_owner(id))
+        .and_then(|held| serde_json::from_slice::<Sealed>(&held).ok());
+    if letter.is_none() {
+        tracing::warn!(kind, "a waiting letter can't be read; secrets.key is missing or was replaced");
+    }
+    // All its attempts may have been used by runs that ended without saying how they went.
+    let spent = attempts > RETRY_AFTER.len() as i64 || now_ms() > expires_at;
+    let Some(letter) = letter.filter(|_| !spent) else {
+        discard(app, id).await?;
+        return Ok(None);
     };
-    let weak = Arc::downgrade(app);
-    tokio::spawn(async move {
-        let places = Arc::new(Semaphore::new(AT_ONCE));
-        while let Some(letter) = letters.recv().await {
-            let Ok(place) = places.clone().acquire_owned().await else { return };
-            let app = weak.clone();
-            tokio::spawn(async move {
-                let _place = place;
-                deliver(app, letter).await;
-            });
+    // Held until the outcome is written down, which a shutdown waits for.
+    let _sending = app.sending.clone().read_owned().await;
+    let number = attempts + 1;
+    // Counted before it is made, so that one that brings the server down is not tried for ever.
+    db::query("UPDATE outgoing_letters SET attempts = ? WHERE id = ?")
+        .bind(number)
+        .bind(id)
+        .execute(&app.db.write)
+        .await?;
+    let Err(failure) = attempt(app, &letter).await else {
+        discard(app, id).await?;
+        return Ok(None);
+    };
+    let wait = usize::try_from(number - 1).ok().and_then(|n| RETRY_AFTER.get(n));
+    if let Some(wait) = wait.filter(|_| failure.again()) {
+        return Ok(Some(*wait));
+    }
+    tracing::warn!(kind, error = %failure.detailed(), "a letter could not be sent");
+    discard(app, id).await?;
+    Ok(None)
+}
+
+async fn deliver(app: Weak<App>, id: &str) {
+    loop {
+        let next = {
+            let Some(app) = app.upgrade() else { return };
+            step(&app, id).await
+        };
+        match next {
+            Ok(Some(wait)) => tokio::time::sleep(wait).await,
+            Ok(None) => return,
+            Err(error) => {
+                // Left where it is, and taken up again after a while.
+                tracing::warn!(%error, "cannot send a waiting letter");
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                return;
+            }
         }
-    });
-    let weak = Arc::downgrade(app);
-    tokio::spawn(async move {
-        while let Some(send_id) = books.recv().await {
-            crate::ereaders::deliver(&weak, &send_id).await;
-        }
-    });
+    }
+}
+
+/// Sends the waiting letters, oldest first, a few at a time.
+async fn send_letters(app: Weak<App>, wake: Arc<Notify>) {
+    let places = Arc::new(Semaphore::new(AT_ONCE));
+    let in_hand: Arc<Mutex<HashSet<String>>> = Arc::default();
+    loop {
+        let Ok(place) = places.clone().acquire_owned().await else { return };
+        let oldest: sqlx::Result<Vec<String>> = {
+            let Some(app) = app.upgrade() else { return };
+            if app.jobs.is_stopping() {
+                return;
+            }
+            db::query_scalar("SELECT id FROM outgoing_letters ORDER BY created_at, id LIMIT ?")
+                .bind(AT_ONCE as i64 + 1)
+                .fetch_all(&app.db.read)
+                .await
+        };
+        let next = oldest
+            .inspect_err(|error| tracing::error!(%error, "cannot read the waiting letters"))
+            .unwrap_or_default()
+            .into_iter()
+            .find(|id| in_hand.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone()));
+        let Some(id) = next else {
+            drop(place);
+            wake.notified().await;
+            continue;
+        };
+        let (app, in_hand) = (app.clone(), in_hand.clone());
+        tokio::spawn(async move {
+            let _place = place;
+            deliver(app, &id).await;
+            in_hand.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+        });
+    }
+}
+
+/// Sends what is waiting, beginning with what an earlier run left, until the server is gone.
+pub fn start(app: &Arc<App>) {
+    tokio::spawn(send_letters(Arc::downgrade(app), app.mail.letters.clone()));
+    tokio::spawn(crate::ereaders::work(Arc::downgrade(app), app.mail.books.clone()));
 }

@@ -12,13 +12,16 @@ use sqlx::FromRow;
 use tokio::sync::{Mutex, Notify};
 use utoipa::ToSchema;
 
-use super::{Loaded, load, produce, require_editor};
+use super::{Loaded, load, made, produce, require_editor};
 use crate::App;
 use crate::auth::Viewer;
 use crate::catalog::EditionStatus;
 use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
 use crate::jobs::{Control, JobState, Stop};
+
+pub(super) const OUTPUT_FULL: &str =
+    "The files made so far leave no room for this. An administrator can delete some of them.";
 
 /// Jobs that may wait at once, over all books.
 const MAX_WAITING: i64 = 20;
@@ -265,8 +268,11 @@ impl Queue {
             ));
         }
         if makes {
-            crate::instance::usage::check_room(app, made_size(&book, request.kind, request.bitrate_kbps))
-                .await?;
+            let size = made_size(&book, request.kind, request.bitrate_kbps);
+            crate::instance::usage::check_room(app, size).await?;
+            if !made::fits(app, size).await? {
+                return Err(AppError::conflict("output_full", OUTPUT_FULL));
+            }
         }
         let waiting: i64 =
             db::query_scalar("SELECT COUNT(*) FROM audio_jobs WHERE state IN ('queued', 'running')")
@@ -341,6 +347,17 @@ impl Queue {
             }
         }
         drop(running);
+        self.row(id).await.map(AudioJob::from)
+    }
+
+    /// Removes the files a finished job made. The job stays in the list.
+    pub async fn delete_files(&self, app: &App, viewer: &Viewer, id: &str) -> Result<AudioJob> {
+        let job = self.get(viewer, id).await?;
+        if job.state != JobState::Completed {
+            return Err(AppError::conflict("job_unfinished", "This job has not finished."));
+        }
+        let names = job.files.into_iter().map(|f| f.name).collect();
+        made::delete_of_job(app, id, names).await?;
         self.row(id).await.map(AudioJob::from)
     }
 

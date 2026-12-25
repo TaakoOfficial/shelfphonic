@@ -106,6 +106,63 @@
         }
       }
     },
+    "/api/v1/audio-jobs/{id}/files": {
+      "delete": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Delete the files a job made. Only those the server made are removed.",
+        "operationId": "audiobooks_delete_output",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioJob"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/audio-jobs/{id}/files/{index}": {
       "get": {
         "tags": [
@@ -4915,6 +4972,80 @@
         }
       }
     },
+    "/api/v1/home/dismissed": {
+      "get": {
+        "tags": [
+          "home"
+        ],
+        "summary": "Books you asked not to be recommended, the latest first",
+        "operationId": "home_dismissed",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/home/dismissed/{work_id}": {
+      "put": {
+        "tags": [
+          "home"
+        ],
+        "summary": "Stop recommending a book to you",
+        "operationId": "home_dismiss",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "home"
+        ],
+        "summary": "Let a book be recommended again",
+        "operationId": "home_restore",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
     "/api/v1/home/favourites": {
       "get": {
         "tags": [
@@ -6601,6 +6732,91 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/made-files": {
+      "get": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Every folder of made files still on the server, and the limit on them. Administrators only.",
+        "operationId": "audiobooks_made_files",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeFiles"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "audiobooks"
+        ],
+        "summary": "Delete one folder of made files. Administrators only.",
+        "operationId": "audiobooks_delete_made",
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "As the list names it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeFiles"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -14382,6 +14598,65 @@
           }
         }
       },
+      "MadeFiles": {
+        "type": "object",
+        "required": [
+          "output_folder",
+          "size",
+          "folders"
+        ],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MadeFolder"
+            }
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The most they may take, if the server has a limit.",
+            "minimum": 0
+          },
+          "output_folder": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "MadeFolder": {
+        "type": "object",
+        "description": "A folder a job published.",
+        "required": [
+          "folder",
+          "size",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutputFile"
+            }
+          },
+          "folder": {
+            "type": "string",
+            "description": "Below the output folder, such as `Author/Title [id]`."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "MailPage": {
         "type": "object",
         "properties": {
@@ -14953,7 +15228,8 @@
           "id",
           "name",
           "format",
-          "size"
+          "size",
+          "needs_conversion"
         ],
         "properties": {
           "bitrate": {
@@ -14991,6 +15267,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "needs_conversion": {
+            "type": "boolean",
+            "description": "No browser or phone plays this as it is: ask for it converted, from `/converted` or\n`/hls`, instead of `/stream`."
           },
           "size": {
             "type": "integer",
