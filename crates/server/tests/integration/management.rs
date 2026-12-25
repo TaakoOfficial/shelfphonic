@@ -304,6 +304,8 @@ async fn conversions_for_listeners_are_limited() {
     let converted = with_audio(&server, 30).await.replace("/stream", "/converted");
     limit(&server, json!({ "max_conversions": 0 })).await;
     server.get(&converted).await.fails(404, "conversion_off");
+    let playlist = converted.replace("/converted", "/hls/output.m3u8");
+    server.get(&playlist).await.fails(404, "conversion_off");
     limit(&server, json!({ "max_conversions": 1 })).await;
     // Unread, so it goes on converting.
     let held = begin(&server, &converted).await;

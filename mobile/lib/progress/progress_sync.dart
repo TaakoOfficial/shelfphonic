@@ -14,7 +14,14 @@ const _unknownAge = 10 * 365 * 24 * 60 * 60 * 1000;
 
 /// The server's codes for a report it will never take. A 403 or 404 without one of these is
 /// from something in between, such as a proxy or a firewall.
-const _refusedForGood = {'edition_not_found', 'not_an_audiobook', 'invalid_progress'};
+const _refusedForGood = {'edition_not_found', 'not_an_audiobook', 'episode_not_found', 'invalid_progress'};
+
+/// What a place in an episode is kept under, apart from those in books.
+String episodeKey(String episodeId) => 'episode:$episodeId';
+
+String _path(String key) => key.startsWith('episode:')
+    ? '/episodes/${key.substring('episode:'.length)}/progress'
+    : '/editions/$key/progress';
 
 class Place {
   Place({
@@ -23,6 +30,7 @@ class Place {
     required this.heardAt,
     this.serverAt,
     this.pending = false,
+    this.durationMs,
   });
 
   Place.fromJson(Map<String, dynamic> json)
@@ -30,7 +38,8 @@ class Place {
       finished = json['finished'] as bool?,
       heardAt = json['heard_at'] as int,
       serverAt = json['server_at'] as int?,
-      pending = json['pending'] as bool;
+      pending = json['pending'] as bool,
+      durationMs = json['duration_ms'] as int?;
 
   final int positionMs;
 
@@ -46,12 +55,16 @@ class Place {
   /// Not yet sent.
   final bool pending;
 
+  /// The length of an episode as the player here measured it.
+  final int? durationMs;
+
   Map<String, dynamic> toJson() => {
     'position_ms': positionMs,
     'finished': finished,
     'heard_at': heardAt,
     'server_at': serverAt,
     'pending': pending,
+    'duration_ms': durationMs,
   };
 }
 
@@ -82,7 +95,7 @@ class ProgressSync {
   }
 
   /// Keeps a position and tries to send it.
-  Future<void> record(String editionId, int positionMs, {bool? finished}) {
+  Future<void> record(String editionId, int positionMs, {bool? finished, int? durationMs}) {
     _put(
       editionId,
       Place(
@@ -90,6 +103,7 @@ class ProgressSync {
         finished: finished,
         heardAt: _now().millisecondsSinceEpoch,
         pending: true,
+        durationMs: durationMs,
       ),
     );
     return flush();
@@ -116,9 +130,10 @@ class ProgressSync {
       final age = _now().millisecondsSinceEpoch - place.heardAt;
       Progress? held;
       try {
-        final answer = await api.put('/editions/$id/progress', {
+        final answer = await api.put(_path(id), {
           'position_ms': place.positionMs,
           'finished': ?place.finished,
+          'duration_ms': ?place.durationMs,
           'age_ms': age < 0 ? _unknownAge : age,
         });
         held = Progress.fromJson(answer as Map<String, dynamic>);
@@ -146,7 +161,7 @@ class ProgressSync {
     final kept = local(editionId);
     if (kept != null && kept.pending) return kept;
     try {
-      final answer = await api.get('/editions/$editionId/progress');
+      final answer = await api.get(_path(editionId));
       // It may have been listened to while the server was being asked.
       final since = local(editionId);
       if (since != null && since.pending) return since;

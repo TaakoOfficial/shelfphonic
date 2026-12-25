@@ -1,7 +1,7 @@
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use utoipa::{IntoParams, ToSchema};
 
 use super::podcasts::HistoryEpisode;
@@ -17,6 +17,19 @@ const PAGE: i64 = 50;
 
 /// What the web player calls itself in the history.
 pub(super) const PLAYER: &str = "Shelfphonic web";
+/// How the mobile app's `User-Agent` begins; what follows names the phone's system.
+const MOBILE: &str = "Shelfphonic mobile (";
+
+/// What reports its own listening here, the web app or ours for phones, as history shows it.
+pub(super) fn reporter(headers: &HeaderMap) -> Value {
+    let agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let (client, name) = match agent.strip_prefix(MOBILE) {
+        Some(rest) if rest.starts_with("ios)") => ("Shelfphonic mobile", "iOS"),
+        Some(rest) if rest.starts_with("android)") => ("Shelfphonic mobile", "Android"),
+        _ => (PLAYER, agent),
+    };
+    listening::device(&json!({ "clientName": client, "deviceName": name }))
+}
 
 #[derive(Serialize, ToSchema)]
 pub struct Day {
@@ -130,8 +143,7 @@ pub async fn report(
     headers: HeaderMap,
     Body(body): Body<ListeningReport>,
 ) -> Result<StatusCode> {
-    let agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
-    let device = listening::device(&json!({ "clientName": PLAYER, "deviceName": agent }));
+    let device = reporter(&headers);
     let now = now_ms();
     let ago = |age: i64| now.saturating_sub(age.max(0));
     let offline = Offline {

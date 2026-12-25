@@ -2,11 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:shelfphonic/api/errors.dart';
 import 'package:shelfphonic/api/models.dart';
 import 'package:shelfphonic/data/json_file.dart';
 import 'package:shelfphonic/downloads/downloads.dart';
 import 'package:shelfphonic/player/engine.dart';
+import 'package:shelfphonic/player/formats.dart';
 import 'package:shelfphonic/player/player_controller.dart';
 import 'package:shelfphonic/progress/progress_sync.dart';
 
@@ -255,6 +259,98 @@ void main() {
     await player.play();
     await pumpEventQueue();
     expect((engine.loads, engine.state.offsetMs, engine.state.playing), (2, 3000, true));
+  });
+
+  NowPlaying episode([int? listed]) =>
+      NowPlaying.episode(EpisodeDetail.fromJson(episodeDetailJson(durationMs: listed)));
+
+  test('an episode takes the length the player finds, and is finished at its end', () async {
+    await player.open(episode());
+    await pumpEventQueue();
+    expect(player.current!.timeline.known, isFalse);
+    expect(engine.sources.single.episode, isTrue);
+    engine.set(durationMs: 60000);
+    await pumpEventQueue();
+    expect(player.current!.timeline.durationMs, 60000);
+    await pass(const Duration(seconds: 10), offsetMs: 10000);
+    expect(reports.last['duration_ms'], 60000);
+    engine.set(status: EngineStatus.completed, offsetMs: 60000);
+    await pumpEventQueue();
+    expect((reports.last['position_ms'], reports.last['finished']), (60000, true));
+    expect(server.calls, contains('PUT /episodes/ep1/progress'));
+  });
+
+  test('an episode that stops short of its length is not taken as finished', () async {
+    await player.open(episode(90000));
+    await pumpEventQueue();
+    engine.set(durationMs: 60000);
+    await pass(const Duration(seconds: 3), offsetMs: 3000);
+    engine.set(status: EngineStatus.completed);
+    await pumpEventQueue();
+    expect(player.error, 'The episode stopped before its end. Press play to try again.');
+    expect(player.playing, isFalse);
+    expect(reports.last['position_ms'], 3000);
+    expect(reports.last.containsKey('finished'), isFalse);
+    await player.play();
+    await pumpEventQueue();
+    expect((engine.loads, engine.state.offsetMs), (2, 3000));
+  });
+
+  group('audio an iPhone cannot play', () {
+    NowPlaying ogg() {
+      final json = workJson();
+      for (final file in ((json['editions'] as List).single as Map)['files'] as List) {
+        (file as Map)['format'] = 'ogg';
+      }
+      final work = WorkDetail.fromJson(json);
+      return NowPlaying(work, work.editions.single);
+    }
+
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('is asked for converted, even if a copy is on the phone', () async {
+      final usual = server.answer;
+      server.answer = (request) =>
+          request.url.path.endsWith('output.m3u8') ? http.Response('#EXTM3U', 200) : usual(request);
+      await player.open(ogg());
+      await pumpEventQueue();
+      expect(engine.sources.map((s) => (s.converted, s.local)), [(true, null), (true, null)]);
+      expect(server.calls, contains('GET /files/f1/hls/output.m3u8'));
+      expect(player.playing, isTrue);
+    });
+
+    test('is explained when the server does not convert, and tried again on play', () async {
+      final usual = server.answer;
+      var off = true;
+      server.answer = (request) {
+        if (!request.url.path.endsWith('output.m3u8')) return usual(request);
+        return off ? failure(404, 'conversion_off') : http.Response('#EXTM3U', 200);
+      };
+      await player.open(ogg());
+      await pumpEventQueue();
+      expect(player.error, "This phone can't play OGG audio, and converting is turned off on the server.");
+      expect((engine.loads, player.playing), (0, false));
+
+      off = false;
+      await player.play();
+      await pumpEventQueue();
+      expect((engine.loads, engine.state.playing, player.error), (1, true, null));
+    });
+
+    test('is played as it is on Android', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await player.open(ogg());
+      await pumpEventQueue();
+      expect(engine.sources.map((s) => s.converted), [false, false]);
+    });
+  });
+
+  test('why audio could not be converted is said', () {
+    String why(Object error) => conversionRefusal(error, 'wma');
+    expect(why(ApiException(404, 'not_found', '')), contains("can't convert it for the app"));
+    expect(why(ApiException(404, 'not_on_server', '')), contains('its own copy of the episode'));
+    expect(why(Unreachable('')), contains('needs a connection'));
   });
 
   test('closing saves the place and gives up the stream', () async {

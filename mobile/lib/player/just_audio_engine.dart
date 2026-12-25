@@ -16,7 +16,7 @@ class JustAudioEngine implements PlayerEngine {
   }
 
   /// Where a file on the server is to be read from.
-  final Uri Function(String fileId, String format) _urlFor;
+  final Uri Function(EngineSource) _urlFor;
 
   /// Waited for before files are loaded, so that those addresses answer.
   final Future<void> Function() _prepare;
@@ -46,6 +46,7 @@ class JustAudioEngine implements PlayerEngine {
     },
     index: _player.currentIndex ?? 0,
     offsetMs: _player.position.inMilliseconds,
+    durationMs: _player.duration?.inMilliseconds,
   );
 
   @override
@@ -53,7 +54,7 @@ class JustAudioEngine implements PlayerEngine {
     await _prepare();
     _loaded = {
       for (final source in sources)
-        if (source.local == null) source: _urlFor(source.fileId, source.format),
+        if (source.local == null) source: _urlFor(source),
     };
     await _player.setAudioSources(
       [
@@ -68,7 +69,7 @@ class JustAudioEngine implements PlayerEngine {
   @override
   Future<bool> moved() async {
     await _prepare();
-    return _loaded.entries.any((e) => _urlFor(e.key.fileId, e.key.format) != e.value);
+    return _loaded.entries.any((e) => _urlFor(e.key) != e.value);
   }
 
   // `just_audio` completes this future only when playing stops.

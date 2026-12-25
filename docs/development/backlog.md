@@ -100,9 +100,12 @@ long multi-file books, token renewal while playing, downloads, and iOS after a l
 ~~Android Auto~~ (done, ADR 0047; **try it in the Desktop Head Unit and a car**: starting with the
 app closed, covers, voice, the chapter list, what Android 12 and older show). Open:
 CarPlay (needs Apple's entitlement), an Android Automotive OS build, limiting which apps may browse
-(needs a change in `audio_service`), ebook reading, podcasts, listening history, bookmarks, lists and the queue,
-converted audio, background downloads, keeping iOS downloads out of backups, release signing and
-stores.
+(needs a change in `audio_service`), background downloads, keeping iOS downloads out of backups,
+release signing and stores.
+~~Listening history, bookmarks, lists and the queue, podcasts, converted audio and reading EPUB, PDF
+and comics in the app~~ (done, ADR 0047; **try them on real phones**: converted audio on an iPhone,
+episodes, PDF drawing, which needs the native plugin, and large books). Open: highlights and search
+in the app's reader, podcasts in the car, and taking WMA files into libraries at all.
 
 ## Unscheduled
 

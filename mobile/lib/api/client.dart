@@ -361,6 +361,16 @@ class ApiClient {
     return body.isEmpty ? null : _json(body);
   }
 
+  Future<Object?> post(String path, Object json) async {
+    final body = await _call('POST', path, json: json);
+    return body.isEmpty ? null : _json(body);
+  }
+
+  Future<Object?> patch(String path, Object json) async {
+    final body = await _call('PATCH', path, json: json);
+    return body.isEmpty ? null : _json(body);
+  }
+
   Future<void> delete(String path) => _call('DELETE', path);
 
   /// A whole file held in memory, for covers.

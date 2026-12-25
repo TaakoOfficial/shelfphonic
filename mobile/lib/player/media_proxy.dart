@@ -53,12 +53,18 @@ class MediaProxy {
     return [for (var i = 0; i < 32; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
   }
 
-  /// The address of one file. Its ending tells the player what kind of audio it is.
-  Uri urlFor(String fileId, String format) => Uri(
+  /// The address of one file. Its ending tells the player what kind of audio it is. With
+  /// [converted] it is the server's playlist, whose segments are found beside it.
+  Uri urlFor(String fileId, String format, {bool episode = false, bool converted = false}) => Uri(
     scheme: 'http',
     host: InternetAddress.loopbackIPv4.address,
     port: _server.port,
-    pathSegments: [_secret, fileId, 'audio.${format.toLowerCase()}'],
+    pathSegments: [
+      _secret,
+      episode ? 'episodes' : 'files',
+      fileId,
+      converted ? 'output.m3u8' : 'audio.${format.toLowerCase()}',
+    ],
   );
 
   Future<void> close() {
@@ -70,15 +76,22 @@ class MediaProxy {
     final response = request.response;
     try {
       final path = request.uri.pathSegments;
-      final known = path.length == 3 && path[0] == _secret && RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(path[1]);
-      if (!known || (request.method != 'GET' && request.method != 'HEAD')) {
+      final known =
+          path.length == 4 &&
+          path[0] == _secret &&
+          (path[1] == 'files' || path[1] == 'episodes') &&
+          RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(path[2]);
+      final part = known && RegExp(r'^(output\.m3u8|(seg|end)-\d+\.ts)$').hasMatch(path[3]);
+      if (!known ||
+          (!part && !path[3].startsWith('audio.')) ||
+          (request.method != 'GET' && request.method != 'HEAD')) {
         response.statusCode = HttpStatus.notFound;
         return;
       }
       final range = request.headers.value(HttpHeaders.rangeHeader);
       final upstream = await _api.open(
         request.method,
-        '/files/${path[1]}/stream',
+        '/${path[1]}/${path[2]}/${part ? 'hls/${path[3]}' : 'stream'}',
         headers: {'range': ?range},
       );
       response.statusCode = upstream.statusCode;

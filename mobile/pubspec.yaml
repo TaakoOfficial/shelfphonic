@@ -21,6 +21,9 @@ dependencies:
   path: ^1.9.1
   crypto: ^3.0.8
   rxdart: ^0.28.0
+  xml: 7.0.1
+  html: ^0.15.8
+  pdfx: ^2.11.1
 
 dev_dependencies:
   flutter_test:

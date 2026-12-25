@@ -3896,6 +3896,68 @@
         }
       }
     },
+    "/api/v1/episodes/{id}/hls/{name}": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Play the server's copy of an episode as HLS, converted a few seconds at a time, for a\nplayer that can't play it.",
+        "description": "Ask for `output.m3u8`. There is nothing to convert until the server has a copy.",
+        "operationId": "podcasts_converted_hls",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.apple.mpegurl": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/episodes/{id}/progress": {
       "get": {
         "tags": [
@@ -4446,6 +4508,68 @@
             }
           },
           "307": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}/hls/{name}": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Play an audio file as HLS, converted a few seconds at a time, so that a player that can't\nplay it can still seek.",
+        "description": "Ask for `output.m3u8`; the segments it names are beside it and need the same token. Unlike\n`/converted`, a streaming node is never used.",
+        "operationId": "files_converted_hls",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.apple.mpegurl": {}
+            }
+          },
           "404": {
             "content": {
               "application/json": {

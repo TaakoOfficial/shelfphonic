@@ -29,7 +29,11 @@ Future<void> main() async {
     userAgent: 'Shelfphonic mobile (${Platform.operatingSystem})',
     engineFor: (api) async {
       final proxy = await MediaProxy.start(api);
-      final engine = JustAudioEngine(proxy.urlFor, prepare: proxy.ensureRunning);
+      final engine = JustAudioEngine(
+        (source) =>
+            proxy.urlFor(source.fileId, source.format, episode: source.episode, converted: source.converted),
+        prepare: proxy.ensureRunning,
+      );
       return (
         engine: engine,
         close: () async {

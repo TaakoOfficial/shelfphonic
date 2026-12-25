@@ -25,7 +25,29 @@ class Timeline {
 
   final List<Track> tracks;
   final List<Chapter> chapters;
-  late final int durationMs;
+  late int durationMs;
+
+  /// Whether [durationMs] is what a player or a scan found, and not a stand-in.
+  bool known = true;
+
+  /// How long an episode whose length nobody has said is taken to be: the most the server
+  /// takes, so that no place in it is cut short.
+  static const unknownMs = 14 * 24 * 60 * 60 * 1000;
+
+  /// One file whose length may be no more than what a feed says.
+  Timeline.single(String fileId, String format, int? listedMs)
+    : tracks = [Track(fileId, format, 0, listedMs != null && listedMs > 0 ? listedMs : unknownMs)],
+      chapters = const [] {
+    durationMs = tracks.single.durationMs;
+    known = durationMs != unknownMs;
+  }
+
+  /// Takes the length the player found for the only file.
+  void measure(int ms) {
+    durationMs = ms;
+    known = true;
+    tracks[0] = Track(tracks[0].fileId, tracks[0].format, 0, ms);
+  }
 
   /// The file holding a position, and where in it.
   (int, int) locate(int positionMs) {

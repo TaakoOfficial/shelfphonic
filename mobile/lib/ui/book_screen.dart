@@ -5,8 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../account/app_state.dart';
 import '../api/errors.dart';
 import '../api/models.dart';
+import '../player/play_queue.dart';
 import '../player/player_controller.dart';
+import 'lists.dart';
 import 'player_screen.dart';
+import 'reader_screen.dart';
 import 'widgets.dart';
 
 class BookScreen extends StatefulWidget {
@@ -40,9 +43,9 @@ class _BookScreenState extends State<BookScreen> {
       if (mounted) setState(() => _error = error.message);
     } on Unreachable catch (error) {
       // Without a connection, what was kept with a download is shown.
-      final kept = widget.account.downloads.all().where((d) => d.work.id == widget.work.id);
+      final kept = widget.account.downloads.all().where((d) => d.work?.id == widget.work.id);
       if (kept.isNotEmpty) {
-        _show(kept.first.work);
+        _show(kept.first.work!);
       } else if (mounted) {
         setState(() => _error = error.message);
       }
@@ -63,7 +66,7 @@ class _BookScreenState extends State<BookScreen> {
     final detail = _detail!;
     final edition = _edition!;
     final player = widget.account.player;
-    if (player.current?.edition.id == edition.id) {
+    if (player.current?.id == edition.id) {
       if (at != null) await player.seek(at);
       unawaited(player.play());
     } else {
@@ -131,21 +134,77 @@ class _BookScreenState extends State<BookScreen> {
             ],
             onChanged: (id) => setState(() => _edition = playable.firstWhere((e) => e.id == id)),
           ),
-        if (edition == null)
-          Text(
-            work.isAudiobook
-                ? 'The audio of this book is missing from the server.'
-                : 'This is an ebook. Reading is not part of the app yet.',
-          )
-        else ...[
+        for (final (i, ebook) in detail.readable.indexed) ...[
+          FilledButton.tonalIcon(
+            key: Key(i == 0 ? 'read' : 'read-$i'),
+            onPressed: () => readBook(context, widget.account, detail, ebook),
+            icon: const Icon(Icons.auto_stories),
+            label: Text(
+              detail.readable.length == 1
+                  ? 'Read'
+                  : 'Read ${ebook.files.first.format.toUpperCase()} (${i + 1})',
+            ),
+          ),
+          DownloadControls(
+            account: widget.account,
+            id: ebook.id,
+            size: null,
+            what: 'ebook',
+            onDownload: () => widget.account.downloads.download(detail, ebook.id),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (edition == null) ...[
+          if (work.isAudiobook)
+            const Text('The audio of this book is missing from the server.')
+          else if (detail.readable.isEmpty)
+            const Text('This book is missing from the server.'),
+        ] else ...[
           FilledButton.icon(
             key: const Key('play'),
             onPressed: _play,
             icon: const Icon(Icons.play_arrow),
             label: const Text('Play'),
           ),
-          _DownloadControls(account: widget.account, work: detail, edition: edition),
+          DownloadControls(
+            account: widget.account,
+            id: edition.id,
+            formats: edition.tracks.map((f) => f.format),
+            size: edition.tracks.fold<int>(0, (sum, f) => sum + f.size),
+            onDownload: () => widget.account.downloads.download(detail, edition.id),
+          ),
+          TextButton.icon(
+            key: const Key('queue-add'),
+            onPressed: () => say(
+              context,
+              widget.account.queue.add(
+                    QueueItem(
+                      episode: false,
+                      id: edition.id,
+                      page: detail.id,
+                      title: work.title,
+                      by: work.authors.join(', '),
+                    ),
+                  )
+                  ? 'Added to the queue.'
+                  : 'The queue is full.',
+            ),
+            icon: const Icon(Icons.queue_music),
+            label: const Text('Add to queue'),
+          ),
         ],
+        if (detail.editions.any((e) => e.present))
+          TextButton.icon(
+            key: const Key('list-add'),
+            onPressed: () => addToList(
+              context,
+              widget.account,
+              work,
+              (edition ?? detail.editions.firstWhere((e) => e.present)).id,
+            ),
+            icon: const Icon(Icons.playlist_add),
+            label: const Text('Add to a list'),
+          ),
         if (detail.description != null) ...[const SizedBox(height: 16), Text(detail.description!)],
         if (edition != null && edition.chapters.isNotEmpty) ...[
           const SizedBox(height: 16),
@@ -163,50 +222,11 @@ class _BookScreenState extends State<BookScreen> {
   }
 }
 
-class _DownloadControls extends StatelessWidget {
-  const _DownloadControls({required this.account, required this.work, required this.edition});
-  final Account account;
-  final WorkDetail work;
-  final Edition edition;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: account.downloads,
-    builder: (context, _) {
-      final downloads = account.downloads;
-      final kept = downloads.find(edition.id);
-      if (kept == null && !account.me.canDownload) return const SizedBox.shrink();
-      final error = downloads.errors[edition.id];
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 8),
-          if (downloads.isRunning(edition.id)) ...[
-            LinearProgressIndicator(value: kept == null || kept.size == 0 ? null : kept.received / kept.size),
-            TextButton(onPressed: () => downloads.cancel(edition.id), child: const Text('Pause download')),
-          ] else if (kept != null && kept.complete)
-            OutlinedButton.icon(
-              onPressed: () => downloads.remove(edition.id),
-              icon: const Icon(Icons.delete_outline),
-              label: const Text('Remove download'),
-            )
-          else ...[
-            OutlinedButton.icon(
-              key: const Key('download'),
-              onPressed: () => downloads.download(work, edition.id),
-              icon: const Icon(Icons.download),
-              label: Text(
-                kept == null
-                    ? 'Download (${megabytes(edition.tracks.fold(0, (sum, f) => sum + f.size))})'
-                    : 'Resume download',
-              ),
-            ),
-            if (kept != null)
-              TextButton(onPressed: () => downloads.remove(edition.id), child: const Text('Remove download')),
-          ],
-          if (error != null) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        ],
-      );
-    },
-  );
-}
+/// Opens an ebook.
+Future<void> readBook(BuildContext context, Account account, WorkDetail work, Edition edition) =>
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ReaderScreen(account: account, work: work, edition: edition),
+      ),
+    );

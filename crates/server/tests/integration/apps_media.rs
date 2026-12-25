@@ -26,6 +26,15 @@ async fn status(server: &Server, method: Method, path: &str, token: &str, body: 
     server.app(method, path, token, body).await.status.as_u16()
 }
 
+/// As the native client asks: with its token, or without any.
+async fn signed(server: &Server, path: &str, token: Option<&str>) -> Reply {
+    let mut request = Request::get(path);
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    server.raw(request.body(Body::empty()).unwrap()).await
+}
+
 /// Without a token, as a player that only has an address.
 async fn bare(server: &Server, path: &str, range: Option<&str>) -> Reply {
     let mut request = Request::get(path);
@@ -344,6 +353,29 @@ async fn a_player_that_cannot_play_a_file_gets_it_converted() {
 }
 
 #[tokio::test]
+async fn a_signed_in_player_gets_a_converted_playlist_to_seek_in() {
+    let server = Server::new().await;
+    lossless(&server).await;
+    let works = server.get("/works").await.ok();
+    let work = server.get(&format!("/works/{}", text(&works["items"][0]["id"]))).await.ok();
+    let file = text(&work["editions"][0]["files"][0]["id"]).to_owned();
+    let base = format!("/api/v1/files/{file}/hls");
+
+    let list = signed(&server, &format!("{base}/output.m3u8"), Some(&server.admin)).await;
+    assert_eq!(list.status, 200);
+    let list = String::from_utf8(list.bytes).unwrap();
+    let names: Vec<&str> = list.lines().filter(|l| l.ends_with(".ts")).collect();
+    assert_eq!(names.len(), 2, "{list}");
+    for name in names {
+        let segment = signed(&server, &format!("{base}/{name}"), Some(&server.admin)).await;
+        assert_segment(&segment);
+    }
+    assert_eq!(signed(&server, &format!("{base}/seg-9.ts"), Some(&server.admin)).await.status, 404);
+    assert_eq!(signed(&server, &format!("{base}/anything"), Some(&server.admin)).await.status, 404);
+    assert_eq!(signed(&server, &format!("{base}/output.m3u8"), None).await.status, 401);
+}
+
+#[tokio::test]
 async fn a_book_in_a_bucket_is_converted_from_a_copy() {
     let (bucket, endpoint) = s3::Bucket::start().await;
     for (name, seconds) in [("1", 14), ("2", 3)] {
@@ -411,6 +443,14 @@ async fn a_downloaded_episode_can_be_converted() {
     // The feed said 100 seconds. The copy has 24, which is what counts.
     assert!((session["duration"].as_f64().unwrap() - 24.0).abs() < 1.0, "{}", session["duration"]);
     playable(&server, &session, 3, 24.0).await;
+
+    // A signed-in player asks for the same by the episode's id.
+    let native = format!("/api/v1/episodes/{one}/hls/output.m3u8");
+    let list = signed(&server, &native, Some(&server.admin)).await;
+    assert_eq!(list.status, 200);
+    assert!(String::from_utf8(list.bytes).unwrap().contains("end-2.ts"));
+    let segment = native.replace("output.m3u8", "seg-0.ts");
+    assert_segment(&signed(&server, &segment, Some(&server.admin)).await);
 }
 
 fn cbz(path: &Path) {

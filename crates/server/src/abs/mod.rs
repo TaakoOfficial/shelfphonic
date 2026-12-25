@@ -6,7 +6,7 @@
 
 mod account;
 mod browse;
-mod hls;
+pub(crate) mod hls;
 mod lists;
 mod me;
 mod places;

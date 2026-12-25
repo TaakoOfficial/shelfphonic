@@ -13,20 +13,23 @@ class Covers {
   final Map<String, Future<File?>> _loading = {};
 
   /// Null for a book without a cover, or one that can't be fetched now.
-  Future<File?> file(WorkSummary work) {
-    final version = work.coverVersion;
+  Future<File?> file(WorkSummary work) => _file('works', work.id, work.coverVersion);
+
+  Future<File?> podcast(String id, String? version) => _file('podcasts', id, version);
+
+  Future<File?> _file(String kind, String id, String? version) {
     if (version == null || !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(version)) return Future.value();
-    final target = File('${directory.path}/${safeId(work.id)}-$version.jpg');
+    final target = File('${directory.path}/${safeId(id)}-$version.jpg');
     if (target.existsSync()) return Future.value(target);
     // A block, not an arrow: `remove` returns this very future, which would then wait on itself.
-    return _loading[target.path] ??= _fetch(work.id, version, target).whenComplete(() {
+    return _loading[target.path] ??= _fetch('/$kind/$id/cover', version, target).whenComplete(() {
       _loading.remove(target.path);
     });
   }
 
-  Future<File?> _fetch(String workId, String version, File target) async {
+  Future<File?> _fetch(String path, String version, File target) async {
     try {
-      final bytes = await api.bytes('/works/$workId/cover', {'v': version});
+      final bytes = await api.bytes(path, {'v': version});
       directory.createSync(recursive: true);
       final next = File('${target.path}.new')..writeAsBytesSync(bytes);
       return next.renameSync(target.path);

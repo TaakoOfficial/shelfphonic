@@ -7,11 +7,13 @@ use axum::http::{HeaderMap, Method, header};
 use axum::response::{IntoResponse, Response};
 
 use super::{Reply, Shared};
+use crate::App;
 use crate::auth::extract::ClientInfo;
-use crate::catalog;
+use crate::catalog::{self, FileLocation};
 use crate::error::{AppError, Result};
 use crate::nodes::{self, Access, Convert, Wanted};
 use crate::podcasts::apps;
+use crate::streams::Held;
 use crate::{listening, transcode};
 
 pub const SEGMENT_MS: i64 = 10_000;
@@ -79,7 +81,61 @@ fn gone() -> AppError {
     AppError::not_found("segment_not_found", "That part of the recording does not exist.")
 }
 
-pub async fn file(
+/// The segment a name asks for, or none for the playlist.
+fn wanted(name: &str) -> Result<Option<(bool, i64)>> {
+    let number = |name: &str| {
+        let (kind, number) = name.strip_suffix(".ts")?.split_once('-')?;
+        let number: i64 = number.parse().ok().filter(|n| *n >= 0)?;
+        matches!(kind, "seg" | "end").then_some((kind == "end", number))
+    };
+    match name {
+        "output.m3u8" => Ok(None),
+        other => number(other).map(Some).ok_or_else(gone),
+    }
+}
+
+fn text(body: String) -> Response {
+    let headers = [
+        (header::CONTENT_TYPE, "application/vnd.apple.mpegurl"),
+        (header::CACHE_CONTROL, "private, no-store"),
+    ];
+    (headers, body).into_response()
+}
+
+/// Asking for twice the length is safe: conversion stops where the file does.
+fn length(last: bool) -> i64 {
+    if last { SEGMENT_MS * 2 } else { SEGMENT_MS }
+}
+
+/// The playlist or a segment of one file. Its length is measured if it is not known.
+pub(crate) async fn single(
+    app: &App,
+    user: &str,
+    held: Held,
+    file: FileLocation,
+    duration_ms: Option<i64>,
+    name: &str,
+) -> Result<Response> {
+    match wanted(name)? {
+        None => {
+            let duration = match duration_ms.filter(|&d| d > 0) {
+                Some(duration) => duration,
+                None => transcode::duration(app, user, &file).await?,
+            };
+            if !fits([duration]) {
+                return Err(too_long());
+            }
+            Ok(text(playlist(&[duration])))
+        }
+        Some((last, number)) => {
+            let start = number.checked_mul(SEGMENT_MS).ok_or_else(gone)?;
+            let segment = transcode::segment(app, user, file, start, length(last), start).await?;
+            Ok(held.over(segment))
+        }
+    }
+}
+
+pub(super) async fn file(
     State(app): State<Shared>,
     Path((id, name)): Path<(String, String)>,
     client: ClientInfo,
@@ -91,44 +147,13 @@ pub async fn file(
 }
 
 async fn answer(app: &Shared, asking: &nodes::Asking<'_>, id: &str, name: &str) -> Result<Response> {
-    let number = |name: &str| {
-        let (kind, number) = name.strip_suffix(".ts")?.split_once('-')?;
-        let number: i64 = number.parse().ok().filter(|n| *n >= 0)?;
-        matches!(kind, "seg" | "end").then_some((kind == "end", number))
-    };
-    let wanted = match name {
-        "output.m3u8" => None,
-        other => Some(number(other).ok_or_else(gone)?),
-    };
-    let text = |body: String| {
-        let headers = [
-            (header::CONTENT_TYPE, "application/vnd.apple.mpegurl"),
-            (header::CACHE_CONTROL, "private, no-store"),
-        ];
-        (headers, body).into_response()
-    };
-    // Asking for twice the length is safe: conversion stops where the file does.
-    let length = |last: bool| if last { SEGMENT_MS * 2 } else { SEGMENT_MS };
+    let wanted = wanted(name)?;
 
     if let Some((viewer, session)) = apps::streaming(&app.db, &app.auth, id).await? {
         let episode = apps::episode(&app.db, &viewer, &session.episode_id).await?;
         let copy = apps::copy(app, &episode).await?.ok_or_else(gone)?;
         let held = app.streams.claim(&viewer, &session.episode_id)?;
-        return match wanted {
-            None => {
-                let duration = transcode::duration(app, &viewer.user_id, &copy).await?;
-                if !fits([duration]) {
-                    return Err(too_long());
-                }
-                Ok(text(playlist(&[duration])))
-            }
-            Some((last, number)) => {
-                let start = number.checked_mul(SEGMENT_MS).ok_or_else(gone)?;
-                let segment =
-                    transcode::segment(app, &viewer.user_id, copy, start, length(last), start).await?;
-                Ok(held.over(segment))
-            }
-        };
+        return single(app, &viewer.user_id, held, copy, None, name).await;
     }
     let (viewer, edition_id, files) = listening::recording(&app.db, &app.auth, id).await?;
     let held = app.streams.claim(&viewer, &edition_id)?;

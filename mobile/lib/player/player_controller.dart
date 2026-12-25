@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -10,8 +11,12 @@ import '../api/client.dart';
 import '../api/errors.dart';
 import '../api/models.dart';
 import '../downloads/downloads.dart';
+import '../progress/listening_log.dart';
 import '../progress/progress_sync.dart';
+import 'continuation.dart';
 import 'engine.dart';
+import 'formats.dart';
+import 'rewind.dart';
 import 'timeline.dart';
 
 const skipBack = Duration(seconds: 15);
@@ -35,13 +40,36 @@ class SleepTimer {
 }
 
 class NowPlaying {
-  NowPlaying(this.work, this.edition, {this.cover}) : timeline = Timeline(edition.files, edition.chapters);
-  final WorkDetail work;
-  final Edition edition;
+  NowPlaying(WorkDetail this.work, Edition this.edition, {this.cover})
+    : episode = null,
+      timeline = Timeline(edition.files, edition.chapters);
+
+  NowPlaying.episode(EpisodeDetail this.episode, {this.cover})
+    : work = null,
+      edition = null,
+      timeline = Timeline.single(episode.episode.id, episode.episode.format, episode.episode.durationMs);
+
+  /// The book and its recording, or else the podcast episode.
+  final WorkDetail? work;
+  final Edition? edition;
+  final EpisodeDetail? episode;
   final Timeline timeline;
+
+  /// The length an episode was found to have, which is more to be trusted than the feed's.
+  int? measuredMs;
 
   /// A copy of the cover on this phone, for the lock screen.
   final File? cover;
+
+  bool get isEpisode => episode != null;
+
+  /// The edition or episode being heard.
+  String get id => edition?.id ?? episode!.episode.id;
+  String get title => work?.summary.title ?? episode!.episode.title;
+  String get artist => work?.summary.authors.join(', ') ?? episode!.podcastTitle;
+
+  /// What its place is kept under.
+  String get progressKey => isEpisode ? episodeKey(id) : id;
 }
 
 class PlayerController extends ChangeNotifier {
@@ -52,6 +80,8 @@ class PlayerController extends ChangeNotifier {
     required this.downloads,
     DateTime Function()? now,
     this.onSpeed,
+    this.listening,
+    this.rewind,
     this._speed = 1,
     bool ticking = true,
   }) : _now = now ?? DateTime.now {
@@ -65,8 +95,30 @@ class PlayerController extends ChangeNotifier {
   final Downloads downloads;
   final DateTime Function() _now;
 
+  /// Where time spent listening is counted.
+  final ListeningLog? listening;
+
   /// Called with a speed the listener chose, to keep it.
   final void Function(double)? onSpeed;
+
+  /// Whether to step back a little when listening resumes.
+  final bool Function()? rewind;
+
+  /// What plays when this ends.
+  Continuation? continuation;
+
+  /// The books of the list being played that are still to come.
+  List<Queued> rest = const [];
+
+  /// Playing through a list, which stops at its end rather than going on to a series.
+  bool listed = false;
+
+  /// Where listening had got to before a step back. Until it is passed again this is what is
+  /// saved, so that stepping back never loses a place, and never adds up.
+  int? _heardTo;
+
+  /// When playing stopped. Null if there is nothing to step back for.
+  DateTime? _restingSince;
 
   late final List<StreamSubscription<Object?>> _subscriptions;
   Timer? _ticker;
@@ -116,22 +168,38 @@ class PlayerController extends ChangeNotifier {
   }
 
   bool get _streamed =>
-      _current!.timeline.tracks.any((t) => downloads.fileFor(_current!.edition.id, t.fileId) == null);
+      _current!.timeline.tracks.any((t) => downloads.fileFor(_current!.id, t.fileId) == null);
 
   List<EngineSource> _sources() => [
     for (final track in _current!.timeline.tracks)
       EngineSource(
         fileId: track.fileId,
         format: track.format,
-        local: downloads.fileFor(_current!.edition.id, track.fileId),
+        episode: _current!.isEpisode,
+        converted: needsConversion(track.format),
+        local: needsConversion(track.format) ? null : downloads.fileFor(_current!.id, track.fileId),
       ),
   ];
 
-  /// Starts a book where the person left it, or at [at].
-  Future<void> open(NowPlaying book, {int? at}) async {
+  /// Why the server's converted audio can't be had, or null if it can.
+  Future<String?> _unconvertible(EngineSource source) async {
+    try {
+      await api.bytes('/${source.episode ? 'episodes' : 'files'}/${source.fileId}/hls/output.m3u8');
+      return null;
+    } on Exception catch (error) {
+      return conversionRefusal(error, source.format);
+    }
+  }
+
+  /// Starts a book where the person left it, or at [at]. [rest] is what follows it in the
+  /// list it was started from.
+  Future<void> open(NowPlaying book, {int? at, List<Queued> rest = const [], bool listed = false}) async {
     _wanted = true;
     await close();
     final turn = ++_opening;
+    this.rest = rest;
+    this.listed = listed;
+    continuation?.opened(book.id);
     _current = book;
     _position = 0;
     _loading = true;
@@ -140,19 +208,44 @@ class PlayerController extends ChangeNotifier {
     final placing = _placing = Completer<void>();
     try {
       // A slow network must not hold up a book that is on the phone.
-      final id = book.edition.id;
-      final left = await progress.latest(id).timeout(_patience, onTimeout: () => progress.local(id));
+      final key = book.progressKey;
+      final left = await progress.latest(key).timeout(_patience, onTimeout: () => progress.local(key));
       if (turn != _opening) return;
       _known = left?.serverAt ?? 0;
       _position = at ?? (left == null || left.finished == true ? 0 : left.positionMs);
       _position = _position.clamp(0, book.timeline.durationMs);
       // A chosen place is where the person now is.
       _dirty = at != null;
+      if (at == null && left != null && left.finished != true) {
+        final since = left.pending ? left.heardAt : left.serverAt;
+        if (since != null) _stepBack(DateTime.fromMillisecondsSinceEpoch(since));
+      }
     } finally {
       if (_placing == placing) _placing = null;
       placing.complete();
     }
     await _start(turn);
+  }
+
+  /// Steps back, by how long it is since [since].
+  bool _stepBack(DateTime since) {
+    final book = _current;
+    if (book == null || rewind?.call() != true) return false;
+    final by = rewindFor(_now().difference(since)).inMilliseconds;
+    final heard = _heardTo ?? _position;
+    var to = heard - by;
+    if (to > _position) to = _position;
+    if (to < 0) to = 0;
+    if (by == 0 || to >= _position) return false;
+    _position = to;
+    _heardTo = heard;
+    return true;
+  }
+
+  Future<void> _seekEngine() async {
+    final (index, offset) = _current!.timeline.locate(_position);
+    await engine.seek(index, offset);
+    _countFrom();
   }
 
   /// Waits for the saved place, so that moving from it can't be taken for moving from the
@@ -171,7 +264,23 @@ class PlayerController extends ChangeNotifier {
     _reload = false;
     notifyListeners();
     try {
-      await engine.load(_sources(), index: index, offsetMs: offset);
+      final sources = _sources();
+      // Asked first: a player only says that something went wrong, not why.
+      final converted = sources.where((source) => source.converted).firstOrNull;
+      if (converted != null) {
+        final refusal = await _unconvertible(converted);
+        if (turn != _opening) return;
+        if (refusal != null) {
+          _reload = true;
+          _loading = false;
+          _playing = false;
+          _error = refusal;
+          notifyListeners();
+          await engine.stop();
+          return;
+        }
+      }
+      await engine.load(sources, index: index, offsetMs: offset);
       if (turn != _opening) return;
       await engine.setSpeed(_speed);
       // Somewhere else may have been chosen while it loaded.
@@ -194,12 +303,15 @@ class PlayerController extends ChangeNotifier {
   Future<void> play() async {
     final book = _current;
     if (book == null) return;
+    continuation?.stay();
     _error = null;
     _wanted = true;
     // A book still loading starts by itself.
     if (_loading) return;
     if (_position >= book.timeline.durationMs) {
       _position = 0;
+      _heardTo = null;
+      _restingSince = null;
       _reload = true;
     }
     if (!_reload && _streamed && await engine.moved()) _reload = true;
@@ -208,6 +320,13 @@ class PlayerController extends ChangeNotifier {
     _pausedAt = null;
     if (paused != null && _now().difference(paused) > _recheckAfter) await _catchUp();
     if (_current != book) return;
+    final resting = _restingSince;
+    _restingSince = null;
+    if (resting != null && _stepBack(resting)) {
+      notifyListeners();
+      if (!_reload) await _seekEngine();
+    }
+    if (_current != book) return;
     if (_reload) return _start(_opening);
     _savedAt = _now();
     await engine.play();
@@ -215,17 +334,17 @@ class PlayerController extends ChangeNotifier {
 
   /// Moves on if this person listened further, or went back, somewhere else.
   Future<void> _catchUp() async {
-    final id = _current!.edition.id;
+    final book = _current!;
     // Without a quick answer, carry on from here.
-    final latest = await progress.latest(id).timeout(_patience, onTimeout: () => null);
+    final latest = await progress.latest(book.progressKey).timeout(_patience, onTimeout: () => null);
     final at = latest?.serverAt;
-    if (_current?.edition.id != id || at == null || at <= _known) return;
+    if (_current != book || at == null || at <= _known) return;
     _known = at;
     _position = latest!.positionMs.clamp(0, _current!.timeline.durationMs);
-    if (!_reload) {
-      final (index, offset) = _current!.timeline.locate(_position);
-      await engine.seek(index, offset);
-    }
+    _heardTo = null;
+    _restingSince = null;
+    _stepBack(DateTime.fromMillisecondsSinceEpoch(at));
+    if (!_reload) await _seekEngine();
     notifyListeners();
   }
 
@@ -244,6 +363,12 @@ class PlayerController extends ChangeNotifier {
     if (book == null) return;
     _position = positionMs.clamp(0, book.timeline.durationMs);
     _dirty = true;
+    // A place the listener chose is the one to keep, and to play from.
+    _heardTo = null;
+    _restingSince = null;
+    continuation?.stay();
+    // A jump is not time listened.
+    _countFrom();
     notifyListeners();
     if (!_loading && !_reload) {
       final (index, offset) = book.timeline.locate(_position);
@@ -275,11 +400,30 @@ class PlayerController extends ChangeNotifier {
     await seek(begun && index > 0 ? _current!.timeline.chapters[index - 1].startMs : here.startMs);
   }
 
+  /// Counts on from here if something is being heard.
+  void _countFrom() {
+    listening?.stop();
+    if (_playing) listening?.start();
+  }
+
+  /// Adds the time since the last count to the history.
+  void _count() {
+    final book = _current;
+    if (book == null) return;
+    listening?.count(book.id, episode: book.isEpisode, positionMs: _position);
+  }
+
   Future<void> setSpeed(double speed) async {
     _speed = speed;
     onSpeed?.call(speed);
     notifyListeners();
     await engine.setSpeed(speed);
+  }
+
+  /// Carries a timer over to the next book.
+  void keepSleep(SleepTimer? sleep) {
+    _sleep = sleep;
+    notifyListeners();
   }
 
   /// Null turns it off.
@@ -299,6 +443,8 @@ class PlayerController extends ChangeNotifier {
     final book = _current;
     if (book == null) return;
     _opening++;
+    if (_playing) _count();
+    listening?.stop();
     unawaited(_save());
     _current = null;
     _playing = false;
@@ -306,25 +452,38 @@ class PlayerController extends ChangeNotifier {
     _error = null;
     _sleep = null;
     _dirty = false;
+    _heardTo = null;
+    _restingSince = null;
+    rest = const [];
+    listed = false;
     notifyListeners();
     await engine.stop();
-    unawaited(_quietly(() => api.delete('/streams/${book.edition.id}')));
+    unawaited(_quietly(() => api.delete('/streams/${book.id}')));
   }
 
   /// Reads where the engine is. Called every second.
   Future<void> tick() async {
     final book = _current;
     final state = engine.state;
-    if (book == null || _loading || _reload || !_playing || state.status != EngineStatus.ready) return;
+    if (book == null || _loading || _reload || !_playing) return;
+    if (state.status != EngineStatus.ready) {
+      // Waiting for the network is not listening.
+      listening?.stop();
+      return;
+    }
+    _measure(book, state);
     final before = chapterIndex;
     final position = book.timeline.positionOf(state.index, state.offsetMs);
     if (position != _position) _dirty = true;
     _position = position;
+    _count();
     final slept = _sleep == null
         ? false
         : _sleep!.until == null
-        ? chapterIndex == before + 1
+        // Not for a chapter's end that is being heard a second time after a step back.
+        ? chapterIndex == before + 1 && _heardTo == null
         : !_now().isBefore(_sleep!.until!);
+    if (_heardTo != null && _position >= _heardTo!) _heardTo = null;
     notifyListeners();
     if (slept) {
       _sleep = null;
@@ -336,22 +495,56 @@ class PlayerController extends ChangeNotifier {
     if (_heldAt == null || now.difference(_heldAt!) >= _holdEvery) await _hold(true);
   }
 
+  /// An episode's length is only as good as the player finds it.
+  void _measure(NowPlaying book, EngineState state) {
+    final found = state.durationMs;
+    if (!book.isEpisode || found == null || found <= 0 || found == book.measuredMs) return;
+    book.timeline.measure(found);
+    book.measuredMs = found;
+    notifyListeners();
+  }
+
   /// The engine started, stopped, changed file or ended, perhaps because of a call, a
   /// headset or the lock screen.
   Future<void> _changed() async {
     final book = _current;
     if (book == null || _loading || _reload) return;
     final state = engine.state;
+    _measure(book, state);
     if (state.status == EngineStatus.completed) {
       if (!_playing) return;
-      _playing = false;
+      // An episode that stops well short of its length was cut off on the way.
+      final measured = book.measuredMs;
+      // The last tick may be a second old; the engine knows where it stopped.
+      final reached = math.max(_position, book.timeline.positionOf(state.index, state.offsetMs));
+      if (measured != null && reached < measured - 5000) {
+        _playing = false;
+        _reload = true;
+        listening?.stop();
+        _error = 'The episode stopped before its end. Press play to try again.';
+        notifyListeners();
+        await engine.pause();
+        await _save();
+        await _hold(false);
+        return;
+      }
+      // Nothing was found out about its length: what was reached is its end.
+      if (!book.timeline.known) book.timeline.measure(_position);
       _position = book.timeline.durationMs;
+      _count();
+      listening?.stop();
+      _playing = false;
       _dirty = true;
+      _heardTo = null;
+      _restingSince = null;
+      final sleep = _sleep;
       _sleep = null;
       notifyListeners();
       await engine.pause();
-      await _save();
+      await _save(finished: book.isEpisode ? true : null);
       await _hold(false);
+      // Unless something else was opened meanwhile.
+      if (_current == book) await continuation?.ended(sleep);
       return;
     }
     if (state.playing == _playing) return;
@@ -359,29 +552,36 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
     if (_playing) {
       _savedAt = _now();
+      listening?.start();
       await _hold(true);
     } else {
-      _pausedAt = _now();
+      _pausedAt = _restingSince = _now();
       if (state.status == EngineStatus.ready) {
         final position = book.timeline.positionOf(state.index, state.offsetMs);
         if (position != _position) _dirty = true;
         _position = position;
         notifyListeners();
       }
+      _count();
+      listening?.stop();
       await _save();
       await _hold(false);
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool? finished}) async {
     final book = _current;
-    if (book == null || !_dirty) return;
+    if (book == null) return;
+    final heard = listening?.save();
+    if (!_dirty) return heard;
     _dirty = false;
     _savedAt = _now();
-    await progress.record(book.edition.id, _position);
-    final held = progress.local(book.edition.id);
+    final place = _heardTo ?? _position;
+    await progress.record(book.progressKey, place, finished: finished, durationMs: book.measuredMs);
+    final held = progress.local(book.progressKey);
     // What this phone just said is not news to catch up with.
-    if (held?.serverAt != null && held!.positionMs == _position) _known = held.serverAt!;
+    if (held?.serverAt != null && held!.positionMs == place) _known = held.serverAt!;
+    await heard;
   }
 
   /// Keeps one of the account's places for what is playing, or says it is paused. An
@@ -391,7 +591,7 @@ class PlayerController extends ChangeNotifier {
     if (book == null || !_streamed) return;
     _heldAt = _now();
     try {
-      await api.put('/streams/${book.edition.id}', {'playing': playing});
+      await api.put('/streams/${book.id}', {'playing': playing});
     } on ApiException catch (error) {
       if (error.code == 'stream_limit' && _current == book) {
         _error = error.message;
@@ -419,13 +619,14 @@ class PlayerController extends ChangeNotifier {
     _reload = true;
     _loading = false;
     _playing = false;
+    listening?.stop();
     _error = "This book couldn't be played.";
     notifyListeners();
     await engine.pause();
     // Ask what the server says, since the engine can't.
     if (_streamed) {
       try {
-        await api.put('/streams/${book.edition.id}', {'playing': true});
+        await api.put('/streams/${book.id}', {'playing': true});
         _error = "This phone can't play this book's audio files, or the server couldn't send them.";
       } on ApiException catch (refusal) {
         _error = refusal.message;

@@ -63,7 +63,8 @@ An account's folder is named for its user id alone, which is random and the same
 address the server is reached, so signing in by another address keeps the books and unsent
 progress.
 
-The only change to the server is the proof of who it is, above.
+The server changes made for the app are the proof of who it is, above, its name in the listening
+history and the two conversion routes below.
 
 **Playback service.** On Android it stays in the foreground while paused, because Android 12 and
 later don't let an app in the background start it again, as resuming after a call would. The
@@ -112,15 +113,64 @@ is exported without a permission, because which app of which car will ask can't 
 **CarPlay is not done.** An app needs Apple's CarPlay audio entitlement, which this project does not
 have, and `audio_service` would need a CarPlay scene written for it.
 
+## Listening time, bookmarks, lists, the queue and what plays next
+
+Time is counted by the phone's clock while something is heard, kept in stretches of running totals
+and sent to `…/listening` and `…/podcast-listening`. A stretch has an id the app makes, and a
+report carries totals, so sending one again changes nothing. The server names these reports
+"Shelfphonic mobile" with the system, from the app's `User-Agent`.
+
+Bookmarks and lists are the server's, and changing them needs a connection. The play queue is kept
+on the phone for one account, as the web player keeps its own in the browser. What plays when
+something ends follows [ADR 0035](0035-continuous-listening.md): the queue, the rest of the list,
+then the next of the series after ten seconds' notice. Stepping back after a pause follows it too.
+
+## Podcasts
+
+An episode's length from its feed is often wrong, so the player's own measurement replaces it and
+only a measured length is reported. An episode that "ends" more than five seconds short of that
+was cut off on the way, and is not marked as played. Show notes are drawn as plain text. The car
+is not offered podcasts.
+
+## Audio the phone can't play
+
+WMA on both systems, and OGG, Opus and WebM on iOS, are asked for converted. `/files/{id}/converted`
+has no byte ranges, which AVPlayer needs, so there are two new routes, `…/files/{id}/hls/{name}` and
+`…/episodes/{id}/hls/{name}`: the playlist of short segments the compatibility layer already made,
+for a signed-in client. An episode can only be converted when the server has its own copy. The app
+asks for the playlist before loading, so that it can say why nothing plays (converting is off, no
+copy, or an older server). Such a file is not offered for download, since the copy could not be
+played. The server's library scanner does not currently take in WMA files.
+
+## Reading
+
+**No web view.** A chapter of an EPUB is a hostile web page. The app parses it as data (`xml`, or
+`html` for one that is not well-formed) and draws an allow-list of elements as ordinary widgets.
+No script, style sheet or font from a book is run or loaded, so a book has no way to reach the
+network, the token or the phone's files. A picture's address is resolved inside the book and only
+ever sent to the server as the name of a part; anything with a scheme or `//` is dropped. Links
+lead only to other places in the book. Pictures are limited in number and decoded no larger than a
+screen. The price is that the book's own typography is lost: no publisher styles, fonts, tables as
+tables, SVG drawings or right-to-left page order in EPUB.
+
+Places are written as the web reader writes them, `chapter:offset` in characters of the same text,
+with the same rules for which is newest as listening places.
+
+**PDF** is drawn by the phone's own renderer through `pdfx` (MIT); links in it are not followed.
+**Comics** come from the server a page at a time.
+
+A downloaded ebook holds the same parts the reader asks for online. It needs *Download files* like
+audio does, though the server does not require that of the parts themselves.
+
 ## What is not done
 
-- CarPlay, reading ebooks, podcasts, lists, bookmarks, the queue and what plays next.
-- Listening history and statistics: the app reports positions, not listening time.
+- CarPlay, and podcasts in Android Auto.
+- Highlights, ebook bookmarks, search within a book, fonts and reading themes.
+- Falling back to conversion when a format that should play fails to.
 - Android Auto has not been tried in a car or with the Desktop Head Unit. Cars with Android
   Automotive OS built in would need a build of their own.
 - Skip buttons of 15 and 30 seconds in the car on Android 12 and older: there `audio_service` sends
   them as standard actions, which Android Auto likely draws no buttons for.
-- Converting formats a phone can't decode (WMA anywhere, OGG and Opus on iOS, for example).
 - Downloads run only while the app does; a system that suspends it pauses them.
 - Passkeys and signing in with a provider. An account without a password can't use the app.
 - Release signing and publishing to an app store.

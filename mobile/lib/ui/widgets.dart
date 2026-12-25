@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../account/app_state.dart';
 import '../api/models.dart';
+import '../player/formats.dart';
 
 /// 1:02:03, or 2:03 under an hour.
 String clock(int ms) {
@@ -15,23 +16,30 @@ String clock(int ms) {
 
 String megabytes(int bytes) => '${(bytes / 1000000).toStringAsFixed(bytes < 10000000 ? 1 : 0)} MB';
 
+/// The cover of a book, or else of a podcast.
 class Cover extends StatefulWidget {
-  const Cover({super.key, required this.account, required this.work});
+  const Cover({super.key, required this.account, this.work, this.podcast});
   final Account account;
-  final WorkSummary work;
+  final WorkSummary? work;
+  final ({String id, String? version})? podcast;
+
+  Future<File?> _load() =>
+      work != null ? account.covers.file(work!) : account.covers.podcast(podcast!.id, podcast!.version);
 
   @override
   State<Cover> createState() => _CoverState();
 }
 
 class _CoverState extends State<Cover> {
-  late Future<File?> _file = widget.account.covers.file(widget.work);
+  late Future<File?> _file = widget._load();
 
   @override
   void didUpdateWidget(Cover old) {
     super.didUpdateWidget(old);
-    if (old.work.id != widget.work.id || old.work.coverVersion != widget.work.coverVersion) {
-      _file = widget.account.covers.file(widget.work);
+    if (old.work?.id != widget.work?.id ||
+        old.work?.coverVersion != widget.work?.coverVersion ||
+        old.podcast != widget.podcast) {
+      _file = widget._load();
     }
   }
 
@@ -77,5 +85,90 @@ class Retry extends StatelessWidget {
         ],
       ),
     ),
+  );
+}
+
+/// Keeping one recording or episode on the phone: start, pause, resume and remove.
+class DownloadControls extends StatelessWidget {
+  const DownloadControls({
+    super.key,
+    required this.account,
+    required this.id,
+    required this.size,
+    required this.onDownload,
+    this.formats = const [],
+    this.what = '',
+  });
+
+  /// Said on the button where there is more than one thing to download.
+  final String what;
+
+  /// Of the files, so that nothing is offered that this phone could not play.
+  final Iterable<String> formats;
+  final Account account;
+
+  /// The edition or episode.
+  final String id;
+
+  /// In bytes, if it is known.
+  final int? size;
+  final VoidCallback onDownload;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: account.downloads,
+    builder: (context, _) {
+      final downloads = account.downloads;
+      final kept = downloads.find(id);
+      if (kept == null && !account.me.canDownload) return const SizedBox.shrink();
+      final unplayable = formats.where(needsConversion).firstOrNull;
+      if (kept == null && unplayable != null) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            "This can't be downloaded here: this phone can't play ${unplayable.toUpperCase()} files. "
+            'It plays while connected, if the server can convert it.',
+            textAlign: TextAlign.center,
+          ),
+        );
+      }
+      final error = downloads.errors[id];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 8),
+          if (downloads.isRunning(id)) ...[
+            LinearProgressIndicator(
+              value: kept == null || (size ?? 0) == 0 ? null : (kept.received / size!).clamp(0, 1).toDouble(),
+            ),
+            TextButton(onPressed: () => downloads.cancel(id), child: const Text('Pause download')),
+          ] else if (kept != null && kept.complete)
+            OutlinedButton.icon(
+              onPressed: () => downloads.remove(id),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Remove download'),
+            )
+          else ...[
+            OutlinedButton.icon(
+              key: Key('download${what.isEmpty ? '' : '-$what'}'),
+              onPressed: onDownload,
+              icon: const Icon(Icons.download),
+              label: Text(
+                kept != null
+                    ? 'Resume download'
+                    : [
+                        'Download',
+                        if (what.isNotEmpty) what,
+                        if (size != null) '(${megabytes(size!)})',
+                      ].join(' '),
+              ),
+            ),
+            if (kept != null)
+              TextButton(onPressed: () => downloads.remove(id), child: const Text('Remove download')),
+          ],
+          if (error != null) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ],
+      );
+    },
   );
 }

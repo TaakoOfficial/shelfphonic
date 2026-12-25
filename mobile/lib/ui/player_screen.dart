@@ -2,9 +2,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../account/app_state.dart';
 import '../player/player_controller.dart';
+import 'bookmarks.dart';
+import 'lists.dart';
+import 'up_next.dart';
 import 'widgets.dart';
 
-/// The book playing, on one line. Nothing when nothing is.
+Cover _cover(Account account, NowPlaying playing) => Cover(
+  account: account,
+  work: playing.work?.summary,
+  podcast: playing.episode == null
+      ? null
+      : (id: playing.episode!.episode.podcastId, version: playing.episode!.coverVersion),
+);
+
+/// What is playing, on one line. Nothing when nothing is.
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key, required this.account});
   final Account account;
@@ -16,25 +27,28 @@ class MiniPlayer extends StatelessWidget {
       final player = account.player;
       final book = player.current;
       if (book == null) return const SizedBox.shrink();
-      return Material(
-        elevation: 2,
-        child: ListTile(
-          leading: SizedBox(
-            width: 40,
-            child: Cover(account: account, work: book.work.summary),
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          UpNextBar(account: account),
+          Material(
+            elevation: 2,
+            child: ListTile(
+              leading: SizedBox(width: 40, child: _cover(account, book)),
+              title: Text(book.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(player.error ?? player.chapter?.title ?? clock(player.positionMs), maxLines: 1),
+              trailing: IconButton(
+                tooltip: player.playing ? 'Pause' : 'Play',
+                icon: Icon(player.playing ? Icons.pause : Icons.play_arrow),
+                onPressed: player.toggle,
+              ),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => PlayerScreen(account: account)),
+              ),
+            ),
           ),
-          title: Text(book.work.summary.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(player.error ?? player.chapter?.title ?? clock(player.positionMs), maxLines: 1),
-          trailing: IconButton(
-            tooltip: player.playing ? 'Pause' : 'Play',
-            icon: Icon(player.playing ? Icons.pause : Icons.play_arrow),
-            onPressed: player.toggle,
-          ),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(builder: (_) => PlayerScreen(account: account)),
-          ),
-        ),
+        ],
       );
     },
   );
@@ -97,14 +111,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            Center(
-              child: SizedBox(
-                width: 280,
-                child: Cover(account: widget.account, work: book.work.summary),
-              ),
-            ),
+            UpNextBar(account: widget.account),
+            Center(child: SizedBox(width: 280, child: _cover(widget.account, book))),
             const SizedBox(height: 16),
-            Text(book.work.summary.title, textAlign: TextAlign.center, style: text.titleLarge),
+            Text(book.title, textAlign: TextAlign.center, style: text.titleLarge),
             if (player.chapter != null) Text(player.chapter!.title, textAlign: TextAlign.center),
             if (player.error != null)
               Padding(
@@ -117,20 +127,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             if (player.loading)
               const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
-            Slider(
-              value: shown.clamp(0, duration.toDouble()),
-              max: duration.toDouble(),
-              semanticFormatterCallback: (value) => clock(value.round()),
-              onChanged: (value) => setState(() => _dragged = value),
-              onChangeEnd: (value) {
-                setState(() => _dragged = null);
-                player.seek(value.round());
-              },
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [Text(clock(shown.round())), Text('-${clock(duration - shown.round())}')],
-            ),
+            if (!book.timeline.known)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(clock(shown.round()), textAlign: TextAlign.center),
+              )
+            else ...[
+              Slider(
+                value: shown.clamp(0, duration.toDouble()),
+                max: duration.toDouble(),
+                semanticFormatterCallback: (value) => clock(value.round()),
+                onChanged: (value) => setState(() => _dragged = value),
+                onChangeEnd: (value) {
+                  setState(() => _dragged = null);
+                  player.seek(value.round());
+                },
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [Text(clock(shown.round())), Text('-${clock(duration - shown.round())}')],
+              ),
+            ],
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -202,6 +219,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     avatar: const Icon(Icons.list),
                     label: const Text('Chapters'),
                     onPressed: () => _chapters(player),
+                  ),
+                ActionChip(
+                  avatar: const Icon(Icons.queue_music),
+                  label: const Text('Queue'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => QueueScreen(account: widget.account)),
+                  ),
+                ),
+                if (!book.isEpisode)
+                  ActionChip(
+                    avatar: const Icon(Icons.bookmark_outline),
+                    label: const Text('Bookmarks'),
+                    onPressed: () => BookmarksSheet.show(context, widget.account, book.id, player.positionMs),
                   ),
               ],
             ),

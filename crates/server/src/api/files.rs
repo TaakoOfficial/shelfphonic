@@ -6,9 +6,11 @@ use shelfphonic_media::cover::CoverSize;
 use utoipa::{IntoParams, ToSchema};
 
 use super::{Path, Query, Shared};
+use crate::abs::hls;
 use crate::auth::Viewer;
 use crate::auth::extract::ClientInfo;
 use crate::catalog;
+use crate::db;
 use crate::delivery::{content_type, cover_image, serve};
 use crate::error::{AppError, ErrorBody, Result};
 use crate::nodes::{self, Access, Convert, Wanted};
@@ -78,6 +80,34 @@ pub async fn converted(
         }
     }
     Ok(held.over(transcode::serve(&app, file, start_ms).await?))
+}
+
+/// Play an audio file as HLS, converted a few seconds at a time, so that a player that can't
+/// play it can still seek.
+///
+/// Ask for `output.m3u8`; the segments it names are beside it and need the same token. Unlike
+/// `/converted`, a streaming node is never used.
+#[utoipa::path(get, path = "/files/{id}/hls/{name}", tag = "files",
+    params(("id" = String, Path), ("name" = String, Path)),
+    responses((status = 200, content_type = "application/vnd.apple.mpegurl"), (status = 404, body = ErrorBody),
+              (status = 422, body = ErrorBody), (status = 503, body = ErrorBody)))]
+pub async fn converted_hls(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Path((id, name)): Path<(String, String)>,
+) -> Result<Response> {
+    let file = catalog::file_location(&app.db.read, &viewer, &id).await?;
+    if !content_type(&file.format).starts_with("audio/") {
+        return Err(AppError::invalid("not_audio", "Only audio files can be played."));
+    }
+    // Asked here too, so that the playlist already says why nothing would play.
+    transcode::check_on(&app)?;
+    let held = app.streams.claim(&viewer, &catalog::edition_of_file(&app.db.read, &id).await?)?;
+    let duration: Option<i64> = db::query_scalar("SELECT duration_ms FROM media_files WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&app.db.read)
+        .await?;
+    hls::single(&app, &viewer.user_id, held, file, duration, &name).await
 }
 
 /// A book's cover

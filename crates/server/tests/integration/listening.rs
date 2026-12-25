@@ -1,4 +1,5 @@
-use axum::http::Method;
+use axum::body::Body;
+use axum::http::{Method, Request};
 use serde_json::{Value, json};
 
 use super::support::{PASSWORD, Server, audio};
@@ -44,4 +45,16 @@ async fn the_web_players_listening_is_one_entry_per_stretch() {
         .send(Method::PUT, "/listening/nonsense", &reader, report(1000, 0))
         .await
         .fails(422, "invalid_session");
+
+    // The mobile app is named as itself.
+    let from_the_app = Request::put("/api/v1/listening/4f9f0a0e-2f0e-4c11-9a5e-000000000009")
+        .header("authorization", format!("Bearer {reader}"))
+        .header("user-agent", "Shelfphonic mobile (android)")
+        .header("content-type", "application/json")
+        .body(Body::from(report(9000, 0).unwrap().to_string()))
+        .unwrap();
+    assert_eq!(server.raw(from_the_app).await.status, 204);
+    let history = server.send(Method::GET, "/listening", &reader, None).await.ok();
+    let mobile = &history["sessions"][0];
+    assert_eq!((&mobile["client"], &mobile["device"]), (&json!("Shelfphonic mobile"), &json!("Android")));
 }

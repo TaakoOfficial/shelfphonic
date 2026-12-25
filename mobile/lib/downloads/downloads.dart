@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -12,19 +13,48 @@ import '../api/client.dart';
 import '../api/errors.dart';
 import '../api/models.dart';
 import '../data/json_file.dart';
+import '../reader/book.dart';
+import '../reader/chapter.dart';
 
+/// A recording of a book, or a podcast episode, kept or being kept.
 class Download {
-  Download({required this.work, required this.editionId, required this.complete, required this.received});
-  final WorkDetail work;
+  Download({
+    this.work,
+    this.episode,
+    required this.editionId,
+    required this.complete,
+    required this.received,
+  });
+
+  /// The book, unless this is an episode.
+  final WorkDetail? work;
+  final EpisodeDetail? episode;
+
+  /// The edition, or the episode's id.
   final String editionId;
   final bool complete;
 
   /// Bytes on the phone, of [size].
   final int received;
 
-  Edition get edition => work.editions.firstWhere((e) => e.id == editionId);
-  int get size => edition.tracks.fold(0, (sum, file) => sum + file.size);
+  Edition get edition => work!.editions.firstWhere((e) => e.id == editionId);
+
+  String get title => work?.summary.title ?? episode!.episode.title;
+
+  /// Unknown for an episode whose feed does not say.
+  int? get size => episode != null
+      ? episode!.episode.size
+      // An ebook is kept in parts, whose size the server does not say beforehand.
+      : edition.kind == 'ebook'
+      ? null
+      : edition.tracks.fold<int>(0, (sum, file) => sum + file.size);
 }
+
+/// One file to fetch, and where the server gives it from.
+typedef _Wanted = BookPart;
+
+/// Says what is wanted. It may [fetch] some of it first, to find out the rest.
+typedef _Listing = Future<List<_Wanted>> Function(Future<File> Function(_Wanted) fetch);
 
 class _Cancelled implements Exception {}
 
@@ -76,10 +106,25 @@ class Downloads extends ChangeNotifier {
   Download? find(String editionId) {
     final entry = _manifest.read()[editionId] as Map<String, dynamic>?;
     if (entry == null) return null;
-    final work = WorkDetail.fromJson(entry['work'] as Map<String, dynamic>);
+    final work = entry['work'] == null ? null : WorkDetail.fromJson(entry['work'] as Map<String, dynamic>);
+    final episode = entry['episode'] == null
+        ? null
+        : EpisodeDetail.fromJson(entry['episode'] as Map<String, dynamic>);
     var complete = true;
     var received = 0;
-    for (final file in work.editions.firstWhere((e) => e.id == editionId).tracks) {
+    final book = work?.editions.firstWhere((e) => e.id == editionId).kind == 'ebook';
+    final List<_Wanted> files;
+    if (book) {
+      // Which parts there are is known once the book has been looked into.
+      final parts = entry['parts'] as List?;
+      complete = parts != null;
+      files = [
+        for (final id in parts ?? const ['book']) (id: id as String, path: '', query: null),
+      ];
+    } else {
+      files = _filesOf(editionId, work);
+    }
+    for (final file in files) {
       final done = _fileOf(editionId, file.id);
       if (done.existsSync()) {
         received += done.lengthSync();
@@ -89,8 +134,24 @@ class Downloads extends ChangeNotifier {
         if (part.existsSync()) received += part.lengthSync();
       }
     }
-    return Download(work: work, editionId: editionId, complete: complete, received: received);
+    return Download(
+      work: work,
+      episode: episode,
+      editionId: editionId,
+      complete: complete,
+      received: received,
+    );
   }
+
+  static List<_Wanted> _filesOf(String editionId, WorkDetail? work) => work == null
+      // Asked to be kept, so that the server checks the permission and holds no place.
+      ? [
+          (id: editionId, path: '/episodes/${safeId(editionId)}/stream', query: const {'keep': 'true'}),
+        ]
+      : [
+          for (final file in work.editions.firstWhere((e) => e.id == editionId).tracks)
+            (id: file.id, path: '/files/${safeId(file.id)}/content', query: null),
+        ];
 
   List<Download> all() => [for (final id in _manifest.read().keys) find(id)!];
 
@@ -102,20 +163,79 @@ class Downloads extends ChangeNotifier {
 
   /// Keeps a book, or carries on keeping it. Returns when it is done or has stopped; why it
   /// stopped is in [errors].
-  Future<void> download(WorkDetail work, String editionId) async {
+  Future<void> download(WorkDetail work, String editionId) =>
+      work.editions.firstWhere((e) => e.id == editionId).kind == 'ebook'
+      ? _keep(editionId, {'work': work.json}, (fetch) => _partsOfBook(editionId, fetch))
+      : _keep(editionId, {'work': work.json}, (_) async => _filesOf(editionId, work));
+
+  Future<void> downloadEpisode(EpisodeDetail episode) =>
+      _keep(episode.episode.id, {'episode': episode.json}, (_) async => _filesOf(episode.episode.id, null));
+
+  /// An ebook is kept as the parts the reader asks the server for, so that it is read the
+  /// same way with a connection and without.
+  Future<List<_Wanted>> _partsOfBook(String editionId, Future<File> Function(_Wanted) fetch) async {
+    final id = safeId(editionId);
+    final outline = BookOutline.fromJson(
+      jsonDecode(await (await fetch(outlinePart(id))).readAsString()) as Map<String, dynamic>,
+    );
+    final parts = [outlinePart(id)];
+    if (outline.format == 'pdf') parts.add(filePart(id));
+    for (var page = 1; page <= outline.pages && outline.format == 'comic'; page++) {
+      parts.add(pagePart(id, page));
+    }
+    final pictures = <String>{};
+    for (final chapter in outline.chapters) {
+      final part = resourcePart(id, chapter.path);
+      parts.add(part);
+      final file = await fetch(part);
+      if (file.lengthSync() > longestChapter) continue;
+      final text = utf8.decode(await file.readAsBytes(), allowMalformed: true);
+      pictures.addAll(parseChapter(text, chapter.path).images);
+    }
+    for (final path in pictures) {
+      final part = resourcePart(id, path);
+      try {
+        await fetch(part);
+        parts.add(part);
+      } on ApiException catch (error) {
+        // A picture the book names and does not hold is shown as missing, as it is online.
+        if (error.status != 404) rethrow;
+      }
+    }
+    return parts;
+  }
+
+  /// Carries on a download that stopped.
+  Future<void> resume(Download kept) =>
+      kept.work == null ? downloadEpisode(kept.episode!) : download(kept.work!, kept.editionId);
+
+  Future<void> _keep(String editionId, Map<String, dynamic> entry, _Listing list) async {
     if (_closed || _running.containsKey(editionId)) return;
     final running = (stop: Completer<void>(), done: Completer<void>());
     _running[editionId] = running;
     errors.remove(editionId);
     try {
       final manifest = _manifest.read();
-      manifest[editionId] = {'work': work.json};
+      manifest[editionId] = entry;
       _manifest.write(manifest);
       notifyListeners();
-      for (final file in work.editions.firstWhere((e) => e.id == editionId).tracks) {
+      Future<File> fetch(_Wanted file) async {
         if (running.stop.isCompleted) throw _Cancelled();
         if (fileFor(editionId, file.id) == null) await _fetch(editionId, file, running.stop.future);
+        return fileFor(editionId, file.id)!;
       }
+
+      final files = await list(fetch);
+      for (final file in files) {
+        await fetch(file);
+      }
+      _manifest.write(
+        _manifest.read()
+          ..[editionId] = {
+            ...entry,
+            'parts': [for (final file in files) file.id],
+          },
+      );
     } on _Cancelled {
       // Asked for.
     } on ApiException catch (error) {
@@ -134,9 +254,9 @@ class Downloads extends ChangeNotifier {
   }
 
   /// Asks, unless told to stop first.
-  Future<http.StreamedResponse> _ask(String fileId, Map<String, String>? headers, Future<void> stop) {
+  Future<http.StreamedResponse> _ask(_Wanted file, Map<String, String>? headers, Future<void> stop) {
     var stopped = false;
-    final answer = api.open('GET', '/files/$fileId/content', headers: headers);
+    final answer = api.open('GET', file.path, query: file.query, headers: headers);
     return Future.any([
       answer.then((response) {
         // Nobody is waiting for it any more.
@@ -159,7 +279,7 @@ class Downloads extends ChangeNotifier {
     }
   }
 
-  Future<void> _fetch(String editionId, MediaFile file, Future<void> stop) async {
+  Future<void> _fetch(String editionId, _Wanted file, Future<void> stop) async {
     final target = _fileOf(editionId, file.id);
     final part = File('${target.path}.part');
     final tag = File('${target.path}.etag');
@@ -168,11 +288,11 @@ class Downloads extends ChangeNotifier {
       var have = part.existsSync() ? part.lengthSync() : 0;
       // Without the tag it can't be told whether the file changed on the server.
       if (!tag.existsSync()) have = 0;
-      final response = await _ask(
-        file.id,
-        have > 0 ? {'range': 'bytes=$have-', 'if-range': tag.readAsStringSync()} : null,
-        stop,
-      );
+      // As it is on the server: a compressed answer can't be measured or carried on.
+      final response = await _ask(file, {
+        'accept-encoding': 'identity',
+        if (have > 0) ...{'range': 'bytes=$have-', 'if-range': tag.readAsStringSync()},
+      }, stop);
       if (response.statusCode == 416 && have > 0) {
         // Longer than the file is now: start again.
         await _refusal(response);
@@ -262,17 +382,19 @@ class Downloads extends ChangeNotifier {
         var keep = me.canDownload;
         if (keep) {
           try {
-            final work = WorkDetail.fromJson(
-              await api.get('/works/${download.work.id}') as Map<String, dynamic>,
-            );
-            keep = work.editions.any((e) => e.id == download.editionId);
+            if (download.work case final kept?) {
+              final work = WorkDetail.fromJson(await api.get('/works/${kept.id}') as Map<String, dynamic>);
+              keep = work.editions.any((e) => e.id == download.editionId);
+            } else {
+              await api.get('/episodes/${download.editionId}');
+            }
           } on ApiException catch (error) {
             if (error.status != 404) rethrow;
             keep = false;
           }
         }
         if (!keep) {
-          removed.add(download.work.summary.title);
+          removed.add(download.title);
           await remove(download.editionId);
         }
       }

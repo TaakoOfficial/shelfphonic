@@ -548,9 +548,28 @@ server. If your sign-in ends (after 30 days unused, or ended from another device
 but can't be opened until you sign in again. Signing in to the same account by another address
 keeps them. On an iPhone they are included in iCloud backups.
 
-Not in the app yet: ebook reading, podcasts, playlists, bookmarks, the play queue, listening
-statistics and CarPlay. It doesn't ask the server to convert audio, so a format your
-phone can't play (WMA, or OGG and Opus on an iPhone) won't play.
+**Bookmarks, lists and the queue.** The player keeps bookmarks, as in the browser. **Lists** shows
+your playlists and the library's collections; **Add to a list** and **Add to queue** are on each
+book. The queue stays on the phone. When something ends, the queue comes first, then the rest of
+the list you started from, then the next book of the series after a ten-second notice, which can be
+turned off under **Account**. After a long pause listening steps back a little, which can be turned
+off there too. Time spent listening counts in your history and statistics, including time heard
+without a connection.
+
+**Podcasts.** The **Podcasts** tab has what you left part way and every podcast the server follows.
+Open an episode to play it, queue it, read its notes or download it. Video episodes play sound
+only. Podcasts are added in the web app.
+
+**Formats your phone can't play.** WMA, and OGG or Opus on an iPhone, are converted by the server
+as you listen. If converting is turned off, or the server has no copy of an episode, the app says
+so. These can't be downloaded to that phone.
+
+**Reading.** Choose **Read** on a book. EPUB and the other formats the web reader opens, PDF and
+comics all work, your place is shared with the web reader, and a downloaded ebook reads without a
+connection. EPUB is shown in the app's own plain style: the book's fonts and layout are not used,
+links that lead out of the book do nothing, and there are no highlights or search.
+
+Not in the app yet: CarPlay, highlights, passkeys and signing in with a provider.
 
 ## Libraries
 

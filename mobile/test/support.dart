@@ -38,12 +38,13 @@ class FakeEngine implements PlayerEngine {
   @override
   Future<bool> moved() async => hasMoved;
 
-  void set({bool? playing, EngineStatus? status, int? index, int? offsetMs}) {
+  void set({bool? playing, EngineStatus? status, int? index, int? offsetMs, int? durationMs}) {
     _state = EngineState(
       playing: playing ?? _state.playing,
       status: status ?? _state.status,
       index: index ?? _state.index,
       offsetMs: offsetMs ?? _state.offsetMs,
+      durationMs: durationMs ?? _state.durationMs,
     );
     _changes.add(null);
   }
@@ -144,6 +145,7 @@ ApiClient apiFor(
 
 Map<String, dynamic> workJson({int files = 2, List<Map<String, dynamic>>? chapters}) => {
   'id': 'w1',
+  'library_id': 'l1',
   'title': 'The Long Road',
   'subtitle': null,
   'authors': [
@@ -170,6 +172,33 @@ Map<String, dynamic> workJson({int files = 2, List<Map<String, dynamic>>? chapte
             {'start_ms': 0, 'title': 'One'},
             {'start_ms': 100000, 'title': 'Two'},
           ],
+    },
+  ],
+};
+
+Map<String, dynamic> episodeJson({int? durationMs}) => {
+  'id': 'ep1',
+  'podcast_id': 'p1',
+  'title': 'Road Talk 1',
+  'audio_type': 'audio/mpeg',
+  'duration_ms': durationMs,
+  'published_at': 0,
+  'size': 10,
+  'download': 'none',
+  'progress': null,
+};
+
+Map<String, dynamic> episodeDetailJson({int? durationMs}) => {
+  'episode': episodeJson(durationMs: durationMs),
+  'podcast_title': 'Road Talk',
+  'cover': null,
+  'notes': [
+    {
+      'kind': 'paragraph',
+      'runs': [
+        {'text': 'About '},
+        {'text': 'the road.', 'href': 'https://example.com'},
+      ],
     },
   ],
 };

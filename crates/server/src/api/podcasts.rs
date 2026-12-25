@@ -3,23 +3,24 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use shelfphonic_media::cover::CoverSize;
 use utoipa::{IntoParams, ToSchema};
 
 use super::files::SizeParam;
 use super::{Body, Path, Private, Query, Shared};
+use crate::abs::hls;
 use crate::audit;
 use crate::auth::Viewer;
 use crate::auth::extract::ClientInfo;
 use crate::db::{Db, now_ms};
 use crate::delivery::cover_image;
 use crate::error::{AppError, ErrorBody, Result};
-use crate::listening;
+use crate::podcasts::apps;
 use crate::podcasts::{
     self, EpisodeDetail, EpisodeReport, Heard, Imported, NewPodcast, Podcast, PodcastDetail, PodcastPatch,
 };
 use crate::progress::Progress;
+use crate::transcode;
 
 /// Subscribing makes the server fetch and keep things, so not everyone may.
 fn manager(viewer: &Viewer) -> Result<()> {
@@ -233,6 +234,29 @@ pub async fn stream(
     Ok(app.streams.claim(&viewer, &id)?.over(response))
 }
 
+/// Play the server's copy of an episode as HLS, converted a few seconds at a time, for a
+/// player that can't play it.
+///
+/// Ask for `output.m3u8`. There is nothing to convert until the server has a copy.
+#[utoipa::path(get, path = "/episodes/{id}/hls/{name}", tag = "podcasts",
+    params(("id" = String, Path), ("name" = String, Path)),
+    responses((status = 200, content_type = "application/vnd.apple.mpegurl"), (status = 404, body = ErrorBody),
+              (status = 422, body = ErrorBody), (status = 503, body = ErrorBody)))]
+pub async fn converted_hls(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Path((id, name)): Path<(String, String)>,
+) -> Result<Response> {
+    let episode = apps::episode(&app.db, &viewer, &id).await?;
+    let copy = apps::copy(&app, &episode).await?.ok_or_else(|| {
+        AppError::not_found("not_on_server", "The server has no copy of this episode to convert.")
+    })?;
+    // Asked here too, so that the playlist already says why nothing would play.
+    transcode::check_on(&app)?;
+    let held = app.streams.claim(&viewer, &id)?;
+    hls::single(&app, &viewer.user_id, held, copy, None, &name).await
+}
+
 /// Keep a copy of an episode on the server
 #[utoipa::path(post, path = "/episodes/{id}/download", tag = "podcasts", params(("id" = String, Path)),
     responses((status = 202), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
@@ -320,8 +344,7 @@ pub async fn heard(
     headers: HeaderMap,
     Body(body): Body<EpisodeListening>,
 ) -> Result<StatusCode> {
-    let agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
-    let device = listening::device(&json!({ "clientName": super::listening::PLAYER, "deviceName": agent }));
+    let device = super::listening::reporter(&headers);
     let now = now_ms();
     let ago = |age: i64| now.saturating_sub(age.max(0));
     let heard = Heard {

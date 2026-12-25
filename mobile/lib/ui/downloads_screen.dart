@@ -5,21 +5,32 @@ import 'package:material_ui/material_ui.dart';
 import '../account/app_state.dart';
 import '../downloads/downloads.dart';
 import '../player/player_controller.dart';
+import 'book_screen.dart';
 import 'player_screen.dart';
+import 'podcasts.dart';
 import 'widgets.dart';
 
-/// Books kept on the phone. Everything here works without a connection.
+/// Books and episodes kept on the phone. Everything here works without a connection.
 class DownloadsScreen extends StatelessWidget {
   const DownloadsScreen({super.key, required this.account});
   final Account account;
 
   Future<void> _play(BuildContext context, Download download) async {
     final player = account.player;
-    if (player.current?.edition.id == download.editionId) {
+    if (download.episode case final episode?) {
+      await playEpisode(context, account, episode);
+      return;
+    }
+    final work = download.work!;
+    if (download.edition.kind == 'ebook') {
+      await readBook(context, account, work, download.edition);
+      return;
+    }
+    if (player.current?.id == download.editionId) {
       unawaited(player.play());
     } else {
-      final cover = await account.covers.file(download.work.summary);
-      unawaited(player.open(NowPlaying(download.work, download.edition, cover: cover)));
+      final cover = await account.covers.file(work.summary);
+      unawaited(player.open(NowPlaying(work, download.edition, cover: cover)));
     }
     if (context.mounted) {
       await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PlayerScreen(account: account)));
@@ -38,7 +49,7 @@ class DownloadsScreen extends StatelessWidget {
             padding: const EdgeInsets.all(24),
             child: Text(
               account.me.canDownload
-                  ? 'Books you download are listed here and play without a connection.'
+                  ? 'Books and episodes you download are listed here and play without a connection.'
                   : 'Your account may not download files.',
               textAlign: TextAlign.center,
             ),
@@ -51,14 +62,21 @@ class DownloadsScreen extends StatelessWidget {
             ListTile(
               leading: SizedBox(
                 width: 56,
-                child: Cover(account: account, work: download.work.summary),
+                child: Cover(
+                  account: account,
+                  work: download.work?.summary,
+                  podcast: download.episode == null
+                      ? null
+                      : (id: download.episode!.episode.podcastId, version: download.episode!.coverVersion),
+                ),
               ),
-              title: Text(download.work.summary.title),
+              title: Text(download.title),
               subtitle: Text(
                 download.complete
-                    ? megabytes(download.size)
+                    ? megabytes(download.size ?? download.received)
                     : downloads.errors[download.editionId] ??
-                          '${megabytes(download.received)} of ${megabytes(download.size)}',
+                          '${megabytes(download.received)}'
+                              '${download.size == null ? '' : ' of ${megabytes(download.size!)}'}',
               ),
               onTap: download.complete ? () => _play(context, download) : null,
               trailing: Row(
@@ -74,7 +92,7 @@ class DownloadsScreen extends StatelessWidget {
                     IconButton(
                       tooltip: 'Resume download',
                       icon: const Icon(Icons.download),
-                      onPressed: () => downloads.download(download.work, download.editionId),
+                      onPressed: () => downloads.resume(download),
                     ),
                   IconButton(
                     tooltip: 'Remove download',

@@ -17,9 +17,14 @@ import '../car/car_art.dart';
 import '../data/covers.dart';
 import '../data/json_file.dart';
 import '../downloads/downloads.dart';
+import '../player/continuation.dart';
+import '../player/opener.dart';
+import '../player/play_queue.dart';
 import '../player/engine.dart';
 import '../player/player_controller.dart';
+import '../progress/listening_log.dart';
 import '../progress/progress_sync.dart';
+import '../reader/reading_sync.dart';
 import 'vault.dart';
 
 const _sessionKey = 'session';
@@ -34,9 +39,13 @@ class Account {
     required this.me,
     required this.api,
     required this.progress,
+    required this.listening,
+    required this.reading,
     required this.downloads,
     required this.covers,
     required this.player,
+    required this.queue,
+    required this.continuation,
     required this.directory,
     required this.closeEngine,
   });
@@ -44,9 +53,13 @@ class Account {
   Me me;
   final ApiClient api;
   final ProgressSync progress;
+  final ListeningLog listening;
+  final ReadingSync reading;
   final Downloads downloads;
   final Covers covers;
   final PlayerController player;
+  final PlayQueue queue;
+  final Continuation continuation;
   final Directory directory;
   final Future<void> Function() closeEngine;
   Timer? timer;
@@ -56,6 +69,7 @@ class Account {
     api.close();
     // Nothing may be writing into the account's folder once this returns.
     await downloads.close();
+    continuation.dispose();
     player.dispose();
     await closeEngine();
   }
@@ -129,6 +143,21 @@ class AppState extends ChangeNotifier {
     } on FileSystemException {
       // Tried again when the account next leaves or the app starts signed out.
     }
+  }
+
+  /// Whether the next book of a series starts by itself. On unless turned off.
+  bool get seriesAutoplay => _settings.read()['series'] != false;
+
+  /// Whether listening resumes a little before where it stopped. On unless turned off.
+  bool get stepBack => _settings.read()['rewind'] != false;
+
+  void setSeriesAutoplay(bool on) => _choose('series', on);
+
+  void setStepBack(bool on) => _choose('rewind', on);
+
+  void _choose(String name, bool on) {
+    _settings.write({..._settings.read(), name: on});
+    notifyListeners();
   }
 
   Directory get _accounts => Directory('${directory.path}/accounts');
@@ -236,29 +265,54 @@ class AppState extends ChangeNotifier {
     );
     final progress = ProgressSync(api: api, file: JsonFile(File('${home.path}/progress.json')));
     final downloads = Downloads(api: api, directory: home);
+    final listening = ListeningLog(api: api, file: JsonFile(File('${home.path}/listening.json')));
+    final reading = ReadingSync(api: api, file: JsonFile(File('${home.path}/reading.json')));
+    // A book left behind from being read without a connection to keep it.
+    final scratch = Directory('${home.path}/reading');
+    if (scratch.existsSync()) scratch.deleteSync(recursive: true);
     final handle = await engineFor(api);
     final speed = (_settings.read()['speed'] as num?)?.toDouble() ?? 1;
+    final covers = Covers(api: api, directory: Directory('${home.path}/covers'));
+    final queue = PlayQueue(JsonFile(File('${home.path}/queue.json')));
+    final player = PlayerController(
+      engine: handle.engine,
+      progress: progress,
+      api: api,
+      downloads: downloads,
+      listening: listening,
+      speed: speed,
+      ticking: periodic,
+      rewind: () => stepBack,
+      onSpeed: (speed) => _settings.write({..._settings.read(), 'speed': speed}),
+    );
     account = Account(
       server: server,
       me: me,
       api: api,
       progress: progress,
+      listening: listening,
+      reading: reading,
       downloads: downloads,
-      covers: Covers(api: api, directory: Directory('${home.path}/covers')),
-      player: PlayerController(
-        engine: handle.engine,
-        progress: progress,
-        api: api,
+      covers: covers,
+      player: player,
+      queue: queue,
+      continuation: Continuation(
+        player: player,
+        queue: queue,
+        opener: Opener(api: api, downloads: downloads, covers: covers),
         downloads: downloads,
-        speed: speed,
+        series: () => seriesAutoplay,
         ticking: periodic,
-        onSpeed: (speed) => _settings.write({..._settings.read(), 'speed': speed}),
       ),
       directory: home,
       closeEngine: handle.close,
     );
     if (periodic) {
-      account.timer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(progress.flush()));
+      account.timer = Timer.periodic(const Duration(minutes: 1), (_) {
+        unawaited(progress.flush());
+        unawaited(listening.flush());
+        unawaited(reading.flush());
+      });
     }
     _account = account;
     onAccount?.call(account.player);
@@ -319,6 +373,8 @@ class AppState extends ChangeNotifier {
     final account = _account;
     if (account == null) return;
     await account.progress.flush();
+    await account.listening.flush();
+    await account.reading.flush();
     final removed = await account.downloads.checkAccess();
     if (removed.isNotEmpty && _account == account) {
       notice = 'No longer available to your account, so removed from this phone: ${removed.join(', ')}';
@@ -332,6 +388,8 @@ class AppState extends ChangeNotifier {
     if (account == null) return;
     await account.player.close();
     await account.progress.flush();
+    await account.listening.flush();
+    await account.reading.flush();
     final token = account.api.refreshToken;
     account.api.close();
     // Kept before it is tried, so that being killed or cut off can't lose it.

@@ -51,7 +51,10 @@ position that was kept while offline, add `age_ms`: how long ago it was heard. T
 the server holds afterwards, which may be a newer position from another device. Play files through
 `/api/v1/files/{id}/stream`. A player that can't decode a file asks for
 `…/{id}/converted?start_ms=` instead: MP3 from that point, without byte ranges, so seeking means a
-new request. It answers 503 `busy` while the server is converting as much as it may.
+new request. It answers 503 `busy` while the server is converting as much as it may. A player
+that needs to seek asks for `…/{id}/hls/output.m3u8` instead: an HLS playlist of short segments
+beside it, each needing the same token. `…/episodes/{id}/hls/output.m3u8` does the same for an
+episode the server has a copy of, and answers 404 `not_on_server` otherwise.
 
 **Streams.** An account may be limited to a number of things playing at once, and then audio is
 refused with 409 `stream_limit` when all places are taken. A player keeps its place with

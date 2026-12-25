@@ -148,7 +148,7 @@ class ShelfphonicAudioHandler extends BaseAudioHandler {
       final player = choice.account.player;
       // Another book was opened on the phone meanwhile: that is the later wish.
       if (player.current != null && player.current != before) return;
-      if (player.current?.edition.id == choice.book.edition.id) {
+      if (player.current?.id == choice.book.id) {
         await player.play();
       } else {
         await player.open(choice.book);
@@ -167,6 +167,8 @@ class ShelfphonicAudioHandler extends BaseAudioHandler {
   @override
   Future<void> play() async {
     final player = _player;
+    // The next book of a series is announced: play starts it now.
+    if (player?.continuation?.upNext != null) return player!.continuation!.playUpNext();
     if (player?.current != null) {
       _problem = null;
       return player!.play();
@@ -185,6 +187,7 @@ class ShelfphonicAudioHandler extends BaseAudioHandler {
       _pending = false;
       _broadcast();
     }
+    if (_player?.continuation?.upNext != null) return _player!.continuation!.stay();
     await _player?.pause();
   }
 
@@ -236,7 +239,7 @@ class ShelfphonicAudioHandler extends BaseAudioHandler {
       _queued = null;
       return null;
     }
-    final here = '${book.edition.id} ';
+    final here = '${book.id} ';
     if (_queued?.startsWith(here) != true ||
         current < _firstChapter ||
         current >= _firstChapter + queueLength) {
@@ -249,9 +252,9 @@ class ShelfphonicAudioHandler extends BaseAudioHandler {
       queue.add([
         for (var i = _firstChapter; i < chapters.length && i < _firstChapter + queueLength; i++)
           MediaItem(
-            id: 'chapter:${book.edition.id}:$i',
+            id: 'chapter:${book.id}:$i',
             title: chapters[i].title,
-            album: book.work.summary.title,
+            album: book.title,
             duration: Duration(
               milliseconds:
                   (i + 1 < chapters.length ? chapters[i + 1].startMs : book.timeline.durationMs) -
@@ -266,8 +269,8 @@ class ShelfphonicAudioHandler extends BaseAudioHandler {
   void _broadcast() {
     final player = _player;
     final book = player?.current;
-    if (book?.edition.id != _heard) {
-      _heard = book?.edition.id;
+    if (book?.id != _heard) {
+      _heard = book?.id;
       _relist(continueId);
       _relist(recentId);
     }
@@ -286,15 +289,15 @@ class ShelfphonicAudioHandler extends BaseAudioHandler {
       );
       return;
     }
-    final title = book.work.summary.title;
+    final title = book.title;
     final cover = book.cover;
     final state = car?.state;
     final item = MediaItem(
-      id: book.edition.id,
+      id: book.id,
       title: player.chapter?.title ?? title,
       album: title,
-      artist: book.work.summary.authors.join(', '),
-      duration: Duration(milliseconds: book.timeline.durationMs),
+      artist: book.artist,
+      duration: book.timeline.known ? Duration(milliseconds: book.timeline.durationMs) : null,
       artUri: cover == null
           ? null
           : (state != null && state.carAllowed ? publishCarArt(state.carArt, cover) : null) ?? cover.uri,

@@ -212,6 +212,8 @@ fn catalog(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(files::archive))
         .routes(routes!(files::stream))
         .routes(routes!(files::converted))
+        .routes(routes!(files::converted_hls))
+        .routes(routes!(podcasts::converted_hls))
         .routes(routes!(imports::upload))
         .routes(routes!(imports::preview))
         .routes(routes!(imports::apply))

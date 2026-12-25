@@ -302,25 +302,25 @@ void main() {
 
     test('"play" a title, however the assistant words it', () async {
       final (_, car) = await ready();
-      expect((await car.chooseBySearch('the long road')).book.work.id, 'w1');
-      expect((await car.chooseBySearch('the long road audiobook')).book.work.id, 'w1');
+      expect((await car.chooseBySearch('the long road')).book.work!.id, 'w1');
+      expect((await car.chooseBySearch('the long road audiobook')).book.work!.id, 'w1');
       final spoken = await car.chooseBySearch('something else', {
         'android.intent.extra.title': 'A Road Less',
       });
-      expect(spoken.book.work.id, 'w2');
+      expect(spoken.book.work!.id, 'w2');
       await expectLater(car.chooseBySearch('gardening'), throwsA(isA<CarProblem>()));
     });
 
     test('"play" with nothing named carries on with the last book', () async {
       shelf.started = [book('w2', 'A Road Less')];
       final (_, car) = await ready();
-      expect((await car.chooseBySearch('')).book.work.id, 'w2');
+      expect((await car.chooseBySearch('')).book.work!.id, 'w2');
     });
 
     test('a book by its id, with the recording the person was in', () async {
       final (_, car) = await ready();
       final choice = await car.choose('book:w1');
-      expect(choice.book.edition.id, 'e1');
+      expect(choice.book.edition!.id, 'e1');
       await expectLater(car.choose('book:gone'), throwsA(isA<CarProblem>()));
     });
 
@@ -328,9 +328,9 @@ void main() {
       final (state, car) = await ready();
       keep(state, book('w1', 'The Long Road'));
       offline = true;
-      expect((await car.choose('book:w1')).book.work.id, 'w1');
-      expect((await car.choose('book:w1:e1')).book.edition.id, 'e1');
-      expect((await car.chooseBySearch('long road')).book.work.id, 'w1');
+      expect((await car.choose('book:w1')).book.work!.id, 'w1');
+      expect((await car.choose('book:w1:e1')).book.edition!.id, 'e1');
+      expect((await car.chooseBySearch('long road')).book.work!.id, 'w1');
       await expectLater(car.choose('book:w2'), throwsA(isA<CarProblem>()));
     });
   });
@@ -379,7 +379,7 @@ void main() {
       shelf.started = [book('w2', 'A Road Less')];
       final (state, handler) = await driving();
       await handler.play();
-      expect(state.account!.player.current!.work.id, 'w2');
+      expect(state.account!.player.current!.work!.id, 'w2');
     });
 
     test('without chapters, the wheel buttons skip', () async {

@@ -4,6 +4,12 @@
 
 First working version.
 
+- The mobile app gained listening history and statistics (also for time heard offline), bookmarks,
+  lists and a play queue with continuous listening, podcasts, conversion of formats the phone can't
+  play, and reading of EPUB, PDF and comics with offline copies. None of it has been tried on a
+  phone or emulator. The server has two new routes for converted audio,
+  `/api/v1/files/{id}/hls/…` and `/api/v1/episodes/{id}/hls/…`, and names the app in listening
+  history.
 - Android Auto in the mobile app, off until turned on under Account: browse what you started,
   downloaded and your libraries, search, ask for a book by voice and pick a chapter. It has not been
   tried in a car or with the Desktop Head Unit. CarPlay is not included. The app also has

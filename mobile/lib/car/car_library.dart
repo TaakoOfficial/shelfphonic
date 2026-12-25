@@ -148,12 +148,13 @@ class CarLibrary {
         as Map<String, dynamic>,
   );
 
+  /// Books only: the car is not offered podcasts.
   List<Download> _kept(Account account) => [
     for (final download in account.downloads.all())
-      if (download.complete && download.edition.playable) download,
-  ]..sort((a, b) => a.work.summary.title.toLowerCase().compareTo(b.work.summary.title.toLowerCase()));
+      if (download.complete && download.work != null && download.edition.playable) download,
+  ]..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
 
-  static _Entry _entry(Download download) => (work: download.work.summary, editionId: download.editionId);
+  static _Entry _entry(Download download) => (work: download.work!.summary, editionId: download.editionId);
 
   /// What the account is in the middle of: the server's list, or without a connection the
   /// books on the phone that were started, the latest first.
@@ -321,7 +322,7 @@ class CarLibrary {
     final words = asked.split(' ');
     final found = <String, _Entry>{};
     for (final download in _kept(account)) {
-      final work = download.work.summary;
+      final work = download.work!.summary;
       final text = _plain('${work.title} ${work.authors.join(' ')} ${work.series.join(' ')}');
       if (words.every(text.contains)) found[work.id] = _entry(download);
     }
@@ -421,12 +422,12 @@ class CarLibrary {
 
   Future<CarChoice> _open(Account account, String workId, String? editionId) async {
     final kept = _kept(account)
-        .where((d) => d.work.id == workId && (editionId == null || d.editionId == editionId))
+        .where((d) => d.work!.id == workId && (editionId == null || d.editionId == editionId))
         .firstOrNull;
     WorkDetail? work;
     var wanted = editionId;
     // A named recording that is all on the phone needs nothing from the server.
-    if (editionId != null && kept != null) work = kept.work;
+    if (editionId != null && kept != null) work = kept.work!;
     if (work == null) {
       try {
         work = WorkDetail.fromJson(await _get(account, '/works/$workId') as Map<String, dynamic>);
@@ -436,7 +437,7 @@ class CarLibrary {
           throw CarProblem('Your server could not answer. Try again.');
         }
         if (kept == null) throw CarProblem(_offline);
-        work = kept.work;
+        work = kept.work!;
         wanted = kept.editionId;
       }
     }
