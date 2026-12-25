@@ -1,6 +1,6 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::{FromRow, SqliteConnection};
 use utoipa::ToSchema;
 
@@ -32,6 +32,14 @@ struct Account {
     can_manage_podcasts: bool,
     /// Whether they may add books from the sources that are on.
     can_add_books: bool,
+    /// When the account stops working, in milliseconds. Null is never.
+    expires_at: Option<i64>,
+    /// How many things it may play at once. Null is no limit.
+    max_streams: Option<i64>,
+    /// The highest age rating it may see. Null is no limit.
+    max_age_rating: Option<i64>,
+    /// Whether, with such a limit, it sees books that have no rating.
+    allow_unrated: bool,
     /// Whether signing in also asks for a code.
     two_factor: bool,
     /// How many passkeys they have.
@@ -58,6 +66,42 @@ pub struct NewUser {
     can_add_books: bool,
     #[serde(default)]
     library_ids: Vec<String>,
+    /// When the account stops working, in milliseconds. Left out or null is never.
+    #[serde(default)]
+    expires_at: Option<i64>,
+    #[serde(default)]
+    #[schema(minimum = 1, maximum = 100)]
+    max_streams: Option<i64>,
+    #[serde(default)]
+    #[schema(minimum = 0, maximum = 18)]
+    max_age_rating: Option<i64>,
+    #[serde(default)]
+    allow_unrated: bool,
+}
+
+/// Tells an absent field (leave it) from an explicit null (clear it).
+fn present<'de, D>(deserializer: D) -> std::result::Result<Option<Option<i64>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<i64>::deserialize(deserializer).map(Some)
+}
+
+fn check_limits(
+    expires_at: Option<i64>,
+    max_streams: Option<i64>,
+    max_age_rating: Option<i64>,
+) -> Result<()> {
+    if expires_at.is_some_and(|at| at <= 0) {
+        return Err(AppError::invalid("invalid_expiry", "That date doesn't look right."));
+    }
+    if max_streams.is_some_and(|most| !(1..=100).contains(&most)) {
+        return Err(AppError::invalid("invalid_stream_limit", "Allow from 1 to 100 at once."));
+    }
+    if max_age_rating.is_some_and(|age| !(0..=18).contains(&age)) {
+        return Err(AppError::invalid("invalid_age_rating", "An age rating is from 0 to 18."));
+    }
+    Ok(())
 }
 
 /// Fields left out stay as they are.
@@ -75,6 +119,19 @@ pub struct UserPatch {
     can_manage_podcasts: Option<bool>,
     can_add_books: Option<bool>,
     library_ids: Option<Vec<String>>,
+    /// Null clears it.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    expires_at: Option<Option<i64>>,
+    /// Null takes the limit off.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    max_streams: Option<Option<i64>>,
+    /// Null takes the limit off.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    max_age_rating: Option<Option<i64>>,
+    allow_unrated: Option<bool>,
 }
 
 fn not_found() -> AppError {
@@ -93,7 +150,7 @@ fn name_taken(error: sqlx::Error) -> AppError {
 async fn load(app: &Shared, id: Option<&str>) -> Result<Vec<User>> {
     let accounts: Vec<Account> = sqlx::query_as(
         "SELECT u.id, u.username, u.role, u.is_active, u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts,
-                u.can_add_books,
+                u.can_add_books, u.expires_at, u.max_streams, u.max_age_rating, u.allow_unrated,
                 EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL) AS two_factor,
                 (SELECT COUNT(*) FROM passkeys WHERE user_id = u.id) AS passkeys,
                 EXISTS (SELECT 1 FROM oidc_links WHERE user_id = u.id) AS provider_linked,
@@ -131,16 +188,21 @@ async fn set_libraries(conn: &mut SqliteConnection, user_id: &str, ids: &[String
     Ok(())
 }
 
-/// Refuses a change that would leave nobody able to manage the server.
+/// Refuses a change that would leave nobody able to manage the server, now or later: an
+/// administrator whose account is to expire does not count.
 async fn require_an_admin(conn: &mut SqliteConnection) -> Result<()> {
-    let remains: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE role = 'admin' AND is_active = 1)")
-            .fetch_one(conn)
-            .await?;
+    let remains: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE role = 'admin' AND is_active = 1 AND expires_at IS NULL)",
+    )
+    .fetch_one(conn)
+    .await?;
     if remains {
         Ok(())
     } else {
-        Err(AppError::conflict("last_admin", "The server needs at least one active administrator."))
+        Err(AppError::conflict(
+            "last_admin",
+            "The server needs at least one active administrator whose account does not expire.",
+        ))
     }
 }
 
@@ -160,13 +222,15 @@ pub async fn create(
     Body(body): Body<NewUser>,
 ) -> Result<Private<User>> {
     let username = check_username(&body.username)?;
+    check_limits(body.expires_at, body.max_streams, body.max_age_rating)?;
     let hash = app.auth.hash_password(&body.password).await?;
     let (id, now) = (new_id(), now_ms());
     let mut tx = app.db.write.begin().await?;
     sqlx::query(
         "INSERT INTO users (id, username, password_hash, role, can_download, can_edit, all_libraries,
-                            created_at, updated_at, can_manage_podcasts, can_add_books)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10)",
+                            created_at, updated_at, can_manage_podcasts, can_add_books, expires_at,
+                            max_streams, max_age_rating, allow_unrated)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
     )
     .bind(&id)
     .bind(username)
@@ -178,6 +242,10 @@ pub async fn create(
     .bind(now)
     .bind(body.can_manage_podcasts)
     .bind(body.can_add_books)
+    .bind(body.expires_at)
+    .bind(body.max_streams)
+    .bind(body.max_age_rating)
+    .bind(body.allow_unrated)
     .execute(&mut *tx)
     .await
     .map_err(name_taken)?;
@@ -199,6 +267,7 @@ pub async fn update(
     Body(body): Body<UserPatch>,
 ) -> Result<Private<User>> {
     let username = body.username.as_deref().map(check_username).transpose()?;
+    check_limits(body.expires_at.flatten(), body.max_streams.flatten(), body.max_age_rating.flatten())?;
     // Validated and hashed first, so a bad password changes nothing.
     let hash = match &body.password {
         Some(password) => Some(app.auth.hash_password(password).await?),
@@ -212,7 +281,11 @@ pub async fn update(
            can_edit = COALESCE(?6, can_edit), all_libraries = COALESCE(?7, all_libraries),
            password_hash = COALESCE(?8, password_hash), updated_at = ?9,
            can_manage_podcasts = COALESCE(?10, can_manage_podcasts),
-           can_add_books = COALESCE(?11, can_add_books)
+           can_add_books = COALESCE(?11, can_add_books),
+           expires_at = CASE WHEN ?12 THEN ?13 ELSE expires_at END,
+           max_streams = CASE WHEN ?14 THEN ?15 ELSE max_streams END,
+           max_age_rating = CASE WHEN ?16 THEN ?17 ELSE max_age_rating END,
+           allow_unrated = COALESCE(?18, allow_unrated)
          WHERE id = ?1",
     )
     .bind(&id)
@@ -226,6 +299,13 @@ pub async fn update(
     .bind(now)
     .bind(body.can_manage_podcasts)
     .bind(body.can_add_books)
+    .bind(body.expires_at.is_some())
+    .bind(body.expires_at.flatten())
+    .bind(body.max_streams.is_some())
+    .bind(body.max_streams.flatten())
+    .bind(body.max_age_rating.is_some())
+    .bind(body.max_age_rating.flatten())
+    .bind(body.allow_unrated)
     .execute(&mut *tx)
     .await
     .map_err(name_taken)?;

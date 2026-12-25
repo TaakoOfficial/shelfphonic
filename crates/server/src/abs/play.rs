@@ -92,6 +92,7 @@ pub async fn start(
     Json(body): Json<StartRequest>,
 ) -> Reply {
     let convert = conversion(&app, &viewer, &id, &body).await?;
+    app.streams.start(&viewer, &id)?;
     let device = device(&body.device_info);
     let session =
         listening::start(&app.db, &viewer, &id, &device, &player(body.media_player.as_deref())).await?;
@@ -131,6 +132,8 @@ async fn save(app: &Shared, viewer: &Viewer, id: &str, body: &SyncRequest) -> Re
         return podcasts::sync(app, viewer, &session, position, listened).await;
     }
     let edition = listening::sync(&app.db, viewer, id, position, listened).await?;
+    // Keeps its place while it plays. A report is never turned away: what it says happened.
+    let _ = app.streams.claim(viewer, &edition);
     app.progress_changed(viewer, &edition, Some(id));
     Ok(())
 }
@@ -154,6 +157,11 @@ pub async fn close(
 ) -> Reply<&'static str> {
     if let Ok(last) = serde_json::from_slice::<SyncRequest>(&body) {
         save(&app, &viewer, &id, &last).await?;
+    }
+    if let Some(episode) = apps::open(&app.db, &viewer, &id).await? {
+        app.streams.release(&viewer, &episode.episode_id);
+    } else if let Ok(book) = listening::get(&app.db, &viewer, &id).await {
+        app.streams.release(&viewer, &book.edition_id);
     }
     listening::close(&app.db, &viewer, &id).await?;
     apps::close(&app.db, &viewer, &id).await?;
@@ -275,14 +283,18 @@ pub async fn track(
         if index != 1 {
             return Err(AppError::not_found("file_not_found", "That file does not exist.").into());
         }
-        return Ok(crate::podcasts::stream(&app, &viewer, &session.episode_id, &headers).await?);
+        let response = crate::podcasts::stream(&app, &viewer, &session.episode_id, &headers).await?;
+        return Ok(app.streams.claim(&viewer, &session.episode_id)?.over(response));
     }
-    let file = listening::track(&app.db, &app.auth, &id, index).await?;
-    Ok(delivery::serve(&app, file, "inline", &headers).await?)
+    let (viewer, edition_id, file) = listening::track(&app.db, &app.auth, &id, index).await?;
+    let held = app.streams.claim(&viewer, &edition_id)?;
+    Ok(held.over(delivery::serve(&app, file, "inline", &headers).await?))
 }
 
 /// Plays a file, or downloads it: some apps use this address for both, and nothing tells
 /// them apart. Text needs permission to download, audio does not, as in the native API.
+/// Audio counts as something playing only for an account that may not download, which can
+/// have no other use for it.
 pub async fn file(
     State(app): State<Shared>,
     MediaViewer(viewer): MediaViewer,
@@ -292,11 +304,20 @@ pub async fn file(
     if let Some(episode) = podcasts::file(&app, &viewer, &item, &file, &headers, false).await? {
         return Ok(episode);
     }
-    let file = catalog::file_location(&app.db.read, &viewer, &file).await?;
-    if !delivery::content_type(&file.format).starts_with("audio/") && !viewer.can_download() {
-        return Err(AppError::forbidden().into());
+    let id = file;
+    let file = catalog::file_location(&app.db.read, &viewer, &id).await?;
+    let mut held = None;
+    if !viewer.can_download() {
+        if !delivery::content_type(&file.format).starts_with("audio/") {
+            return Err(AppError::forbidden().into());
+        }
+        held = Some(app.streams.claim(&viewer, &catalog::edition_of_file(&app.db.read, &id).await?)?);
     }
-    Ok(delivery::serve(&app, file, "inline", &headers).await?)
+    let response = delivery::serve(&app, file, "inline", &headers).await?;
+    Ok(match held {
+        Some(held) => held.over(response),
+        None => response,
+    })
 }
 
 pub async fn download(

@@ -28,6 +28,8 @@ const OPEN_TO_KEYS: &[&str] = &[
     "episodes",
     "files",
     "genres",
+    "home",
+    "goals",
     "jobs",
     "languages",
     "libraries",
@@ -42,6 +44,7 @@ const OPEN_TO_KEYS: &[&str] = &[
     "series",
     "smart-collections",
     "statistics",
+    "streams",
     "system",
     "works",
 ];
@@ -113,8 +116,8 @@ impl Auth {
              WHERE (SELECT COUNT(*) FROM api_keys WHERE user_id = ?2) < ?9
                -- Checking the password takes a while. Nothing is made if the account was
                -- reset or turned off meanwhile.
-               AND EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
-                           WHERE s.id = ?6 AND s.revoked_at IS NULL AND u.is_active = 1)",
+               AND EXISTS (SELECT 1 FROM sessions s JOIN usable_accounts u ON u.id = s.user_id
+                           WHERE s.id = ?6 AND s.revoked_at IS NULL)",
         )
         .bind(&id)
         .bind(&viewer.user_id)
@@ -182,14 +185,15 @@ impl Auth {
         let row: Row = sqlx::query_as(
             "SELECT u.id AS user_id, u.username, u.role, '' AS session_id, u.created_at,
                     u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books,
+                    u.max_streams, u.max_age_rating, u.allow_unrated,
                     0 AS last_used_at, 0 AS rotated_at, 1 AS rotation_seen,
                     ?3 AND u.role = 'admin'
                         AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL)
                         AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = u.id AND id = k.passkey_id)
                         AS held_back,
                     k.id AS key_id, k.read_only AS key_read_only, k.last_used_at AS key_used_at
-             FROM api_keys k JOIN users u ON u.id = k.user_id
-             WHERE k.hash = ?1 AND u.is_active = 1 AND (k.expires_at IS NULL OR k.expires_at > ?2)",
+             FROM api_keys k JOIN usable_accounts u ON u.id = k.user_id
+             WHERE k.hash = ?1 AND (k.expires_at IS NULL OR k.expires_at > ?2)",
         )
         .bind(token_hash(key))
         .bind(now)

@@ -4,7 +4,8 @@
 	import { api, ok, type WorkDetail, type WorkSummary } from '#lib/api/client.ts';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
-	import { names, splitNames } from '#lib/format.ts';
+	import { ageLabel, AGES, names, splitNames } from '#lib/format.ts';
+	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 	import LookUp from './LookUp.svelte';
 
@@ -19,6 +20,7 @@
 		series: w.series.map((s) => ({ name: s.name, sequence: s.sequence ?? '' })),
 		year: w.published_year?.toString() ?? '',
 		genres: joined(w.genres),
+		age: w.age_rating?.toString() ?? '',
 		description: w.description ?? ''
 	});
 	let form = $state(untrack(() => formOf(data.work)));
@@ -45,6 +47,7 @@
 						}),
 						...(changed('year') && { published_year: form.year ? Number(form.year) : null }),
 						...(changed('genres') && { genres: splitNames(form.genres) }),
+						...(changed('age') && { age_rating: form.age ? Number(form.age) : null }),
 						...(changed('description') && { description: form.description || null })
 					}
 				})
@@ -72,12 +75,16 @@
 		series: 'series',
 		published_year: 'year',
 		genres: 'genres',
+		age_rating: 'age rating',
 		description: 'description'
 	};
+	/** Whoever is held to an age rating may not decide one. */
+	const mayRate = $derived(!session.user?.age_limited);
+	const locked = $derived(work.locked_fields.filter((f) => mayRate || f !== 'age_rating'));
 	const unlocking = new Task();
 	const unlock = () =>
 		unlocking.run(async () => {
-			const body = { unlock: work.locked_fields };
+			const body = { unlock: locked };
 			await ok(api.PATCH('/api/v1/works/{id}', { params: { path: { id: work.id } }, body }));
 			await invalidateAll();
 		}, 'The next full scan can update these again.');
@@ -157,6 +164,25 @@
 			bind:value={form.year}
 		/>
 		<Field label="Genres" hint="Separate genres with a semicolon." bind:value={form.genres} />
+		{#if mayRate}
+			<div class="flex flex-col gap-1.5">
+				<label for="age-rating" class="font-medium">Age rating</label>
+				<select
+					id="age-rating"
+					class="field"
+					aria-describedby="age-rating-hint"
+					bind:value={form.age}
+				>
+					<option value="">Not rated</option>
+					{#each AGES as age (age)}
+						<option value={String(age)}>{ageLabel(age)}</option>
+					{/each}
+				</select>
+				<p id="age-rating-hint" class="text-sm text-soft">
+					Accounts held to an age rating see this book only if it fits.
+				</p>
+			</div>
+		{/if}
 		<div class="flex flex-col gap-1.5">
 			<label for="description" class="font-medium">Description</label>
 			<textarea
@@ -174,11 +200,11 @@
 
 	<LookUp {work} enabled={data.lookup.enabled} onapplied={refresh} />
 
-	{#if work.locked_fields.length > 0}
+	{#if locked.length > 0}
 		<section class="mt-12 border-t border-line pt-6">
 			<h2 class="title-section">Edited by hand</h2>
 			<p class="mt-2 text-soft">
-				Scans leave these alone: {work.locked_fields.map((f) => FIELD_NAMES[f] ?? f).join(', ')}.
+				Scans leave these alone: {locked.map((f) => FIELD_NAMES[f] ?? f).join(', ')}.
 			</p>
 			<button class="button mt-4" onclick={unlock} disabled={unlocking.busy}>
 				Let scans update them

@@ -43,6 +43,13 @@ the server holds afterwards, which may be a newer position from another device. 
 `…/{id}/converted?start_ms=` instead: MP3 from that point, without byte ranges, so seeking means a
 new request. It answers 503 `busy` while the server is converting as much as it may.
 
+**Streams.** An account may be limited to a number of things playing at once, and then audio is
+refused with 409 `stream_limit` when all places are taken. A player keeps its place with
+`PUT /api/v1/streams/{id}` and `{"playing": true}`, where `id` is the edition or episode, about
+every 30 seconds; `false` says it is paused, so the place may be taken; `DELETE` gives it up. To
+save a copy of an episode, ask for `…/episodes/{id}/stream?keep=true`, which needs the download
+permission and holds no place.
+
 **Listening history.** `GET /api/v1/listening` gives the time per day and the latest sessions.
 A player reports a stretch of listening with `PUT /api/v1/listening/{id}`, choosing the id and
 sending the totals so far, so that sending it twice changes nothing. It does not save a position.

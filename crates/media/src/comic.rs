@@ -1,5 +1,5 @@
-//! Comics as CBZ and CBR files: a ZIP or RAR archive of page images, read in the order of their
-//! names. Which of the two a file is, is told by how it starts, as many are misnamed.
+//! Comics as CBZ, CBR and CB7 files: a ZIP, RAR or 7z archive of page images, read in the
+//! order of their names. Which of them a file is, is told by how it starts, as many are misnamed.
 
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -7,11 +7,13 @@ use std::path::Path;
 
 use crate::archive;
 use crate::text::natural_cmp;
-use crate::{MediaError, cover};
+use crate::{MediaError, cover, sevenz};
 
 pub const MAX_PAGE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_PAGES: usize = 10_000;
 const MAX_RAR_ENTRIES: u32 = 50_000;
+/// Far more than any `ComicInfo.xml` runs to.
+const MAX_DETAILS: u64 = 1024 * 1024;
 /// Enough for the dictionaries WinRAR makes, and little enough for several books at once.
 const MAX_RAR_MEMORY: u64 = 128 * 1024 * 1024;
 
@@ -20,16 +22,19 @@ pub struct ComicInfo {
     pub pages: usize,
     /// The first page, if it is small enough to make a cover from.
     pub cover: Option<Vec<u8>>,
+    /// From the `AgeRating` of its `ComicInfo.xml`.
+    pub age_rating: Option<u8>,
 }
 
 enum Comic {
     Zip(archive::Archive),
     Rar(Box<rar_reader::Archive<BufReader<File>>>),
+    SevenZ(sevenz::Archive),
 }
 
 struct Page {
     name: String,
-    /// Where it is in a RAR's list of files.
+    /// Where it is in a RAR's or 7z's list of files.
     index: usize,
 }
 
@@ -49,8 +54,11 @@ fn rar_error(error: rar_reader::Error) -> MediaError {
 impl Comic {
     fn open(path: &Path) -> Result<Self, MediaError> {
         let mut start = Vec::new();
-        File::open(path)?.take(4).read_to_end(&mut start)?;
-        if start != b"Rar!" {
+        File::open(path)?.take(6).read_to_end(&mut start)?;
+        if start == sevenz::SIGNATURE {
+            return sevenz::Archive::open(path).map(Self::SevenZ);
+        }
+        if !start.starts_with(b"Rar!") {
             return archive::open(path).map(Self::Zip);
         }
         let mut limits = rar_reader::Limits::default();
@@ -84,6 +92,13 @@ impl Comic {
                 .filter(|(_, entry)| entry.is_file())
                 .filter_map(|(index, entry)| named(&entry.name, index))
                 .collect(),
+            Self::SevenZ(archive) => archive
+                .entries()
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| !entry.is_dir && entry.size() > 0)
+                .filter_map(|(index, entry)| named(&entry.name, index))
+                .collect(),
         };
         if pages.is_empty() {
             return Err(MediaError::Corrupt("the archive holds no pages".into()));
@@ -93,6 +108,30 @@ impl Comic {
         }
         pages.sort_by(|a, b| natural_cmp(&a.name, &b.name));
         Ok(pages)
+    }
+
+    /// `ComicInfo.xml` at the root of the archive, if there is one that can be read.
+    fn details(&mut self) -> Option<Vec<u8>> {
+        const NAME: &str = "ComicInfo.xml";
+        match self {
+            Self::Zip(zip) => {
+                let name = zip.file_names().filter_map(|n| n.ok()).find(|n| n.eq_ignore_ascii_case(NAME))?;
+                let name = name.to_string();
+                archive::entry(zip, &name, MAX_DETAILS).ok()
+            }
+            Self::Rar(rar) => {
+                let index = rar.entries().iter().position(|e| {
+                    e.is_file() && e.name.eq_ignore_ascii_case(NAME) && e.size <= MAX_DETAILS
+                })?;
+                rar.extract_to_vec(index).ok()
+            }
+            Self::SevenZ(archive) => {
+                let index = archive.entries().iter().position(|e| {
+                    !e.is_dir && e.name.eq_ignore_ascii_case(NAME) && e.size() <= MAX_DETAILS
+                })?;
+                archive.read(index, MAX_DETAILS).ok()
+            }
+        }
     }
 
     /// One page's bytes, refused if there are more than `limit`.
@@ -106,6 +145,7 @@ impl Comic {
                 }
                 rar.extract_to_vec(page.index).map_err(rar_error)
             }
+            Self::SevenZ(archive) => archive.read(page.index, limit),
         }
     }
 }
@@ -119,7 +159,15 @@ pub fn read(path: &Path) -> Result<ComicInfo, MediaError> {
         Some(Err(MediaError::Protected)) => return Err(MediaError::Protected),
         cover => cover.and_then(Result::ok),
     };
-    Ok(ComicInfo { pages: pages.len(), cover })
+    let age_rating = comic.details().and_then(|xml| age_rating(&xml));
+    Ok(ComicInfo { pages: pages.len(), cover, age_rating })
+}
+
+/// The text of the `AgeRating` element.
+fn age_rating(xml: &[u8]) -> Option<u8> {
+    let text = String::from_utf8_lossy(xml);
+    let value = text.split_once("<AgeRating>")?.1.split_once("</AgeRating>")?.0;
+    crate::rating::from_comic(value)
 }
 
 /// Blocking. One page, counted from 0, and its content type. None past the last page.
@@ -233,6 +281,64 @@ mod tests {
     }
 
     #[test]
+    fn seven_zip_comics_are_read_in_name_order() {
+        // Made with 7-Zip: solid and not, with each way it packs that is read here.
+        for name in ["lzma2-solid.cb7", "lzma2.cb7", "lzma.cb7", "stored.cb7"] {
+            let path = fixture(name);
+            let info = read(&path).unwrap();
+            assert_eq!(info.pages, 3, "{name}");
+            assert_eq!(&info.cover.unwrap()[16..20], 60_u32.to_be_bytes(), "{name}");
+            assert_eq!([2, 0, 1].map(|n| width(&path, n)), [50, 60, 40], "{name}");
+            assert_eq!(page(&path, 3).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn what_a_7z_cannot_give_is_said_plainly() {
+        assert!(matches!(read(&fixture("locked.cb7")), Err(MediaError::Protected)));
+        assert!(matches!(read(&fixture("locked-names.cb7")), Err(MediaError::Protected)));
+        let other = fixture("bzip2.cb7");
+        assert_eq!(page_count(&other).unwrap(), 3);
+        assert!(matches!(page(&other, 0), Err(MediaError::Unsupported)));
+    }
+
+    #[test]
+    fn a_7z_bomb_is_refused_before_it_is_unpacked() {
+        // 34 million zeros called p1.png, packed by 7-Zip into a few kilobytes.
+        let bomb = fixture("bomb.cb7");
+        assert!(std::fs::metadata(&bomb).unwrap().len() < 100_000, "it should compress well");
+        assert_eq!(page_count(&bomb).unwrap(), 1);
+        let refused = page(&bomb, 0).unwrap_err().to_string();
+        assert!(refused.contains("too large"), "{refused}");
+        // It is within what a cover may be made from, and is not a picture.
+        assert_eq!(read(&bomb).unwrap().pages, 1);
+    }
+
+    #[test]
+    fn damaged_7z_comics_never_panic() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let mut try_it = |bytes: &[u8]| {
+            let handle = file.as_file_mut();
+            handle.set_len(0).unwrap();
+            handle.rewind().unwrap();
+            handle.write_all(bytes).unwrap();
+            let _ = read(file.path());
+            let _ = page(file.path(), 2);
+        };
+        for name in ["lzma2-solid.cb7", "lzma.cb7", "stored.cb7"] {
+            let whole = std::fs::read(fixture(name)).unwrap();
+            (0..whole.len()).for_each(|length| try_it(&whole[..length]));
+            for at in 0..whole.len() {
+                for value in [0xff, whole[at] ^ 1] {
+                    let mut broken = whole.clone();
+                    broken[at] = value;
+                    try_it(&broken);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn refuses_what_is_not_a_picture_or_too_large() {
         let file = cbz(&[("a.png", b"<svg onload=alert(1)>")]);
         assert!(page(file.path(), 0).is_err());
@@ -243,5 +349,12 @@ mod tests {
         assert!(page(file.path(), 0).is_err());
         assert!(read(cbz(&[("notes.txt", b"x")]).path()).is_err());
         assert!(read(cbz(&[]).path()).is_err());
+    }
+
+    #[test]
+    fn a_7z_comic_says_its_age_rating() {
+        let rated = read(&fixture("rated.cb7")).unwrap();
+        assert_eq!(rated.age_rating, Some(13));
+        assert_eq!(rated.pages, read(&fixture("lzma2-solid.cb7")).unwrap().pages);
     }
 }

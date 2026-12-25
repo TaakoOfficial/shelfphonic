@@ -5,7 +5,7 @@
 	import AddToList from '#lib/components/AddToList.svelte';
 	import Cover from '#lib/components/Cover.svelte';
 	import KeepButton from '#lib/components/KeepButton.svelte';
-	import { bytes, count, duration, fraction, names, timestamp } from '#lib/format.ts';
+	import { ageLabel, bytes, count, duration, fraction, names, timestamp } from '#lib/format.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { player, tracksOf } from '#lib/player.svelte.ts';
 	import { queue } from '#lib/queue.svelte.ts';
@@ -34,7 +34,7 @@
 	const canRead = (edition: Edition) =>
 		edition.kind === 'ebook' &&
 		edition.status === 'present' &&
-		['epub', 'kepub', 'mobi', 'azw3', 'fb2', 'fbz', 'pdf', 'cbz', 'cbr'].includes(
+		['epub', 'kepub', 'mobi', 'azw3', 'fb2', 'fbz', 'pdf', 'cbz', 'cbr', 'cb7'].includes(
 			edition.files[0]?.format ?? ''
 		);
 	const markRead = (edition: Edition, finished: boolean) =>
@@ -87,7 +87,7 @@
 	function heading(edition: Edition): string {
 		if (edition.kind === 'audiobook') return 'Audiobook';
 		const format = edition.files[0]?.format.toUpperCase();
-		if (format === 'CBZ' || format === 'CBR') return `${format} comic`;
+		if (format === 'CBZ' || format === 'CBR' || format === 'CB7') return `${format} comic`;
 		return format ? `${format} ebook` : 'Ebook';
 	}
 
@@ -160,6 +160,9 @@
 		{/each}
 		{#if work.published_year}<p class="mt-1 text-soft">
 				First published {work.published_year}
+			</p>{/if}
+		{#if work.age_rating != null}<p class="mt-1 text-soft">
+				Age rating: {ageLabel(work.age_rating).toLowerCase()}
 			</p>{/if}
 
 		<div class="mt-5 flex flex-wrap gap-3">

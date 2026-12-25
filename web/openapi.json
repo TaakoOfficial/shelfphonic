@@ -3095,6 +3095,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "keep",
+            "in": "query",
+            "description": "To keep a copy on the device rather than play it. Asks for the download permission, and\ndoesn't count towards how much plays at once.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3108,7 +3117,25 @@
               "audio/*": {}
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3302,6 +3329,15 @@
               }
             }
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "416": {},
           "422": {
             "content": {
@@ -3313,6 +3349,158 @@
             }
           },
           "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fonts": {
+      "get": {
+        "tags": [
+          "fonts"
+        ],
+        "summary": "Your fonts",
+        "operationId": "fonts_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Font"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "fonts"
+        ],
+        "summary": "Add a font",
+        "description": "The body is the file itself: TrueType, OpenType or WOFF, 5 MB at most. Ten can be kept.",
+        "operationId": "fonts_add",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "What to call it, up to 80 characters.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Font"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fonts/{id}": {
+      "delete": {
+        "tags": [
+          "fonts"
+        ],
+        "summary": "Remove one of your fonts",
+        "operationId": "fonts_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fonts/{id}/file": {
+      "get": {
+        "tags": [
+          "fonts"
+        ],
+        "summary": "One of your fonts, to read with",
+        "operationId": "fonts_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "font/ttf": {}
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3339,6 +3527,228 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/PersonSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/goals": {
+      "get": {
+        "tags": [
+          "goals"
+        ],
+        "summary": "Your reading and listening goals",
+        "operationId": "goals_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goals"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "goals"
+        ],
+        "summary": "Set or remove your goals",
+        "description": "Both are replaced: one left out or null is removed.",
+        "operationId": "goals_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Goals"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goals"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/home/favourites": {
+      "get": {
+        "tags": [
+          "home"
+        ],
+        "summary": "The authors and narrators of most of the books you have taken up",
+        "operationId": "home_favourites",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Favourites"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/home/layout": {
+      "get": {
+        "tags": [
+          "home"
+        ],
+        "summary": "Which sections your home page shows, and in what order",
+        "operationId": "home_layout",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Layout"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "home"
+        ],
+        "summary": "Arrange your home page. Sections left out are shown, after the ones given.",
+        "operationId": "home_save_layout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Layout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Layout"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "home"
+        ],
+        "summary": "Go back to the usual home page",
+        "operationId": "home_reset_layout",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Layout"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/home/new-episodes": {
+      "get": {
+        "tags": [
+          "home"
+        ],
+        "summary": "Podcast episodes of the last 30 days that you have not started",
+        "operationId": "home_new_episodes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EpisodeDetail"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/home/next-in-series": {
+      "get": {
+        "tags": [
+          "home"
+        ],
+        "summary": "The next book of each series you are part way through",
+        "operationId": "home_next_in_series",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NextInSeries"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/home/recommendations": {
+      "get": {
+        "tags": [
+          "home"
+        ],
+        "summary": "Books you have not started that share a series, author, narrator or genre with yours",
+        "operationId": "home_recommendations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Recommendation"
                   }
                 }
               }
@@ -6810,6 +7220,77 @@
         }
       }
     },
+    "/api/v1/streams/{id}": {
+      "put": {
+        "tags": [
+          "listening"
+        ],
+        "summary": "Say what you are playing, for accounts limited in how much they play at once.",
+        "description": "`id` is an edition or a podcast episode. Send it when playing starts, about every half\nminute while it goes on, and when it pauses.",
+        "operationId": "listening_playing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Playing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "listening"
+        ],
+        "summary": "Say that you have stopped playing something.",
+        "operationId": "listening_stopped",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
     "/api/v1/system": {
       "get": {
         "tags": [
@@ -8098,6 +8579,7 @@
           "all_libraries",
           "can_manage_podcasts",
           "can_add_books",
+          "allow_unrated",
           "two_factor",
           "passkeys",
           "provider_linked",
@@ -8106,6 +8588,10 @@
         "properties": {
           "all_libraries": {
             "type": "boolean"
+          },
+          "allow_unrated": {
+            "type": "boolean",
+            "description": "Whether, with such a limit, it sees books that have no rating."
           },
           "can_add_books": {
             "type": "boolean",
@@ -8125,6 +8611,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the account stops working, in milliseconds. Null is never."
+          },
           "id": {
             "type": "string"
           },
@@ -8137,6 +8631,22 @@
               "null"
             ],
             "format": "int64"
+          },
+          "max_age_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The highest age rating it may see. Null is no limit."
+          },
+          "max_streams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many things it may play at once. Null is no limit."
           },
           "passkeys": {
             "type": "integer",
@@ -9594,6 +10104,55 @@
           "backup.failed"
         ]
       },
+      "FavouritePerson": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "yours",
+          "more"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "more": {
+            "type": "integer",
+            "description": "How many more of their books you can open and have not started.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "yours": {
+            "type": "integer",
+            "description": "How many of their books you have started or finished.",
+            "minimum": 0
+          }
+        }
+      },
+      "Favourites": {
+        "type": "object",
+        "required": [
+          "authors",
+          "narrators"
+        ],
+        "properties": {
+          "authors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FavouritePerson"
+            },
+            "description": "Those whose books you have taken up most."
+          },
+          "narrators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FavouritePerson"
+            }
+          }
+        }
+      },
       "Field": {
         "type": "string",
         "enum": [
@@ -9673,6 +10232,38 @@
           }
         }
       },
+      "Font": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "format",
+          "size",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "format": {
+            "type": "string",
+            "description": "`ttf`, `otf` or `woff`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "What its owner calls it."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes."
+          }
+        }
+      },
       "FulfilRequest": {
         "type": "object",
         "properties": {
@@ -9682,6 +10273,32 @@
               "null"
             ],
             "description": "The book in the library that answers it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Goals": {
+        "type": "object",
+        "properties": {
+          "books_per_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Books to finish in a calendar year, or null for no goal.",
+            "maximum": 1000,
+            "minimum": 1
+          },
+          "minutes_per_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Minutes of listening in a day, or null for no goal.",
+            "maximum": 1440,
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -9947,6 +10564,22 @@
           "failed",
           "cancelled"
         ]
+      },
+      "Layout": {
+        "type": "object",
+        "required": [
+          "sections"
+        ],
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Section"
+            },
+            "description": "Every section, in the order shown."
+          }
+        },
+        "additionalProperties": false
       },
       "LeftAlone": {
         "type": "object",
@@ -10751,9 +11384,14 @@
           "can_edit",
           "can_manage_podcasts",
           "can_add_books",
-          "needs_two_factor"
+          "needs_two_factor",
+          "age_limited"
         ],
         "properties": {
+          "age_limited": {
+            "type": "boolean",
+            "description": "Books are kept from this account by their age rating, so it may not change one."
+          },
           "can_add_books": {
             "type": "boolean"
           },
@@ -11132,6 +11770,9 @@
           "all_libraries": {
             "type": "boolean"
           },
+          "allow_unrated": {
+            "type": "boolean"
+          },
           "can_add_books": {
             "type": "boolean"
           },
@@ -11144,11 +11785,37 @@
           "can_manage_podcasts": {
             "type": "boolean"
           },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the account stops working, in milliseconds. Left out or null is never."
+          },
           "library_ids": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "max_age_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "maximum": 18,
+            "minimum": 0
+          },
+          "max_streams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1
           },
           "password": {
             "type": "string",
@@ -11209,6 +11876,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "NextInSeries": {
+        "type": "object",
+        "description": "The book that follows the furthest one you have finished in a series.",
+        "required": [
+          "work",
+          "series",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "type": "string",
+            "description": "The title of the book you finished."
+          },
+          "series": {
+            "$ref": "#/components/schemas/SeriesPlace"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkSummary"
+          }
+        }
       },
       "NoteBlock": {
         "type": "object",
@@ -11551,6 +12239,19 @@
             "format": "int64"
           }
         }
+      },
+      "Playing": {
+        "type": "object",
+        "required": [
+          "playing"
+        ],
+        "properties": {
+          "playing": {
+            "type": "boolean",
+            "description": "False while paused, so that the place may be taken by something else."
+          }
+        },
+        "additionalProperties": false
       },
       "Podcast": {
         "type": "object",
@@ -12056,6 +12757,60 @@
         },
         "additionalProperties": false
       },
+      "Reason": {
+        "type": "object",
+        "description": "Why a book is suggested: what it has in common with one of yours.",
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "work_id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The series, person or genre."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReasonKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string",
+            "description": "The latest of your books that has it too."
+          }
+        }
+      },
+      "ReasonKind": {
+        "type": "string",
+        "enum": [
+          "series",
+          "author",
+          "narrator",
+          "genre"
+        ]
+      },
+      "Recommendation": {
+        "type": "object",
+        "required": [
+          "work",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkSummary"
+          }
+        }
+      },
       "RecoveryCodes": {
         "type": "object",
         "required": [
@@ -12303,6 +13058,37 @@
           "author"
         ]
       },
+      "Section": {
+        "type": "object",
+        "required": [
+          "id",
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "$ref": "#/components/schemas/SectionId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SectionId": {
+        "type": "string",
+        "enum": [
+          "continue",
+          "collection",
+          "also_started",
+          "next_in_series",
+          "recommended",
+          "new_episodes",
+          "favourites",
+          "lists",
+          "recently_added",
+          "shelves"
+        ]
+      },
       "SeenRequests": {
         "type": "object",
         "required": [
@@ -12351,6 +13137,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "SeriesPlace": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "sequence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sequence": {
+            "type": "string",
+            "description": "The number the book has in the series."
+          }
+        }
       },
       "SeriesRef": {
         "type": "object",
@@ -12893,6 +13699,12 @@
               "null"
             ]
           },
+          "allow_unrated": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "can_add_books": {
             "type": [
               "boolean",
@@ -12917,6 +13729,14 @@
               "null"
             ]
           },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null clears it."
+          },
           "is_active": {
             "type": [
               "boolean",
@@ -12931,6 +13751,22 @@
             "items": {
               "type": "string"
             }
+          },
+          "max_age_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null takes the limit off."
+          },
+          "max_streams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null takes the limit off."
           },
           "password": {
             "type": [
@@ -13092,6 +13928,14 @@
               "editions"
             ],
             "properties": {
+              "age_rating": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The youngest age the book suits. Null is unrated."
+              },
               "description": {
                 "type": [
                   "string",
@@ -13159,6 +14003,15 @@
         "type": "object",
         "description": "Fields left out stay as they are; null clears.",
         "properties": {
+          "age_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The youngest age the book suits, from 0 to 18; null is unrated. Not for accounts\nthat have a rating limit of their own.",
+            "default": null
+          },
           "authors": {
             "type": [
               "array",

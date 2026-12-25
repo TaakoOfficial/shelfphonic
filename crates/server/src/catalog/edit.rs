@@ -5,10 +5,10 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Deserializer, Serialize};
 use shelfphonic_media::cover::StoredCover;
 use shelfphonic_media::text;
-use sqlx::SqliteConnection;
+use sqlx::{QueryBuilder, SqliteConnection};
 use utoipa::ToSchema;
 
-use super::{parse_locks, work_not_found, write};
+use super::{parse_locks, push_scope, work_not_found, write};
 use crate::auth::Viewer;
 use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
@@ -46,6 +46,11 @@ pub struct WorkPatch {
     pub authors: Option<Vec<String>>,
     pub series: Option<Vec<SeriesInput>>,
     pub genres: Option<Vec<String>>,
+    /// The youngest age the book suits, from 0 to 18; null is unrated. Not for accounts
+    /// that have a rating limit of their own.
+    #[serde(deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    pub age_rating: Option<Option<i64>>,
     /// Fields that scans may overwrite again.
     pub unlock: Vec<String>,
 }
@@ -100,16 +105,10 @@ fn year(value: Option<i64>) -> Result<Option<i64>> {
 
 /// Finds a work's library, refusing works the viewer cannot see.
 async fn library_of(conn: &mut SqliteConnection, viewer: &Viewer, work_id: &str) -> Result<String> {
-    sqlx::query_scalar(
-        "SELECT library_id FROM works WHERE id = ?1 AND (?2 OR library_id IN
-           (SELECT library_id FROM user_libraries WHERE user_id = ?3))",
-    )
-    .bind(work_id)
-    .bind(viewer.sees_all_libraries())
-    .bind(&viewer.user_id)
-    .fetch_optional(conn)
-    .await?
-    .ok_or_else(work_not_found)
+    let mut query = QueryBuilder::new("SELECT w.library_id FROM works w WHERE w.id = ");
+    query.push_bind(work_id.to_owned());
+    push_scope(&mut query, viewer);
+    query.build_query_scalar().fetch_optional(conn).await?.ok_or_else(work_not_found)
 }
 
 fn update_locks(current: &str, edited: &[&str], unlock: &[String]) -> String {
@@ -120,6 +119,11 @@ fn update_locks(current: &str, edited: &[&str], unlock: &[String]) -> String {
 }
 
 pub async fn edit_work(db: &Db, viewer: &Viewer, id: &str, patch: WorkPatch) -> Result<()> {
+    // Whoever is held to a rating must not be the one who decides what a book's rating is.
+    let rates = patch.age_rating.is_some() || patch.unlock.iter().any(|f| f == "age_rating");
+    if rates && viewer.rating_limit().is_some() {
+        return Err(AppError::forbidden());
+    }
     let mut tx = db.write.begin().await?;
     let library_id = library_of(&mut tx, viewer, id).await?;
     write_work(&mut tx, &library_id, id, patch).await?;
@@ -159,6 +163,7 @@ pub async fn fill_work(
     patch.authors = patch.authors.filter(|_| !kept("authors", authors));
     patch.genres = patch.genres.filter(|_| !kept("genres", genres));
     patch.series = None;
+    patch.age_rating = None;
     patch.unlock.clear();
     write_work(&mut tx, &library_id, id, patch).await?;
     tx.commit().await?;
@@ -224,6 +229,17 @@ async fn write_work(tx: &mut SqliteConnection, library_id: &str, id: &str, patch
     if let Some(genres) = patch.genres {
         write::set_genres(tx, id, &names(genres)?).await?;
         edited.push("genres");
+    }
+    if let Some(rating) = patch.age_rating {
+        if rating.is_some_and(|age| !(0..=18).contains(&age)) {
+            return Err(AppError::invalid("invalid_age_rating", "An age rating is from 0 to 18."));
+        }
+        sqlx::query("UPDATE works SET age_rating = ? WHERE id = ?")
+            .bind(rating)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        edited.push("age_rating");
     }
 
     let locks: String = sqlx::query_scalar("SELECT locked_fields FROM works WHERE id = ?")
@@ -398,6 +414,21 @@ pub async fn merge(db: &Db, viewer: &Viewer, target: &str, sources: &[String]) -
         .bind(source)
         .execute(&mut *tx)
         .await?;
+        // The joined book takes the higher of the two ratings, so that merging never lets
+        // more people see either. A rating set by hand stays locked.
+        sqlx::query(
+            "UPDATE works SET
+               age_rating = (SELECT MAX(age_rating) FROM works WHERE id IN (?1, ?2)),
+               locked_fields = CASE
+                 WHEN instr(locked_fields, '\"age_rating\"') = 0
+                      AND EXISTS (SELECT 1 FROM works WHERE id = ?2 AND instr(locked_fields, '\"age_rating\"') > 0)
+                 THEN json_insert(locked_fields, '$[#]', 'age_rating') ELSE locked_fields END
+             WHERE id = ?1",
+        )
+        .bind(target)
+        .bind(source)
+        .execute(&mut *tx)
+        .await?;
         // A request answered by this book now points at the one it became.
         sqlx::query("UPDATE book_requests SET work_id = ? WHERE work_id = ?")
             .bind(target)
@@ -436,9 +467,12 @@ pub async fn split(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<String>
     let new = new_id();
     sqlx::query(
         "INSERT INTO works (id, library_id, title, sort_title, subtitle, description, published_year,
-                            cover_hash, cover_width, cover_height, created_at, updated_at)
+                            cover_hash, cover_width, cover_height, age_rating, locked_fields,
+                            created_at, updated_at)
          SELECT ?1, library_id, title, sort_title, subtitle, description, published_year,
-                cover_hash, cover_width, cover_height, ?2, ?2 FROM works WHERE id = ?3",
+                cover_hash, cover_width, cover_height, age_rating,
+                CASE WHEN instr(locked_fields, '\"age_rating\"') > 0 THEN '[\"age_rating\"]' ELSE '[]' END,
+                ?2, ?2 FROM works WHERE id = ?3",
     )
     .bind(&new)
     .bind(now_ms())

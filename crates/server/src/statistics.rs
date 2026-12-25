@@ -83,7 +83,7 @@ async fn top(db: &Db, viewer: &Viewer, join: &'static str) -> Result<Vec<Listene
     );
     query.push(join).push(" JOIN people p ON p.id = c.person_id WHERE s.listened_ms > 0 AND s.user_id = ");
     query.push_bind(viewer.user_id.clone());
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     query.push(" GROUP BY p.id ORDER BY listened_ms DESC, p.sort_name, p.id LIMIT ").push_bind(TOP);
     Ok(query.build_query_as().fetch_all(&db.read).await?)
 }
@@ -106,7 +106,7 @@ pub async fn of(db: &Db, viewer: &Viewer, today: Option<&str>) -> Result<Statist
     query
         .push_bind(viewer.user_id.clone())
         .push(") f JOIN editions e ON e.id = f.edition_id JOIN works w ON w.id = e.work_id WHERE 1 = 1");
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     query.push(" GROUP BY w.id ORDER BY 2 DESC, w.id");
     let finished: Vec<(String, i64)> = query.build_query_as().fetch_all(&db.read).await?;
     let recent: Vec<String> = finished.iter().take(RECENT).map(|f| f.0.clone()).collect();

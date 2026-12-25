@@ -69,7 +69,7 @@ pub async fn entries(db: &Db, viewer: &Viewer, edition_id: Option<&str>) -> Resu
     if let Some(id) = edition_id {
         query.push(" AND p.edition_id = ").push_bind(id.to_owned());
     }
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     query.push(" ORDER BY p.updated_at DESC");
     Ok(query.build_query_as().fetch_all(&db.read).await?)
 }

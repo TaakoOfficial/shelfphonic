@@ -78,6 +78,8 @@ pub struct Me {
     /// An administrator who must add a second step before administering. `role` is `user`
     /// until then.
     needs_two_factor: bool,
+    /// Books are kept from this account by their age rating, so it may not change one.
+    age_limited: bool,
 }
 
 impl From<Viewer> for Me {
@@ -85,6 +87,7 @@ impl From<Viewer> for Me {
         Self {
             role: viewer.acting_as(),
             needs_two_factor: viewer.held_back,
+            age_limited: viewer.rating_limit().is_some(),
             can_download: viewer.can_download(),
             can_edit: viewer.can_edit(),
             can_manage_podcasts: viewer.can_manage_podcasts(),

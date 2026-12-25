@@ -10,12 +10,15 @@ pub mod fb2;
 pub mod fb2_pages;
 pub mod feed;
 pub mod fingerprint;
+pub mod font;
 pub mod launcher;
 pub mod mobi;
 pub mod mobi_pages;
 pub mod naming;
 pub mod pdf;
+pub mod rating;
 pub mod reading;
+mod sevenz;
 pub mod text;
 
 #[derive(Debug, thiserror::Error)]
@@ -57,6 +60,8 @@ pub struct BookTags {
     pub isbn: Option<String>,
     pub asin: Option<String>,
     pub genres: Vec<String>,
+    /// The youngest age the book suits, if the file says.
+    pub age_rating: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -89,6 +94,8 @@ impl BookTags {
             isbn: self.isbn.or(other.isbn),
             asin: self.asin.or(other.asin),
             genres: list(self.genres, other.genres),
+            // Where two sources disagree the stricter one holds.
+            age_rating: self.age_rating.max(other.age_rating),
         }
     }
 }

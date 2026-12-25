@@ -29,7 +29,7 @@ pub async fn list(db: &Db, viewer: &Viewer, edition_id: Option<&str>) -> Result<
     if let Some(id) = edition_id {
         query.push(" AND b.edition_id = ").push_bind(id.to_owned());
     }
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     query.push(" ORDER BY b.edition_id, b.seconds");
     Ok(query.build_query_as().fetch_all(&db.read).await?)
 }

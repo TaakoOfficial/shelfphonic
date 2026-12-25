@@ -444,7 +444,8 @@ impl Auth {
             two_factor: bool,
         }
         let refused = |problem| Ok(Outcome::Refused { problem, linking: false });
-        let find = "SELECT u.id, u.username, u.is_active,
+        let find = "SELECT u.id, u.username,
+                    EXISTS (SELECT 1 FROM usable_accounts a WHERE a.id = u.id) AS is_active,
                     EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL)
                         AS two_factor
              FROM oidc_links l JOIN users u ON u.id = l.user_id WHERE l.issuer = ? AND l.subject = ?";

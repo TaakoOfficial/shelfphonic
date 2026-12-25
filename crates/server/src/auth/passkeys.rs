@@ -288,7 +288,8 @@ impl Auth {
             return Err(self.refuse_client(client, refused()).await);
         };
         let row: Option<Row> = sqlx::query_as(
-            "SELECT p.id, p.user_id, u.username, u.is_active, p.credential
+            "SELECT p.id, p.user_id, u.username,
+                    EXISTS (SELECT 1 FROM usable_accounts a WHERE a.id = u.id) AS is_active, p.credential
              FROM passkeys p JOIN users u ON u.id = p.user_id
              WHERE p.credential_id = ? AND p.user_id = ?",
         )

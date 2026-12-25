@@ -14,8 +14,10 @@
 		label: string;
 		/** When given, each book can be picked. */
 		picked?: SvelteSet<string>;
+		/** A line under a book, by its id, such as why it is suggested. */
+		notes?: Record<string, string>;
 	}
-	let { works, seriesId = null, single = false, label, picked }: Props = $props();
+	let { works, seriesId = null, single = false, label, picked, notes }: Props = $props();
 
 	function pick(id: string, on: boolean) {
 		if (on) picked?.add(id);
@@ -77,6 +79,9 @@
 					<span class="line-clamp-2 text-[0.9375rem] leading-snug font-medium">{work.title}</span>
 					{#if work.authors.length > 0}
 						<span class="line-clamp-1 text-sm text-soft">{names(work.authors)}</span>
+					{/if}
+					{#if notes?.[work.id]}
+						<span class="line-clamp-3 text-sm break-words text-soft">{notes[work.id]}</span>
 					{/if}
 					{#if place(work)}
 						<span class="text-sm text-soft">{place(work)}</span>

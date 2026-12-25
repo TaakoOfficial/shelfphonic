@@ -295,16 +295,16 @@ async fn streaming(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String)> {
 }
 
 /// The audio files of what an open session plays, in order, with their lengths.
-pub async fn recording(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, Vec<(String, i64)>)> {
+pub async fn recording(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String, Vec<(String, i64)>)> {
     let (viewer, edition_id) = streaming(db, auth, id).await?;
     catalog::edition_length(&db.read, &viewer, &edition_id).await?;
     let files = sqlx::query_as(
         "SELECT id, COALESCE(duration_ms, 0) FROM media_files WHERE edition_id = ? ORDER BY position",
     )
-    .bind(edition_id)
+    .bind(&edition_id)
     .fetch_all(&db.read)
     .await?;
-    Ok((viewer, files))
+    Ok((viewer, edition_id, files))
 }
 
 /// Sessions of the viewer's, open or not.
@@ -322,16 +322,17 @@ pub async fn by_ids(db: &Db, viewer: &Viewer, ids: &[&str]) -> Result<Vec<Sessio
 /// The nth audio file (from 1) of what an open session plays. The id is the only
 /// credential, because players cannot send headers; so this checks that the sign-in behind
 /// it is still good and may still see the book.
-pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<FileLocation> {
+pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<(Viewer, String, FileLocation)> {
     let (viewer, edition_id) = streaming(db, auth, id).await?;
     let file: Option<String> = sqlx::query_scalar(
         "SELECT id FROM media_files WHERE edition_id = ? ORDER BY position LIMIT 1 OFFSET ?",
     )
-    .bind(edition_id)
+    .bind(&edition_id)
     .bind(index.max(1) - 1)
     .fetch_optional(&db.read)
     .await?;
-    catalog::file_location(&db.read, &viewer, &file.ok_or_else(not_found)?).await
+    let file = catalog::file_location(&db.read, &viewer, &file.ok_or_else(not_found)?).await?;
+    Ok((viewer, edition_id, file))
 }
 
 pub struct Totals {

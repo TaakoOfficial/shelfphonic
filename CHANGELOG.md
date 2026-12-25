@@ -4,6 +4,22 @@
 
 First working version.
 
+- The home page can be arranged: sections move up and down or are hidden, kept with your account.
+  New sections show the next book of your series, new podcast episodes, your favourite authors and
+  narrators and your lists.
+- Recommendations from your own listening and reading, each saying why, with no outside service.
+- CB7 comics (7z archives) are added to libraries and can be read.
+- The reader has line spacing, margin and font choices for EPUB, MOBI, AZW3 and FB2 books, and
+  each person can upload up to ten fonts of their own (TrueType, OpenType or WOFF).
+- Those books can be read as one continuous scroll instead of pages.
+- Goals on the statistics page: books a year and minutes of listening a day, private to each
+  person.
+- An account can be given a last day, after which nothing it signed in with works.
+- An account can be limited to a number of audiobooks and episodes playing at once. Downloads are
+  not counted.
+- Books have age ratings, read from EPUB and comic details and explicit audio tags, or set by hand.
+  An account can be limited to an age, with unrated books shown only if you say so. Run a full scan
+  to read the ratings of books you already have.
 - The web player has a play queue for audiobooks and podcast episodes, kept on each device.
 - When an audiobook ends, the next one of its series is announced and then played. This can be
   switched off.

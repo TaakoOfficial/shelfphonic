@@ -84,10 +84,10 @@ pub(super) fn format_of(kind: EditionKind, file: &FileLocation) -> Result<BookFo
         // difference.
         (EditionKind::Ebook, "epub" | "kepub" | "fb2" | "fbz" | "mobi" | "azw3") => Ok(BookFormat::Epub),
         (EditionKind::Ebook, "pdf") => Ok(BookFormat::Pdf),
-        (EditionKind::Ebook, "cbz" | "cbr") => Ok(BookFormat::Comic),
+        (EditionKind::Ebook, "cbz" | "cbr" | "cb7") => Ok(BookFormat::Comic),
         _ => Err(AppError::invalid(
             "not_readable",
-            "Only EPUB, MOBI, AZW3, FB2, PDF, CBZ and CBR books can be read in the browser.",
+            "Only EPUB, MOBI, AZW3, FB2, PDF, CBZ, CBR and CB7 books can be read in the browser.",
         )),
     }
 }
@@ -157,6 +157,15 @@ async fn turn(app: &Shared) -> Result<OwnedSemaphorePermit> {
     }
 }
 
+/// What was made, with the turn it was made in. Unpacking goes on after a request is dropped,
+/// so the turn has to stay with the work, not with the request.
+fn held<T>(
+    turn: OwnedSemaphorePermit,
+    made: std::result::Result<T, MediaError>,
+) -> std::result::Result<(T, OwnedSemaphorePermit), MediaError> {
+    Ok((made?, turn))
+}
+
 /// Sends a part of a book, keeping the turn until it has gone, so that slow readers can't
 /// pile up unpacked pages. One who takes too long is cut off.
 fn sealed(kind: &'static str, bytes: Vec<u8>, turn: OwnedSemaphorePermit) -> Response {
@@ -212,8 +221,8 @@ pub async fn open(
         BookFormat::Epub => {
             let outliner = parts_of(&file.format).0;
             let path = local(&app, file).await?;
-            let _turn = turn(&app).await?;
-            let outline = parse(path, outliner).await?;
+            let turn = turn(&app).await?;
+            let outline = parse(path, move |path| held(turn, outliner(path))).await?.0;
             book.chapters =
                 outline.chapters.into_iter().map(|c| BookChapter { path: c.path, size: c.size }).collect();
             book.contents = outline
@@ -225,8 +234,8 @@ pub async fn open(
         }
         BookFormat::Comic => {
             let path = local(&app, file).await?;
-            let _turn = turn(&app).await?;
-            book.pages = parse(path, comic::page_count).await?;
+            let turn = turn(&app).await?;
+            book.pages = parse(path, move |path| held(turn, comic::page_count(path))).await?.0;
         }
         // The browser reads the file itself.
         BookFormat::Pdf => {}
@@ -266,7 +275,7 @@ pub async fn resource(
     let entry = parts_of(&file.format).1;
     let path = local(&app, file).await?;
     let turn = turn(&app).await?;
-    let found = parse(path, move |path| entry(path, &query.path)).await?;
+    let (found, turn) = parse(path, move |path| held(turn, entry(path, &query.path))).await?;
     Ok(match found.ok_or_else(no_entry)? {
         Resource::Text(bytes) => sealed("text/plain; charset=utf-8", bytes, turn),
         Resource::Image(bytes, kind) => sealed(kind, bytes, turn),
@@ -287,7 +296,8 @@ pub async fn page(
     let index = page.checked_sub(1).ok_or_else(no_entry)?;
     let path = local(&app, file).await?;
     let turn = turn(&app).await?;
-    let (bytes, kind) = parse(path, move |path| comic::page(path, index)).await?.ok_or_else(no_entry)?;
+    let (found, turn) = parse(path, move |path| held(turn, comic::page(path, index))).await?;
+    let (bytes, kind) = found.ok_or_else(no_entry)?;
     Ok(sealed(kind, bytes, turn))
 }
 

@@ -196,7 +196,7 @@ pub async fn places(db: &Db, viewer: &Viewer, item_id: Option<&str>) -> Result<V
     if let Some(id) = item_id {
         query.push(" AND i.id = ").push_bind(id.to_owned());
     }
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     Ok(query.build_query_as().fetch_all(&db.read).await?)
 }
 
@@ -207,6 +207,6 @@ pub async fn items_of(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<Vec<
          WHERE (i.kind = 'audiobook' OR i.id = b.id) AND b.id = ",
     );
     query.push_bind(edition_id.to_owned());
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     Ok(query.build_query_scalar().fetch_all(&db.read).await?)
 }

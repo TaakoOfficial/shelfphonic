@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 
 use futures::TryStreamExt;
 use shelfphonic_media::text;
-use sqlx::SqlitePool;
+use sqlx::{QueryBuilder, SqlitePool};
 use tokio::sync::Semaphore;
 
 use crate::auth::Viewer;
@@ -48,15 +48,13 @@ impl Drop for Turn {
 
 /// Whether any book the viewer may see has this word.
 async fn seen_by(pool: &SqlitePool, viewer: &Viewer, term: &str) -> Result<bool> {
-    let found: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM works_fts JOIN works w ON w.seq = works_fts.rowid
-         WHERE works_fts MATCH ? AND w.library_id IN
-             (SELECT library_id FROM user_libraries WHERE user_id = ?) LIMIT 1",
-    )
-    .bind(term)
-    .bind(&viewer.user_id)
-    .fetch_optional(pool)
-    .await?;
+    let mut query = QueryBuilder::new(
+        "SELECT 1 FROM works_fts JOIN works w ON w.seq = works_fts.rowid WHERE works_fts MATCH ",
+    );
+    query.push_bind(term.to_owned());
+    super::push_scope(&mut query, viewer);
+    query.push(" LIMIT 1");
+    let found: Option<i64> = query.build_query_scalar().fetch_optional(pool).await?;
     Ok(found.is_some())
 }
 
@@ -222,7 +220,7 @@ pub(crate) async fn wider(
             // Terms come from the index's tokenizer, which leaves no quotes in them.
             let term = format!("\"{}\"", term.replace('"', ""));
             // Words from books the viewer can't see must not crowd out those they can.
-            if viewer.sees_all_libraries() || seen_by(pool, viewer, &term).await? {
+            if viewer.sees_every_book() || seen_by(pool, viewer, &term).await? {
                 choices.push(term);
             }
             if choices.len() > CHOICES {

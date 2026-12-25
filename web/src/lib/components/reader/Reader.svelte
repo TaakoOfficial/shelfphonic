@@ -5,8 +5,10 @@
 		AArrowDown,
 		AArrowUp,
 		ArrowLeft,
+		ChevronDown,
 		ChevronLeft,
 		ChevronRight,
+		ChevronUp,
 		List,
 		NotebookPen,
 		Settings2,
@@ -23,11 +25,13 @@
 	import { outbox } from '#lib/outbox.ts';
 	import { player } from '#lib/player.svelte.ts';
 	import { Annotations } from '#lib/reader/annotations.svelte.ts';
+	import { fonts } from '#lib/reader/fonts.svelte.ts';
 	import type { Chosen } from '#lib/reader/epub-view.svelte.ts';
 	import type { Place } from '#lib/reader/position.ts';
 	import { settings, SIZES, type Theme } from '#lib/reader/settings.svelte.ts';
 	import { EMPTY, type Status } from '#lib/reader/view.ts';
 	import AnnotationList from './AnnotationList.svelte';
+	import TextSettings from './TextSettings.svelte';
 	import ComicPane from './ComicPane.svelte';
 	import EpubPane from './EpubPane.svelte';
 	import SelectionBar from './SelectionBar.svelte';
@@ -49,6 +53,7 @@
 	let pane = $state<{
 		next(): void;
 		previous(): void;
+		nudge?(direction: 1 | -1): void;
 		seek(value: number): void;
 		restore(location: string): void;
 	}>();
@@ -60,6 +65,7 @@
 
 	// svelte-ignore state_referenced_locally
 	const paged = book.format !== 'epub';
+	const scrolling = $derived(book.format === 'epub' && settings.flow === 'scroll');
 	// svelte-ignore state_referenced_locally
 	const store = new Annotations(edition);
 	let chosen = $state.raw<Chosen | null>(null);
@@ -149,7 +155,14 @@
 		if (element.closest('input, select, textarea')) return;
 		// Space presses the button or follows the link it is on.
 		if (event.key === ' ' && element.closest('button, a, [role="link"]')) return;
-		const action = {
+		const lines: Record<string, () => void> = scrolling
+			? {
+					ArrowDown: () => pane?.nudge?.(1),
+					ArrowUp: () => pane?.nudge?.(-1)
+				}
+			: {};
+		const actions: Record<string, () => void> = {
+			...lines,
 			ArrowRight: () => turn('right'),
 			ArrowLeft: () => turn('left'),
 			PageDown: () => pane?.next(),
@@ -157,7 +170,8 @@
 			' ': () => (event.shiftKey ? pane?.previous() : pane?.next()),
 			Home: () => pane?.seek(status.min),
 			End: () => pane?.seek(status.max)
-		}[event.key];
+		};
+		const action = actions[event.key];
 		if (!action) return;
 		event.preventDefault();
 		action();
@@ -190,8 +204,12 @@
 		}
 		document.addEventListener('visibilitychange', visibility);
 		void store.load();
-		const gone = () => (store.offline = true);
-		const back = () => void store.load();
+		if (book.format === 'epub') void fonts.load();
+		const gone = () => (store.offline = fonts.offline = true);
+		const back = () => {
+			void store.load();
+			if (book.format === 'epub') void fonts.load();
+		};
 		window.addEventListener('offline', gone);
 		window.addEventListener('online', back);
 		return () => {
@@ -302,9 +320,15 @@
 		<button
 			class="tool"
 			onclick={() => turn('left')}
-			aria-label={leftwards ? 'Next page' : 'Previous page'}
+			aria-label={scrolling
+				? leftwards
+					? 'Scroll down'
+					: 'Scroll up'
+				: leftwards
+					? 'Next page'
+					: 'Previous page'}
 		>
-			<ChevronLeft size={22} />
+			{#if scrolling}<ChevronUp size={22} />{:else}<ChevronLeft size={22} />{/if}
 		</button>
 		<div class="min-w-0 flex-1">
 			<input
@@ -325,9 +349,15 @@
 		<button
 			class="tool"
 			onclick={() => turn('right')}
-			aria-label={leftwards ? 'Previous page' : 'Next page'}
+			aria-label={scrolling
+				? leftwards
+					? 'Scroll up'
+					: 'Scroll down'
+				: leftwards
+					? 'Previous page'
+					: 'Next page'}
 		>
-			<ChevronRight size={22} />
+			{#if scrolling}<ChevronDown size={22} />{:else}<ChevronRight size={22} />{/if}
 		</button>
 	</footer>
 </div>
@@ -415,6 +445,7 @@
 				<AArrowUp size={20} aria-hidden="true" />
 			</button>
 		</div>
+		<TextSettings />
 	{:else}
 		<label class="mt-4 flex min-h-11 items-center gap-3">
 			<input

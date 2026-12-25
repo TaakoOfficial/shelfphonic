@@ -175,12 +175,13 @@ impl Auth {
     pub async fn viewer(&self, user_id: &str) -> Result<Option<Viewer>> {
         Ok(sqlx::query_as(
             "SELECT id AS user_id, username, role, '' AS session_id, created_at, can_download, can_edit,
-                    all_libraries, can_manage_podcasts, can_add_books, 0 AS last_used_at, 0 AS rotated_at,
+                    all_libraries, can_manage_podcasts, can_add_books, max_streams, max_age_rating,
+                    allow_unrated, 0 AS last_used_at, 0 AS rotated_at,
                     1 AS rotation_seen,
                     ? AND role = 'admin'
                         AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)
                         AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id) AS held_back
-             FROM users WHERE id = ? AND is_active = 1",
+             FROM usable_accounts AS users WHERE id = ?",
         )
         .bind(self.admins_need_two_factor)
         .bind(user_id)
@@ -209,14 +210,15 @@ impl Auth {
             }
             sqlx::query_as::<_, Row>(
                 "SELECT u.id AS user_id, u.username, u.role, '' AS session_id, u.created_at,
-                        u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books, 0 AS last_used_at,
+                        u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books,
+                        u.max_streams, u.max_age_rating, u.allow_unrated, 0 AS last_used_at,
                         0 AS rotated_at, 1 AS rotation_seen,
                         ?4 AND u.role = 'admin'
                             AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL)
                             AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = u.id) AS held_back,
                         p.id AS password_id, p.last_used_at AS password_used_at
-                 FROM app_passwords p JOIN users u ON u.id = p.user_id
-                 WHERE u.username = ?1 AND p.hash = ?2 AND u.is_active = 1 AND p.purpose = ?3",
+                 FROM app_passwords p JOIN usable_accounts u ON u.id = p.user_id
+                 WHERE u.username = ?1 AND p.hash = ?2 AND p.purpose = ?3",
             )
             .bind(username)
             .bind(hash)

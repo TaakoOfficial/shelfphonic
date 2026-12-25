@@ -52,7 +52,8 @@ pub async fn converted(
     if !content_type(&file.format).starts_with("audio/") {
         return Err(AppError::invalid("not_audio", "Only audio files can be played."));
     }
-    transcode::serve(&app, file, query.start_ms.unwrap_or(0)).await
+    let held = app.streams.claim(&viewer, &catalog::edition_of_file(&app.db.read, &id).await?)?;
+    Ok(held.over(transcode::serve(&app, file, query.start_ms.unwrap_or(0)).await?))
 }
 
 /// A book's cover
@@ -115,8 +116,8 @@ pub async fn archive(State(app): State<Shared>, viewer: Viewer, Path(id): Path<S
 /// Play an audio file. Needs no download permission. Supports byte ranges.
 #[utoipa::path(get, path = "/files/{id}/stream", tag = "files", params(("id" = String, Path)),
     responses((status = 200, content_type = "audio/*"), (status = 206, content_type = "audio/*"),
-              (status = 404, body = ErrorBody), (status = 416), (status = 422, body = ErrorBody),
-              (status = 503, body = ErrorBody)))]
+              (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 416),
+              (status = 422, body = ErrorBody), (status = 503, body = ErrorBody)))]
 pub async fn stream(
     State(app): State<Shared>,
     viewer: Viewer,
@@ -127,5 +128,6 @@ pub async fn stream(
     if !content_type(&file.format).starts_with("audio/") {
         return Err(AppError::invalid("not_audio", "Only audio files can be played."));
     }
-    serve(&app, file, "inline", &request).await
+    let held = app.streams.claim(&viewer, &catalog::edition_of_file(&app.db.read, &id).await?)?;
+    Ok(held.over(serve(&app, file, "inline", &request).await?))
 }

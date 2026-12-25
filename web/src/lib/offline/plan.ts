@@ -80,7 +80,13 @@ export async function prepare(
 		const episode = await ok(api.GET('/api/v1/episodes/{id}', { params, signal }));
 		const base = `/api/v1/podcasts/${item.page}`;
 		await save(
-			[part(id, `/api/v1/episodes/${id}/stream`), ...coverOf(id, base, episode.cover)],
+			[
+				part(id, `/api/v1/episodes/${id}/stream`, {
+					// Saving a copy is not playing, and asks for the download permission.
+					from: `/api/v1/episodes/${id}/stream?keep=true`
+				}),
+				...coverOf(id, base, episode.cover)
+			],
 			// The feed's word for the size is often wrong, so only the server's copy is trusted.
 			{ episode, size: episode.episode.download === 'done' ? (episode.episode.size ?? null) : null }
 		);

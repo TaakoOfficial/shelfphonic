@@ -8,7 +8,8 @@ use serde_json::to_string;
 use sqlx::{FromRow, SqlitePool};
 
 use super::{
-    Builder, Chapter, EditionKind, NamedRef, SeriesRef, push_exact_first, push_scope, rules, search,
+    Builder, Chapter, EditionKind, NamedRef, SeriesRef, push_exact_first, push_library_scope, push_scope,
+    rules, search,
 };
 use crate::auth::Viewer;
 use crate::error::{AppError, Result};
@@ -182,7 +183,7 @@ pub async fn reading_target(
     );
     query.push(EBOOK).push(") LEFT JOIN editions b ON b.id = f.edition_id WHERE ");
     query.push(IS_ITEM).push(" AND e.id = ").push_bind(item.to_owned());
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     let (edition, format, pages): (Option<String>, Option<String>, Option<i64>) = query
         .build_query_as()
         .fetch_optional(pool)
@@ -204,7 +205,7 @@ fn push_filters(
     if let Some(expression) = fts {
         query.push(" AND works_fts MATCH ").push_bind(expression.to_owned());
     }
-    push_scope(query, viewer, "w.library_id");
+    push_scope(query, viewer);
     if let Some(ids) = filter.ids {
         query
             .push(" AND e.id IN (SELECT value FROM json_each(")
@@ -640,7 +641,7 @@ pub async fn cover_hash(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<
     let mut query =
         Builder::new("SELECT w.cover_hash FROM works w JOIN editions e ON e.work_id = w.id WHERE e.id = ");
     query.push_bind(id.to_owned());
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     query
         .build_query_scalar::<Option<String>>()
         .fetch_optional(pool)
@@ -707,7 +708,7 @@ pub async fn groups(
     if let Some(id) = id {
         query.push(" AND g.id = ").push_bind(id.to_owned());
     }
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     query.push(" GROUP BY g.id ORDER BY ").push(sort);
     Ok(query.build_query_as().fetch_all(pool).await?)
 }
@@ -719,7 +720,7 @@ pub async fn languages(pool: &SqlitePool, viewer: &Viewer, library: &str) -> Res
          WHERE e.language IS NOT NULL AND w.library_id = ",
     );
     query.push_bind(library.to_owned());
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     query.push(" ORDER BY e.language");
     Ok(query.build_query_scalar().fetch_all(pool).await?)
 }
@@ -764,7 +765,7 @@ pub async fn libraries(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Library
                 (SELECT json_group_array(s.id) FROM storage_locations s WHERE s.library_id = l.id) AS locations
          FROM libraries l WHERE 1 = 1",
     );
-    push_scope(&mut query, viewer, "l.id");
+    push_library_scope(&mut query, viewer, "l.id");
     query.push(" ORDER BY l.name");
     Ok(query.build_query_as().fetch_all(pool).await?)
 }

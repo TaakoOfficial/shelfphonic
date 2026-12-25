@@ -2,10 +2,11 @@
 	import { onDestroy, untrack } from 'svelte';
 	import type { Annotation, Book } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
-	import { EpubView, type Chosen } from '#lib/reader/epub-view.svelte.ts';
+	import { EpubView, type Chosen, type Painted } from '#lib/reader/epub-view.svelte.ts';
+	import { fonts } from '#lib/reader/fonts.svelte.ts';
 	import { gestures } from '#lib/reader/gestures.ts';
 	import { epubTarget } from '#lib/reader/position.ts';
-	import { settings, type Theme } from '#lib/reader/settings.svelte.ts';
+	import { familyOf, settings, SPACINGS, type Theme } from '#lib/reader/settings.svelte.ts';
 	import type { ViewProps } from '#lib/reader/view.ts';
 
 	let {
@@ -27,8 +28,8 @@
 		onchoose: (chosen: Chosen | null) => void;
 		/** A highlight in the text was pressed. */
 		onpick: (id: string) => void;
-		/** Which of this chapter's annotations are in it, and which can't be found. */
-		onpainted: (result: { found: string[]; missing: string[] }) => void;
+		/** Which of the shown chapters' annotations are in them, and which can't be found. */
+		onpainted: (result: Painted) => void;
 	} = $props();
 
 	// Text and links must stay readable on every highlight colour.
@@ -68,6 +69,7 @@
 
 	export const next = () => view?.next();
 	export const previous = () => view?.previous();
+	export const nudge = (direction: 1 | -1) => view?.nudge(direction);
 	export const seek = (value: number) => view?.seek(value / 1000);
 	const sizes = () => book.chapters.map((c) => c.size);
 	export function restore(location: string) {
@@ -95,7 +97,7 @@
 		const element = frame!;
 		const inside = element.contentDocument!;
 		if (book.right_to_left) inside.documentElement.dir = 'rtl';
-		const made = new EpubView(element, book, edition, onmove);
+		const made = new EpubView(element, book, edition, onmove, (result) => onpainted(result));
 		inside.addEventListener('keydown', (event) => {
 			const link = (event.target as Element).closest<HTMLElement>('a[data-path]');
 			if (link && event.key === 'Enter') follow(link);
@@ -111,7 +113,10 @@
 			if (mark && !inside.getSelection()?.toString()) onpick(mark.dataset.id!);
 		});
 		inside.addEventListener('selectionchange', () => onchoose(made.selection()));
-		const untouch = gestures(inside, onturn);
+		// Taps and swipes turn pages; a scroll is moved by dragging it.
+		const untouch = gestures(inside, (side) => {
+			if (settings.flow === 'paged') onturn(side);
+		});
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const resized = new ResizeObserver(() => {
 			clearTimeout(timer);
@@ -122,26 +127,54 @@
 			untouch();
 			resized.disconnect();
 			clearTimeout(timer);
+			made.destroy();
 		};
 		view = made;
+		// The look first, so that the chapter is built for the layout it will be shown in.
+		made.style(look());
 		const { chapter, target } = epubTarget(start, sizes());
 		void made.goTo(chapter, target);
 	}
+
+	const look = () => ({
+		size: settings.size,
+		colours: COLOURS[settings.theme],
+		spacing: SPACINGS[settings.spacing].height,
+		margins: settings.margins,
+		family: familyOf(settings.font).stack,
+		flow: settings.flow
+	});
 	onDestroy(() => tidy());
 
 	$effect(() => {
 		const current = view;
 		if (!current) return;
-		const size = settings.size;
-		const colours = COLOURS[settings.theme];
-		untrack(() => current.style(size, colours));
+		const chosen = look();
+		untrack(() => current.style(chosen));
+	});
+
+	$effect(() => {
+		const current = view;
+		const { stack, own } = familyOf(settings.font);
+		if (!current || !own) return;
+		const family = stack.split(',')[0]!.replaceAll("'", '');
+		// Listed again after a change, so that a removed font is noticed.
+		void fonts.list;
+		untrack(() => {
+			current
+				.font(family, () => fonts.bytes(own))
+				.then(
+					() => (fonts.problem = ''),
+					() => (fonts.problem = "Your font couldn't be loaded, so another is shown.")
+				);
+		});
 	});
 
 	$effect(() => {
 		const current = view;
 		if (!current || current.loading) return;
-		// Drawn again for another chapter, or another list.
-		void current.chapter;
+		// Drawn again for other text, or another list.
+		void current.shown;
 		const list = annotations;
 		untrack(() => onpainted(current.paint(list)));
 	});
@@ -149,6 +182,7 @@
 	$effect(() => {
 		if (!view || view.loading) return;
 		const here = view;
+		void here.shown;
 		const heading = book.contents.findLast(
 			(h) =>
 				h.chapter < here.chapter ||

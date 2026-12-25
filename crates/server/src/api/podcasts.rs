@@ -200,18 +200,37 @@ pub async fn episode(
     podcasts::episode(&app.db, &viewer, &id).await.map(Private)
 }
 
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StreamQuery {
+    /// To keep a copy on the device rather than play it. Asks for the download permission, and
+    /// doesn't count towards how much plays at once.
+    #[serde(default)]
+    keep: bool,
+}
+
 /// Play an episode, from the server's copy or passed on from the podcast's server.
-#[utoipa::path(get, path = "/episodes/{id}/stream", tag = "podcasts", params(("id" = String, Path)),
+#[utoipa::path(get, path = "/episodes/{id}/stream", tag = "podcasts", params(("id" = String, Path), StreamQuery),
     responses((status = 200, content_type = "audio/*"), (status = 206, content_type = "audio/*"),
-              (status = 404, body = ErrorBody), (status = 416), (status = 502, body = ErrorBody),
+              (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
+              (status = 409, body = ErrorBody), (status = 416), (status = 502, body = ErrorBody),
               (status = 503, body = ErrorBody)))]
 pub async fn stream(
     State(app): State<Shared>,
     viewer: Viewer,
     Path(id): Path<String>,
+    Query(query): Query<StreamQuery>,
     request: HeaderMap,
 ) -> Result<Response> {
-    podcasts::stream(&app, &viewer, &id, &request).await
+    if query.keep && !viewer.can_download() {
+        return Err(AppError::forbidden());
+    }
+    // The episode is found first, so that one which isn't there takes no place.
+    let response = podcasts::stream(&app, &viewer, &id, &request).await?;
+    if query.keep {
+        return Ok(response);
+    }
+    Ok(app.streams.claim(&viewer, &id)?.over(response))
 }
 
 /// Keep a copy of an episode on the server

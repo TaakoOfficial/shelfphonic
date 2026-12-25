@@ -94,7 +94,7 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                 Some("mobi" | "azw3") => Some(mobi::read),
                 _ => None,
             };
-            let comic = matches!(extension.as_deref(), Some("cbz" | "cbr"));
+            let comic = matches!(extension.as_deref(), Some("cbz" | "cbr" | "cb7"));
             let pdf = extension.as_deref() == Some("pdf");
             // Only the parts needed are read of a file that is elsewhere. Ebooks that say
             // something about themselves, and comics, are read all over.
@@ -154,6 +154,7 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                     (EditionKind::Ebook, Some(path)) if comic => match read_comic(path.clone()).await {
                         Ok(info) => {
                             page_count = i64::try_from(info.pages).ok();
+                            tags.age_rating = info.age_rating;
                             artwork = artwork.or(info.cover);
                         }
                         Err(error) => record(&mut file, &error),
@@ -408,6 +409,8 @@ fn audio_tags(files: &[ReadFile]) -> BookTags {
         return BookTags::default();
     };
     let mut tags = first.tags.book.clone();
+    // One explicit part makes the recording explicit.
+    tags.age_rating = files.iter().filter_map(|f| f.audio.as_ref()?.tags.book.age_rating).max();
     if tags.title.is_none() && files.len() == 1 {
         tags.title = first.tags.track_title.clone();
     }

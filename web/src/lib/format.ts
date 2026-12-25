@@ -47,6 +47,13 @@ export function when(ms: number): string {
 }
 
 /** `YYYY-MM-DD` as the calendar here has it. */
+/** Every age a book can be rated for. */
+export const AGES = Array.from({ length: 19 }, (_, age) => age);
+
+export function ageLabel(age: number): string {
+	return age === 0 ? 'All ages' : `${age} and over`;
+}
+
 export function localDay(date: Date): string {
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;

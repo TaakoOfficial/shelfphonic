@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use shelfphonic_storage::{S3Config, StorageProvider};
-use sqlx::FromRow;
+use sqlx::{FromRow, QueryBuilder};
 use utoipa::ToSchema;
 
 use super::webdav::{self, NewWebDav};
@@ -12,7 +12,7 @@ use super::{Body, Path, Private, Shared};
 use crate::audit;
 use crate::auth::Viewer;
 use crate::auth::extract::{Admin, ClientInfo};
-use crate::catalog::edit;
+use crate::catalog::{self, edit};
 use crate::db::{new_id, now_ms};
 use crate::error::{AppError, ErrorBody, Result};
 use crate::jobs::Job;
@@ -255,22 +255,26 @@ async fn insert_bucket(
 }
 
 async fn load(app: &Shared, viewer: &Viewer, id: Option<&str>) -> Result<Vec<Library>> {
-    let rows: Vec<LibraryRow> = sqlx::query_as(
+    // The counts are of the books this person may see.
+    let mut query = QueryBuilder::new(
         "SELECT l.id, l.name, l.scan_interval_minutes, l.last_scan_at,
-                (SELECT COUNT(*) FROM works w WHERE w.library_id = l.id) AS work_count,
+                (SELECT COUNT(*) FROM works w WHERE w.library_id = l.id",
+    );
+    catalog::push_scope(&mut query, viewer);
+    query.push(
+        ") AS work_count,
                 (SELECT COUNT(DISTINCT e.work_id) FROM storage_locations s
-                 JOIN editions e ON e.location_id = s.id
-                 WHERE s.library_id = l.id AND e.status = 'missing') AS missing_count
-         FROM libraries l
-         WHERE (?1 IS NULL OR l.id = ?1)
-           AND (?2 OR l.id IN (SELECT library_id FROM user_libraries WHERE user_id = ?3))
-         ORDER BY l.name",
-    )
-    .bind(id)
-    .bind(viewer.sees_all_libraries())
-    .bind(&viewer.user_id)
-    .fetch_all(&app.db.write)
-    .await?;
+                 JOIN editions e ON e.location_id = s.id JOIN works w ON w.id = e.work_id
+                 WHERE s.library_id = l.id AND e.status = 'missing'",
+    );
+    catalog::push_scope(&mut query, viewer);
+    query.push(") AS missing_count FROM libraries l WHERE 1 = 1");
+    if let Some(id) = id {
+        query.push(" AND l.id = ").push_bind(id.to_owned());
+    }
+    catalog::push_library_scope(&mut query, viewer, "l.id");
+    query.push(" ORDER BY l.name");
+    let rows: Vec<LibraryRow> = query.build_query_as().fetch_all(&app.db.write).await?;
     let mut locations: Vec<Location> = if viewer.is_admin() {
         sqlx::query_as(
             "SELECT id, library_id, provider AS kind, path, status, last_error FROM storage_locations

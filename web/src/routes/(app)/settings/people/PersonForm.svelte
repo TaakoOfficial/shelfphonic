@@ -4,6 +4,7 @@
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import { AGES, localDay } from '#lib/format.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 
@@ -26,9 +27,26 @@
 			can_manage_podcasts: user?.can_manage_podcasts ?? false,
 			can_add_books: user?.can_add_books ?? false,
 			all_libraries: user?.all_libraries ?? true,
-			library_ids: user?.library_ids ?? []
+			library_ids: user?.library_ids ?? [],
+			allow_unrated: user?.allow_unrated ?? false
 		}))
 	);
+	/** The limits as typed or chosen. Empty means there is none. */
+	const dayOf = (at?: number | null) => (at ? localDay(new Date(at)) : '');
+	let limits = $state(
+		untrack(() => ({
+			lastDay: dayOf(user?.expires_at),
+			streams: user?.max_streams?.toString() ?? '',
+			age: user?.max_age_rating?.toString() ?? ''
+		}))
+	);
+	/** The end of that day here. A day left as it was keeps its exact time. */
+	function expiry(): number | null {
+		if (!limits.lastDay) return null;
+		if (user?.expires_at && limits.lastDay === dayOf(user.expires_at)) return user.expires_at;
+		return new Date(`${limits.lastDay}T23:59:59.999`).getTime();
+	}
+	const ageId = $props.id();
 	const task = new Task();
 	let confirm = $state<Confirm>();
 	let confirmReset = $state<Confirm>();
@@ -38,7 +56,13 @@
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
 		const { admin, is_active, password, ...rest } = form;
-		const body = { ...rest, role: admin ? ('admin' as const) : ('user' as const) };
+		const body = {
+			...rest,
+			role: admin ? ('admin' as const) : ('user' as const),
+			expires_at: expiry(),
+			max_streams: limits.streams ? Number(limits.streams) : null,
+			max_age_rating: limits.age ? Number(limits.age) : null
+		};
 		const saved = await task.run(() =>
 			user
 				? ok(
@@ -147,6 +171,39 @@
 			{/each}
 		</fieldset>
 	{/if}
+	<fieldset class="flex flex-col gap-4">
+		<legend class="mb-2 font-medium">Limits</legend>
+		<Field
+			label="Last day they can sign in"
+			type="date"
+			hint="After this day the account can't be used in any way. Leave empty for no end."
+			bind:value={limits.lastDay}
+		/>
+		<Field
+			label="Things played at once"
+			inputmode="numeric"
+			pattern="[1-9][0-9]?|100"
+			hint="From 1 to 100. Leave empty for no limit. Downloads are not counted: that is the download permission."
+			bind:value={limits.streams}
+		/>
+		{#if !form.admin}
+			<div class="flex flex-col gap-1.5">
+				<label for={ageId} class="font-medium">Highest age rating they can see</label>
+				<select id={ageId} class="field" bind:value={limits.age}>
+					<option value="">No limit</option>
+					{#each AGES as age (age)}
+						<option value={String(age)}>{age === 0 ? 'All ages only' : `Up to ${age}`}</option>
+					{/each}
+				</select>
+			</div>
+			{#if limits.age}
+				<label class="flex min-h-9 items-center gap-3">
+					<input type="checkbox" class="size-5 accent-accent" bind:checked={form.allow_unrated} />
+					Also show books that have no age rating
+				</label>
+			{/if}
+		{/if}
+	</fieldset>
 	{#if user?.two_factor && user.id !== session.user?.id}
 		<div>
 			<p class="mb-2 text-soft">

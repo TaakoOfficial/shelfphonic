@@ -997,6 +997,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fonts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your fonts */
+        get: operations["fonts_list"];
+        put?: never;
+        /**
+         * Add a font
+         * @description The body is the file itself: TrueType, OpenType or WOFF, 5 MB at most. Ten can be kept.
+         */
+        post: operations["fonts_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fonts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one of your fonts */
+        delete: operations["fonts_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fonts/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of your fonts, to read with */
+        get: operations["fonts_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/genres": {
         parameters: {
             query?: never;
@@ -1006,6 +1061,114 @@ export interface paths {
         };
         /** Genres with at least one book you can see */
         get: operations["books_genres"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your reading and listening goals */
+        get: operations["goals_get"];
+        /**
+         * Set or remove your goals
+         * @description Both are replaced: one left out or null is removed.
+         */
+        put: operations["goals_set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/favourites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The authors and narrators of most of the books you have taken up */
+        get: operations["home_favourites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which sections your home page shows, and in what order */
+        get: operations["home_layout"];
+        /** Arrange your home page. Sections left out are shown, after the ones given. */
+        put: operations["home_save_layout"];
+        post?: never;
+        /** Go back to the usual home page */
+        delete: operations["home_reset_layout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/new-episodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Podcast episodes of the last 30 days that you have not started */
+        get: operations["home_new_episodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/next-in-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The next book of each series you are part way through */
+        get: operations["home_next_in_series"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Books you have not started that share a series, author, narrator or genre with yours */
+        get: operations["home_recommendations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2042,6 +2205,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/streams/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say what you are playing, for accounts limited in how much they play at once.
+         * @description `id` is an edition or a podcast episode. Send it when playing starts, about every half
+         *     minute while it goes on, and when it pauses.
+         */
+        put: operations["listening_playing"];
+        post?: never;
+        /** Say that you have stopped playing something. */
+        delete: operations["listening_stopped"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system": {
         parameters: {
             query?: never;
@@ -2329,6 +2514,8 @@ export interface components {
     schemas: {
         Account: {
             all_libraries: boolean;
+            /** @description Whether, with such a limit, it sees books that have no rating. */
+            allow_unrated: boolean;
             /** @description Whether they may add books from the sources that are on. */
             can_add_books: boolean;
             can_download: boolean;
@@ -2337,10 +2524,25 @@ export interface components {
             can_manage_podcasts: boolean;
             /** Format: int64 */
             created_at: number;
+            /**
+             * Format: int64
+             * @description When the account stops working, in milliseconds. Null is never.
+             */
+            expires_at?: number | null;
             id: string;
             is_active: boolean;
             /** Format: int64 */
             last_seen_at?: number | null;
+            /**
+             * Format: int64
+             * @description The highest age rating it may see. Null is no limit.
+             */
+            max_age_rating?: number | null;
+            /**
+             * Format: int64
+             * @description How many things it may play at once. Null is no limit.
+             */
+            max_streams?: number | null;
             /**
              * Format: int64
              * @description How many passkeys they have.
@@ -2795,6 +2997,19 @@ export interface components {
         };
         /** @enum {string} */
         Event: "books.added" | "scan.finished" | "request.created" | "request.answered" | "backup.failed";
+        FavouritePerson: {
+            id: string;
+            /** @description How many more of their books you can open and have not started. */
+            more: number;
+            name: string;
+            /** @description How many of their books you have started or finished. */
+            yours: number;
+        };
+        Favourites: {
+            /** @description Those whose books you have taken up most. */
+            authors: components["schemas"]["FavouritePerson"][];
+            narrators: components["schemas"]["FavouritePerson"][];
+        };
         /** @enum {string} */
         Field: "author" | "narrator" | "series" | "genre" | "format" | "language" | "year" | "added" | "progress";
         FinishedBook: {
@@ -2815,9 +3030,35 @@ export interface components {
             /** @description As the other server knew it. */
             path: string;
         };
+        Font: {
+            /** Format: int64 */
+            created_at: number;
+            /** @description `ttf`, `otf` or `woff`. */
+            format: string;
+            id: string;
+            /** @description What its owner calls it. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Bytes.
+             */
+            size: number;
+        };
         FulfilRequest: {
             /** @description The book in the library that answers it. */
             work_id?: string | null;
+        };
+        Goals: {
+            /**
+             * Format: int64
+             * @description Books to finish in a calendar year, or null for no goal.
+             */
+            books_per_year?: number | null;
+            /**
+             * Format: int64
+             * @description Minutes of listening in a day, or null for no goal.
+             */
+            minutes_per_day?: number | null;
         };
         Group: {
             conditions: components["schemas"]["Condition"][];
@@ -2890,6 +3131,10 @@ export interface components {
         };
         /** @enum {string} */
         JobState: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+        Layout: {
+            /** @description Every section, in the order shown. */
+            sections: components["schemas"]["Section"][];
+        };
         LeftAlone: {
             reason: string;
             /**
@@ -3154,6 +3399,8 @@ export interface components {
             run?: components["schemas"]["MatchRun"] | null;
         };
         Me: {
+            /** @description Books are kept from this account by their age rating, so it may not change one. */
+            age_limited: boolean;
             can_add_books: boolean;
             can_download: boolean;
             can_edit: boolean;
@@ -3264,11 +3511,21 @@ export interface components {
         };
         NewUser: {
             all_libraries: boolean;
+            allow_unrated?: boolean;
             can_add_books?: boolean;
             can_download: boolean;
             can_edit: boolean;
             can_manage_podcasts?: boolean;
+            /**
+             * Format: int64
+             * @description When the account stops working, in milliseconds. Left out or null is never.
+             */
+            expires_at?: number | null;
             library_ids?: string[];
+            /** Format: int64 */
+            max_age_rating?: number | null;
+            /** Format: int64 */
+            max_streams?: number | null;
             password: string;
             role: components["schemas"]["Role"];
             username: string;
@@ -3285,6 +3542,13 @@ export interface components {
             name: string;
             /** @description Where events are sent. Plain http only reaches networks in `SHELFPHONIC_WEBHOOK_ALLOW`. */
             url: string;
+        };
+        /** @description The book that follows the furthest one you have finished in a series. */
+        NextInSeries: {
+            /** @description The title of the book you finished. */
+            after: string;
+            series: components["schemas"]["SeriesPlace"];
+            work: components["schemas"]["WorkSummary"];
         };
         /** @description A paragraph of show notes. */
         NoteBlock: {
@@ -3382,6 +3646,10 @@ export interface components {
             name: string;
             /** Format: int64 */
             work_count: number;
+        };
+        Playing: {
+            /** @description False while paused, so that the place may be taken by something else. */
+            playing: boolean;
         };
         Podcast: {
             author: string;
@@ -3560,6 +3828,22 @@ export interface components {
             fraction: number;
             location: string;
         };
+        /** @description Why a book is suggested: what it has in common with one of yours. */
+        Reason: {
+            /** @description The series, person or genre. */
+            id: string;
+            kind: components["schemas"]["ReasonKind"];
+            name: string;
+            title: string;
+            /** @description The latest of your books that has it too. */
+            work_id: string;
+        };
+        /** @enum {string} */
+        ReasonKind: "series" | "author" | "narrator" | "genre";
+        Recommendation: {
+            reason: components["schemas"]["Reason"];
+            work: components["schemas"]["WorkSummary"];
+        };
         RecoveryCodes: {
             /** @description Each works once. They can't be shown again. */
             codes: string[];
@@ -3668,6 +3952,12 @@ export interface components {
          * @enum {string}
          */
         SearchBy: "any" | "title" | "author";
+        Section: {
+            hidden: boolean;
+            id: components["schemas"]["SectionId"];
+        };
+        /** @enum {string} */
+        SectionId: "continue" | "collection" | "also_started" | "next_in_series" | "recommended" | "new_episodes" | "favourites" | "lists" | "recently_added" | "shelves";
         SeenRequests: {
             ids: string[];
         };
@@ -3678,6 +3968,12 @@ export interface components {
         SeriesInput: {
             name: string;
             sequence?: string | null;
+        };
+        SeriesPlace: {
+            id: string;
+            name: string;
+            /** @description The number the book has in the series. */
+            sequence: string;
         };
         SeriesRef: {
             id: string;
@@ -3845,12 +4141,28 @@ export interface components {
         /** @description Fields left out stay as they are. */
         UserPatch: {
             all_libraries?: boolean | null;
+            allow_unrated?: boolean | null;
             can_add_books?: boolean | null;
             can_download?: boolean | null;
             can_edit?: boolean | null;
             can_manage_podcasts?: boolean | null;
+            /**
+             * Format: int64
+             * @description Null clears it.
+             */
+            expires_at?: number | null;
             is_active?: boolean | null;
             library_ids?: string[] | null;
+            /**
+             * Format: int64
+             * @description Null takes the limit off.
+             */
+            max_age_rating?: number | null;
+            /**
+             * Format: int64
+             * @description Null takes the limit off.
+             */
+            max_streams?: number | null;
             /** @description Signs the account out everywhere and revokes its app passwords and API keys. */
             password?: string | null;
             role?: components["schemas"]["Role"] | null;
@@ -3889,6 +4201,11 @@ export interface components {
             secret: string;
         };
         WorkDetail: components["schemas"]["WorkSummary"] & {
+            /**
+             * Format: int64
+             * @description The youngest age the book suits. Null is unrated.
+             */
+            age_rating?: number | null;
             description?: string | null;
             editions: components["schemas"]["Edition"][];
             genres: components["schemas"]["NamedRef"][];
@@ -3908,6 +4225,13 @@ export interface components {
         };
         /** @description Fields left out stay as they are; null clears. */
         WorkPatch: {
+            /**
+             * Format: int64
+             * @description The youngest age the book suits, from 0 to 18; null is unrated. Not for accounts
+             *     that have a rating limit of their own.
+             * @default null
+             */
+            age_rating?: number | null;
             /** @default null */
             authors?: string[] | null;
             /** @default null */
@@ -6378,7 +6702,13 @@ export interface operations {
     };
     podcasts_stream: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description To keep a copy on the device rather than play it. Asks for the download permission, and
+                 *     doesn't count towards how much plays at once.
+                 */
+                keep?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
@@ -6403,7 +6733,23 @@ export interface operations {
                     "audio/*": unknown;
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6577,6 +6923,14 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             416: {
                 headers: {
                     [name: string]: unknown;
@@ -6601,6 +6955,123 @@ export interface operations {
             };
         };
     };
+    fonts_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Font"][];
+                };
+            };
+        };
+    };
+    fonts_add: {
+        parameters: {
+            query: {
+                /** @description What to call it, up to 80 characters. */
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Font"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    fonts_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    fonts_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "font/ttf": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     books_genres: {
         parameters: {
             query?: never;
@@ -6616,6 +7087,201 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonSummary"][];
+                };
+            };
+        };
+    };
+    goals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goals"];
+                };
+            };
+        };
+    };
+    goals_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Goals"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goals"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    home_favourites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Favourites"];
+                };
+            };
+        };
+    };
+    home_layout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Layout"];
+                };
+            };
+        };
+    };
+    home_save_layout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Layout"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Layout"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    home_reset_layout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Layout"];
+                };
+            };
+        };
+    };
+    home_new_episodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpisodeDetail"][];
+                };
+            };
+        };
+    };
+    home_next_in_series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NextInSeries"][];
+                };
+            };
+        };
+    };
+    home_recommendations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recommendation"][];
                 };
             };
         };
@@ -9214,6 +9880,64 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Statistics"];
                 };
+            };
+        };
+    };
+    listening_playing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Playing"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    listening_stopped: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

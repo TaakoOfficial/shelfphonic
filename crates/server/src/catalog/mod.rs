@@ -103,6 +103,8 @@ pub struct WorkDetail {
     pub summary: WorkSummary,
     pub description: Option<String>,
     pub genres: Vec<NamedRef>,
+    /// The youngest age the book suits. Null is unrated.
+    pub age_rating: Option<i64>,
     /// Fields a person has edited. Scans leave them alone.
     pub locked_fields: Vec<String>,
     pub editions: Vec<Edition>,
@@ -247,8 +249,25 @@ pub struct SeriesCover {
     pub cover: Cover,
 }
 
-/// Restricts a query to the viewer's libraries. `column` is always a literal.
-pub fn push_scope(query: &mut Builder, viewer: &Viewer, column: &'static str) {
+/// Restricts a query over books, the `works` table as `w`, to those the viewer may see:
+/// in their libraries, and within their age rating. This and [`push_library_scope`] are the
+/// only places either rule is written; a query that returns anything about a book uses it.
+pub fn push_scope(query: &mut Builder, viewer: &Viewer) {
+    push_library_scope(query, viewer, "w.library_id");
+    if let Some((most, unrated)) = viewer.rating_limit() {
+        // A comparison with null is never true, so unrated books are left out unless asked for.
+        query.push(if unrated {
+            " AND (w.age_rating IS NULL OR w.age_rating <= "
+        } else {
+            " AND (w.age_rating <= "
+        });
+        query.push_bind(most).push(")");
+    }
+}
+
+/// Restricts a query to the viewer's libraries, for what belongs to a library and says
+/// nothing about particular books. `column` is always a literal.
+pub fn push_library_scope(query: &mut Builder, viewer: &Viewer, column: &'static str) {
     if !viewer.sees_all_libraries() {
         query
             .push(" AND ")
@@ -290,7 +309,7 @@ fn push_work_filters(
     if let Some(expression) = fts {
         query.push(" AND works_fts MATCH ").push_bind(expression.to_owned());
     }
-    push_scope(query, viewer, "w.library_id");
+    push_scope(query, viewer);
     if let Some(id) = &filter.library {
         query.push(" AND w.library_id = ").push_bind(id.clone());
     }
@@ -526,6 +545,21 @@ async fn summarize(pool: &SqlitePool, viewer: &Viewer, rows: Vec<WorkRow>) -> Re
         .collect())
 }
 
+/// These books, in the order given. Ones the viewer may not see are left out.
+pub async fn works_by_ids(pool: &SqlitePool, viewer: &Viewer, ids: &[String]) -> Result<Vec<WorkSummary>> {
+    let mut query = Builder::new(
+        "SELECT w.id, w.library_id, w.title, w.subtitle, w.published_year, w.created_at,
+                w.cover_hash, w.cover_width, w.cover_height
+         FROM works w WHERE w.id IN (SELECT value FROM json_each(",
+    );
+    query.push_bind(serde_json::to_string(ids).map_err(AppError::internal)?).push("))");
+    push_scope(&mut query, viewer);
+    let rows: Vec<WorkRow> = query.build_query_as().fetch_all(pool).await?;
+    let mut works: HashMap<String, WorkSummary> =
+        summarize(pool, viewer, rows).await?.into_iter().map(|w| (w.id.clone(), w)).collect();
+    Ok(ids.iter().filter_map(|id| works.remove(id)).collect())
+}
+
 /// The book behind each of these editions, in the order given. Ones the viewer may not
 /// see are left out.
 pub async fn works_of_editions(
@@ -540,7 +574,7 @@ pub async fn works_of_editions(
          FROM works w WHERE w.id IN (SELECT work_id FROM editions WHERE id IN (SELECT value FROM json_each(",
     );
     query.push_bind(ids.clone()).push("))) ");
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     let rows: Vec<WorkRow> = query.build_query_as().fetch_all(pool).await?;
     let works: HashMap<String, WorkSummary> =
         summarize(pool, viewer, rows).await?.into_iter().map(|w| (w.id.clone(), w)).collect();
@@ -568,12 +602,12 @@ pub async fn get_work(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<Wo
          FROM works w WHERE w.id = ",
     );
     query.push_bind(id.to_owned());
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     let row: WorkRow = query.build_query_as().fetch_optional(pool).await?.ok_or_else(work_not_found)?;
     let summary = summarize(pool, viewer, vec![row]).await?.pop().ok_or_else(work_not_found)?;
 
-    let (description, locked): (Option<String>, String) =
-        sqlx::query_as("SELECT description, locked_fields FROM works WHERE id = ?")
+    let (description, locked, age_rating): (Option<String>, String, Option<i64>) =
+        sqlx::query_as("SELECT description, locked_fields, age_rating FROM works WHERE id = ?")
             .bind(id)
             .fetch_one(pool)
             .await?;
@@ -588,6 +622,7 @@ pub async fn get_work(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<Wo
         summary,
         description,
         genres,
+        age_rating,
         locked_fields: parse_locks(&locked),
         editions: load_editions(pool, viewer, id).await?,
     })
@@ -714,7 +749,7 @@ pub fn parse_locks(raw: &str) -> Vec<String> {
 pub async fn cover_hash(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Result<String> {
     let mut query = Builder::new("SELECT w.cover_hash FROM works w WHERE w.id = ");
     query.push_bind(work_id.to_owned());
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     query
         .build_query_scalar::<Option<String>>()
         .fetch_optional(pool)
@@ -736,15 +771,24 @@ pub struct FileLocation {
 pub async fn file_location(pool: &SqlitePool, viewer: &Viewer, file_id: &str) -> Result<FileLocation> {
     let mut query = Builder::new(
         "SELECT l.id AS location_id, l.provider, l.path AS root, f.path, f.format
-         FROM media_files f JOIN storage_locations l ON l.id = f.location_id WHERE f.id = ",
+         FROM media_files f JOIN storage_locations l ON l.id = f.location_id
+         JOIN editions e ON e.id = f.edition_id JOIN works w ON w.id = e.work_id WHERE f.id = ",
     );
     query.push_bind(file_id.to_owned());
-    push_scope(&mut query, viewer, "l.library_id");
+    push_scope(&mut query, viewer);
     query
         .build_query_as()
         .fetch_optional(pool)
         .await?
         .ok_or_else(|| AppError::not_found("file_not_found", "That file does not exist."))
+}
+
+/// Which edition a media file belongs to. For a file the viewer has already been given.
+pub async fn edition_of_file(pool: &SqlitePool, file_id: &str) -> Result<String> {
+    Ok(sqlx::query_scalar("SELECT edition_id FROM media_files WHERE id = ?")
+        .bind(file_id)
+        .fetch_one(pool)
+        .await?)
 }
 
 /// An edition's kind and its first file, if the viewer may see it. For books that are read.
@@ -776,7 +820,7 @@ pub async fn edition_length(
         "SELECT e.kind, e.duration_ms FROM editions e JOIN works w ON w.id = e.work_id WHERE e.id = ",
     );
     query.push_bind(id.to_owned());
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     query
         .build_query_as()
         .fetch_optional(pool)
@@ -816,7 +860,7 @@ pub async fn list_authors(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Pers
          FROM work_authors a JOIN people p ON p.id = a.person_id JOIN works w ON w.id = a.work_id
          WHERE 1 = 1",
     );
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     query.push(" GROUP BY p.id ORDER BY p.sort_name");
     Ok(query.build_query_as().fetch_all(pool).await?)
 }
@@ -828,7 +872,7 @@ pub async fn list_narrators(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Pe
          JOIN editions e ON e.id = n.edition_id JOIN works w ON w.id = e.work_id
          WHERE 1 = 1",
     );
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     query.push(" GROUP BY p.id ORDER BY p.sort_name");
     Ok(query.build_query_as().fetch_all(pool).await?)
 }
@@ -836,9 +880,9 @@ pub async fn list_narrators(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Pe
 pub async fn list_series(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<SeriesSummary>> {
     let mut query = Builder::new(
         "SELECT s.id, s.name, COUNT(*) FROM series s JOIN work_series x ON x.series_id = s.id
-         WHERE 1 = 1",
+         JOIN works w ON w.id = x.work_id WHERE 1 = 1",
     );
-    push_scope(&mut query, viewer, "s.library_id");
+    push_scope(&mut query, viewer);
     query.push(" GROUP BY s.id ORDER BY s.sort_name");
     let rows: Vec<(String, String, i64)> = query.build_query_as().fetch_all(pool).await?;
 
@@ -849,7 +893,7 @@ pub async fn list_series(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Serie
                                      ORDER BY x.sequence_sort IS NULL, x.sequence_sort, w.sort_title) AS n
            FROM work_series x JOIN works w ON w.id = x.work_id WHERE w.cover_hash IS NOT NULL",
     );
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     query.push(") WHERE n <= 3 ORDER BY series_id, n");
     type CoverRow = (String, String, String, i64, i64);
     let rows_with_covers: Vec<CoverRow> = query.build_query_as().fetch_all(pool).await?;
@@ -877,7 +921,7 @@ pub async fn list_genres(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Perso
          FROM work_genres x JOIN genres g ON g.id = x.genre_id JOIN works w ON w.id = x.work_id
          WHERE 1 = 1",
     );
-    push_scope(&mut query, viewer, "w.library_id");
+    push_scope(&mut query, viewer);
     query.push(" GROUP BY g.id ORDER BY g.name COLLATE NOCASE");
     Ok(query.build_query_as().fetch_all(pool).await?)
 }

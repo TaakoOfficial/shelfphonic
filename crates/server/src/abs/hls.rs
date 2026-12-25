@@ -104,6 +104,7 @@ async fn answer(app: &Shared, id: &str, name: &str) -> Result<Response> {
     if let Some((viewer, session)) = apps::streaming(&app.db, &app.auth, id).await? {
         let episode = apps::episode(&app.db, &viewer, &session.episode_id).await?;
         let copy = apps::copy(app, &episode).await?.ok_or_else(gone)?;
+        app.streams.claim(&viewer, &session.episode_id)?;
         return match wanted {
             None => {
                 let duration = transcode::duration(app, &viewer.user_id, &copy).await?;
@@ -118,7 +119,8 @@ async fn answer(app: &Shared, id: &str, name: &str) -> Result<Response> {
             }
         };
     }
-    let (viewer, files) = listening::recording(&app.db, &app.auth, id).await?;
+    let (viewer, edition_id, files) = listening::recording(&app.db, &app.auth, id).await?;
+    app.streams.claim(&viewer, &edition_id)?;
     let durations: Vec<i64> = files.iter().map(|f| f.1).collect();
     if !fits(durations.iter().copied()) {
         return Err(too_long());

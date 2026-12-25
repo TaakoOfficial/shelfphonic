@@ -655,3 +655,42 @@ async fn smart_collections_show_as_collections_that_cannot_be_changed() {
     let single = format!("/api/collections/{shared}");
     assert_eq!(status(&server, Method::GET, &single, &outsider, None).await, 404);
 }
+
+#[tokio::test]
+async fn an_episode_counts_towards_what_plays_at_once() {
+    let host = Host::start().await;
+    let server = server_with(|_| {}).await;
+    let (podcast, two, one) = show(&server, &host).await;
+    let reader = server.user("reader", &[], false).await;
+    let second = server.login("reader", PASSWORD).await.ok()["access_token"].as_str().unwrap().to_owned();
+    let users = server.get("/users").await.ok();
+    let id = users.as_array().unwrap().iter().find(|u| u["username"] == "reader").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    server.patch(&format!("/users/{id}"), json!({ "max_streams": 1 })).await.ok();
+
+    let start = format!("/api/items/{podcast}/play/{one}");
+    let session = server.app(Method::POST, &start, &reader, Some(play_request(json!({})))).await.ok();
+    let track = format!("/public/session/{}/track/1", text(&session["id"]));
+    assert_eq!(bare(&server, &track, Some("bytes=0-9")).await.status, 206);
+    // Not this episode elsewhere, nor another one, by any of the ways to ask.
+    let other = format!("/episodes/{two}/stream");
+    server.send(Method::GET, &other, &second, None).await.fails(409, "stream_limit");
+    let beat = format!("/streams/{two}");
+    let playing = Some(json!({ "playing": true }));
+    server.send(Method::PUT, &beat, &second, playing.clone()).await.fails(409, "stream_limit");
+    let elsewhere = format!("/api/items/{podcast}/play/{two}");
+    let status = status(&server, Method::POST, &elsewhere, &second, Some(play_request(json!({})))).await;
+    assert_eq!(status, 409);
+    server.send(Method::PUT, &beat, &reader, Some(json!({ "playing": false }))).await;
+    server.send(Method::PUT, "/streams/nothing", &reader, playing).await.fails(404, "episode_not_found");
+    // Saving a copy is not playing, for those who may download, and only for them.
+    let keep = format!("/episodes/{two}/stream?keep=true");
+    server.send(Method::GET, &keep, &second, None).await.fails(403, "forbidden");
+    server.patch(&format!("/users/{id}"), json!({ "can_download": true })).await.ok();
+    let claim = Some(json!({ "playing": true }));
+    server.send(Method::PUT, &format!("/streams/{one}"), &reader, claim).await;
+    assert_eq!(server.send(Method::GET, &keep, &second, None).await.status, 200);
+    server.send(Method::GET, &other, &second, None).await.fails(409, "stream_limit");
+}

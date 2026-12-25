@@ -110,7 +110,7 @@ pub async fn all(db: &Db, viewer: &Viewer, id: Option<&str>) -> Result<Vec<Smart
     if let Some(id) = id {
         query.push(" AND id = ").push_bind(id.to_owned());
     }
-    catalog::push_scope(&mut query, viewer, "library_id");
+    catalog::push_library_scope(&mut query, viewer, "library_id");
     query.push(" ORDER BY name COLLATE NOCASE, id");
     let rows: Vec<Row> = query.build_query_as().fetch_all(&db.read).await?;
     Ok(rows.into_iter().map(SmartCollection::from).collect())
@@ -128,7 +128,7 @@ fn may_change(viewer: &Viewer, shared: bool) -> Result<()> {
 async fn check_library(db: &Db, viewer: &Viewer, library_id: &str) -> Result<()> {
     let mut visible = QueryBuilder::new("SELECT COUNT(*) FROM libraries WHERE id = ");
     visible.push_bind(library_id.to_owned());
-    catalog::push_scope(&mut visible, viewer, "id");
+    catalog::push_library_scope(&mut visible, viewer, "id");
     if visible.build_query_scalar::<i64>().fetch_one(&db.read).await? == 0 {
         return Err(AppError::not_found("library_not_found", "That library does not exist."));
     }

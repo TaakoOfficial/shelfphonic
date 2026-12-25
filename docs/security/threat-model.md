@@ -64,8 +64,12 @@ shell access to the host is out of scope.
 | Someone else reading or changing a person's notes | Every query is for the signed-in account and the libraries it may open; there is no parameter to name another, for administrators either; see [ADR 0034](../decisions/0034-annotations.md) | Done |
 | A book's words doing something once highlighted or exported | Quotes and notes are shown as text only; the Markdown export escapes the book's words and title so they can't become a picture, link or markup | Done |
 | Annotations used to fill the disk or slow the reader | 2000 a person and book, with caps on quotes, notes and names | Done |
+| A file uploaded as a font that is something else, or is made to harm a font parser | Container and required tables are checked, unpacking is capped, and only its owner can fetch it, as an attachment with `nosniff` and `sandbox; default-src 'none'`. It reaches the page as bytes for `FontFace`, with the content security policy and frame sandbox unchanged; the browser's font sanitiser checks glyphs; see [ADR 0036](../decisions/0036-reading-comfort-and-goals.md) | Done |
+| Fonts used to fill the disk, or one person reading another's | 5 MB a file and 10 an account, counted in the same statement that stores one; every query is for the signed-in account; API keys don't reach them | Done |
 | Oversized EPUB or CBZ read in the browser | At most 50,000 entries, a cap on every entry read and on the pages of a comic; a picture is sent only if its first bytes say it is one | Done |
 | Hostile RAR archive in a CBR | A reader with no `unsafe` code; only single-file archives; caps on entries, on each page and on decoder memory; checksums verified; nothing is unpacked to disk; see [ADR 0029](../decisions/0029-cbr.md). The library is new | Done |
+| Hostile 7z archive in a CB7 | A container reader of our own and an LZMA decoder built without `unsafe` code; caps on the header, entries, each page, decoder memory, archives unpacked at once and data unpacked to reach a page; no recursion; panics are caught; checksums verified; nothing is unpacked to disk; see [ADR 0039](../decisions/0039-cb7.md). The reader is new and not fuzzed | Done |
+| Recommendations or the home page showing books of libraries someone can't open | Every book, yours and suggested, and every count comes from the same scoped query as other lists; a layout is only the signed-in account's; see [ADR 0038](../decisions/0038-home-and-recommendations.md) | Done |
 | Hostile PDF read for its details | A small reader of our own: references are followed one step, nesting, tables, objects and unpacked streams are capped, and only the information dictionary and page count are read; see [ADR 0026](../decisions/0026-ebook-details.md) | Done |
 | Hostile PDF | Drawn by pdf.js with no document scripts, forms or WebAssembly, and a cap on picture size; links and annotations aren't shown | Done |
 | Copies kept in a browser seen by the next person to use it | Removed on sign-out, when the sign-in ends and when another account signs in; the service worker answers only for the account that owns them; see [ADR 0017](../decisions/0017-offline-copies.md) | Done |
@@ -118,6 +122,9 @@ shell access to the host is out of scope.
 | Forged or replayed webhook delivery | HMAC-SHA-256 over time and body; the receiver has to check both | Done, receiver's part |
 | Webhooks leaking secrets or what people do | Address and secret sealed with `secrets.key`; only the host shown; no names of people, notes, reasons, errors or paths sent | Done |
 | A slow or dead receiver holding up the server | Events are queued and never waited for; bounded queues, one task each, three attempts | Done |
+| An account that should have ended going on | Expiry is part of the one definition of an account that may act, asked on every request by every way in; the last administrator can't be given one; see [ADR 0037](../decisions/0037-account-limits.md) | Done |
+| A child's account reaching books for adults | The age limit is part of the same condition as library access, so lists, search, counts, covers, files, catalogues and app routes follow it; a limited account can't change a rating. Unrated books are hidden unless allowed. Podcasts have no rating | Done |
+| Sharing an account to play more at once | Optional limit: audio goes only to a holder of a place, and is cut off when the place is taken. Not against downloads, audio already received, or one sign-in playing one thing twice | Done, opt-in, within those limits |
 | Malicious plugin | WebAssembly isolation, declared permissions | Later |
 
 ## Accepted risks
@@ -132,7 +139,8 @@ shell access to the host is out of scope.
   gets what the server can get. The container's non-root user and a read-only media mount limit
   the damage.
 - The PDF and picture code of pdf.js and of the browser parses hostile input. They are kept up to
-  date rather than contained further.
+  date rather than contained further. So does the browser's font code, for a font its own user
+  chose to upload.
 - A comic's picture is decoded by the reader's browser. A huge one can use up its memory.
 - Someone who may read a book can save what the browser shows, with or without *Download files*.
   For EPUB and comic parts and podcast episodes, the permission to keep a copy is enforced by the

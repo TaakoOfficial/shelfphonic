@@ -155,7 +155,7 @@ fn query(viewer: &Viewer, edition_id: &str) -> QueryBuilder<sqlx::Sqlite> {
     );
     query.push_bind(viewer.user_id.clone());
     query.push(" AND a.edition_id = ").push_bind(edition_id.to_owned());
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     query
 }
 

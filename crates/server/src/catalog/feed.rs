@@ -3,7 +3,7 @@
 
 use sqlx::{FromRow, SqlitePool};
 
-use super::{Builder, FileLocation, WorkSummary, push_scope};
+use super::{Builder, FileLocation, WorkSummary, push_library_scope, push_scope};
 use crate::auth::Viewer;
 use crate::error::{AppError, Result};
 
@@ -46,7 +46,7 @@ fn push_group(query: &mut Builder, viewer: &Viewer, group: Group, library: Optio
         .push("WHERE e.work_id = w.id AND ")
         .push(READABLE)
         .push(")");
-    push_scope(query, viewer, "w.library_id");
+    push_scope(query, viewer);
     if let Some(library) = library {
         query.push(" AND w.library_id = ").push_bind(library.to_owned());
     }
@@ -86,7 +86,7 @@ pub async fn group_name(pool: &SqlitePool, viewer: &Viewer, group: Group, id: &s
 /// The libraries the viewer may see, as ids and names.
 pub async fn libraries(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<(String, String)>> {
     let mut query = Builder::new("SELECT l.id, l.name FROM libraries l WHERE 1 = 1");
-    push_scope(&mut query, viewer, "l.id");
+    push_library_scope(&mut query, viewer, "l.id");
     query.push(" ORDER BY l.name, l.id");
     Ok(query.build_query_as().fetch_all(pool).await?)
 }
@@ -145,10 +145,11 @@ pub async fn ebook_location(pool: &SqlitePool, viewer: &Viewer, file_id: &str) -
     let mut query = Builder::new(
         "SELECT l.id AS location_id, l.provider, l.path AS root, f.path, f.format
          FROM media_files f JOIN storage_locations l ON l.id = f.location_id
-         JOIN editions e ON e.id = f.edition_id WHERE e.kind = 'ebook' AND f.id = ",
+         JOIN editions e ON e.id = f.edition_id JOIN works w ON w.id = e.work_id
+         WHERE e.kind = 'ebook' AND f.id = ",
     );
     query.push_bind(file_id.to_owned());
-    push_scope(&mut query, viewer, "l.library_id");
+    push_scope(&mut query, viewer);
     query
         .build_query_as()
         .fetch_optional(pool)

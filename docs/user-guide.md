@@ -128,6 +128,24 @@ the year your book gives. Such a match fills empty details; everything else wait
 You have one lookup at a time. Finish reviewing it, or choose **Discard this lookup**, before
 starting another. Books keep what was already applied.
 
+## The home page
+
+The home page carries on what you were listening to or reading, and below it shows:
+
+- **Next in your series**: the book after the furthest one you have finished.
+- **Recommended for you**: books you haven't started that share a series, author, narrator or genre
+  with yours. Each says which.
+- **New podcast episodes** of the last 30 days that you haven't started.
+- **Favourite authors and narrators**: those of most of the books you have taken up.
+- **Your lists**: your playlists and the smart collections only you see.
+
+It also shows your collection, recently added books and a shelf for each library or format. A
+section with nothing in it is left out. Everything comes from your own server and only from
+libraries you can open.
+
+Choose **Arrange** to move sections up and down or hide them, then **Save**. The arrangement belongs
+to your account, so it is the same in every browser. **Use the usual layout** puts it back.
+
 ## Listening
 
 Choose **Listen** on a book, or a chapter in its list. The player stays open while you look around.
@@ -183,14 +201,14 @@ Both the series and the step back can be switched off on the **Play queue** page
 
 ## Reading
 
-Choose **Read** on a book to open an EPUB, MOBI, AZW3, FB2 (zipped too), PDF or CBZ comic. Turn pages with the arrows at the
+Choose **Read** on a book to open an EPUB, MOBI, AZW3, FB2 (zipped too), PDF or comic. Turn pages with the arrows at the
 bottom, the arrow keys, Page Up and Page Down or the space bar, or by tapping the sides of the page
 or swiping. The slider goes anywhere in the book, and books with a table of contents have it at the
 top.
 
-The settings button chooses a light, sepia or dark page. Books of running text also have a text size. PDFs and
-comics can fill the width of the screen, and comics can show two pages side by side or read right
-to left. These choices stay on the device.
+The settings button chooses a light, sepia or dark page. PDFs and comics can fill the width of the
+screen, and comics can show two pages side by side or read right to left. These choices stay on the
+device.
 
 Your place is saved as you read and shared between your devices, with the same rule as listening:
 the latest thing you did counts. Books you have started are under **Continue reading** on the home
@@ -198,10 +216,31 @@ page. Reaching the end marks a book finished, and you can also mark it read or u
 
 Books are shown in Shelfphonic's own typography: publishers' fonts, colours and most of their
 layout are left out, and books can't run code or fetch anything from the internet. Books protected
-by their seller can't be opened. Comics can be CBZ or CBR. In a "solid" CBR made
-with RAR 4 only one page can be unpacked; packing it again, not solid, fixes it. Like listening, reading doesn't need
+by their seller can't be opened. Comics can be CBZ, CBR or CB7. In a "solid" CBR made
+with RAR 4 only one page can be unpacked; packing it again, not solid, fixes it. A CB7 must be
+packed with LZMA or LZMA2, which 7-Zip uses by default. Pages near the end of a large solid CB7
+take a moment longer to appear. Like listening, reading doesn't need
 the *Download files* permission. [Keeping a copy](#without-a-connection) to read without a
 connection does.
+
+### How the page looks
+
+Books of running text (EPUB, MOBI, AZW3 and FB2) have more under the settings button:
+
+- **Layout**: **Pages**, or **Scrolling**, where the whole book is one text that runs on from
+  chapter to chapter. Scroll by dragging, with the mouse wheel, the arrow keys, Page Up and Page
+  Down, the space bar or the buttons at the bottom. Your place, highlights and contents work the
+  same in both.
+- **Text size**, **line spacing** and **margins**.
+- **Font**: serif, sans-serif, monospace or one of your own.
+
+These choices stay on the device.
+
+To use your own font, choose **Add a font** and pick a TrueType (`.ttf`), OpenType (`.otf`) or
+WOFF file of 5 MB at most. WOFF2 files aren't accepted. You can keep ten. They are yours alone,
+kept on the server, so they are there on your other devices, and you remove them in the same place.
+A font you have used on a device also works there without a connection. Check that the font's
+licence allows this use.
 
 ### Highlights, notes and bookmarks
 
@@ -337,6 +376,16 @@ The chart button at the top opens your own numbers; nobody else can see them.
 
 Removing a book's record for good, such as when clearing missing books, removes its time from
 these numbers.
+
+### Goals
+
+At the top of the statistics page, **Set a goal** takes a number of books to finish each year,
+minutes to listen each day, or both. Leave a field empty for no goal. Only you see them.
+
+- A book counts in the year you first finished it, whether you read it, heard it or marked it as
+  finished.
+- The daily goal counts listening only, since time spent reading isn't recorded. It also says on
+  how many of the last seven days you reached today's goal.
 
 ## Moving from Audiobookshelf
 
@@ -513,6 +562,26 @@ set a new one. If that is you, run `shelfphonic reset-password USERNAME`, or wit
 ```sh
 docker compose exec -it shelfphonic shelfphonic reset-password USERNAME
 ```
+
+### Limits on an account
+
+Under **Settings, People**, an account can also be given:
+
+- **A last day.** After it, the account can't sign in, and what was signed in stops working: the
+  web app, phone apps, reading apps, KOReader and API keys. Change or clear the date and they work
+  again. The server always keeps one administrator who does not expire.
+- **A number of things played at once**, counting audiobooks and podcast episodes. Starting one too
+  many is refused until another is paused or closed. A player that vanishes is forgotten after two
+  minutes. Downloads and offline copies are not counted, so turn off *Download files* if the limit
+  should hold. Reading is not counted either.
+- **A highest age rating.** Books rated above it are not there for that account: not in lists,
+  search, series, authors, statistics, covers, files or apps. Books without a rating are hidden too,
+  unless you allow them. Administrators can't be held to a rating, and podcasts have none.
+
+A book's age rating is read from an EPUB's or comic's own details where they give one, and audio
+tagged as explicit counts as 18. Set or correct it under **Edit details**. After updating, run a
+full scan so that books already in the library are read for ratings, and check what is left
+unrated. [ADR 0037](decisions/0037-account-limits.md) says what these limits can't do.
 
 ## API keys
 

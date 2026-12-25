@@ -6,6 +6,9 @@ mod app_passwords;
 mod bookmarks;
 mod content;
 mod files;
+mod fonts;
+mod goals;
+mod home;
 mod imports;
 mod libraries;
 mod listening;
@@ -21,6 +24,7 @@ mod requests;
 mod session;
 mod smart;
 mod statistics;
+mod streams;
 mod system;
 mod two_factor;
 mod users;
@@ -202,8 +206,13 @@ fn personal(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(annotations::change, annotations::remove))
         .routes(routes!(listening::history))
         .routes(routes!(listening::report))
+        .routes(routes!(streams::playing, streams::stopped))
         .routes(routes!(bookmarks::all))
         .routes(routes!(bookmarks::save, bookmarks::remove))
+        .routes(routes!(fonts::list, fonts::add))
+        .routes(routes!(fonts::file))
+        .routes(routes!(fonts::remove))
+        .routes(routes!(goals::get, goals::set))
 }
 
 fn podcasts(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
@@ -222,6 +231,11 @@ fn podcasts(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
 
 fn discovery(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
     api.routes(routes!(statistics::get))
+        .routes(routes!(home::layout, home::save_layout, home::reset_layout))
+        .routes(routes!(home::next_in_series))
+        .routes(routes!(home::recommendations))
+        .routes(routes!(home::favourites))
+        .routes(routes!(home::new_episodes))
         .routes(routes!(smart::all, smart::create))
         .routes(routes!(smart::get, smart::update, smart::delete))
         .routes(routes!(smart::works))
@@ -328,7 +342,7 @@ mod tests {
             .filter(|path| !crate::auth::api_keys::reaches(path))
             .map(|path| path.split('/').nth(3).unwrap_or_default().to_owned())
             .collect();
-        let expected = ["auth", "imports", "oidc", "setup", "users", "webhooks"];
+        let expected = ["auth", "fonts", "imports", "oidc", "setup", "users", "webhooks"];
         assert_eq!(closed, expected.map(String::from).into());
         assert!(crate::auth::api_keys::reaches("/api/v1/auth/me"));
         assert!(!crate::auth::api_keys::reaches("/api/v1/auth/api-keys"));

@@ -34,8 +34,13 @@ account to run.
   few seconds repeated when you come back after a pause. Each can be left alone or switched off
 - Audiobooks as single files or folders of tracks, with chapters, covers, series and
   narrators taken from tags, EPUB details or [folder names](docs/user-guide.md#organising-your-files)
-- A reader for EPUB, MOBI, AZW3, FB2, PDF, CBZ and CBR books: contents, text size, light, sepia and dark pages, two-page
+- A [home page you arrange](docs/user-guide.md#the-home-page), with the next book of your series, new
+  podcast episodes and books suggested from your own listening and reading, each saying why.
+  Nothing is sent to an outside service
+- A reader for EPUB, MOBI, AZW3, FB2, PDF, CBZ, CBR and CB7 books: contents, text size, light, sepia and dark pages, two-page
   and right-to-left comics, and your place on every device. Books can't run code or call out
+- [Pages or continuous scrolling](docs/user-guide.md#how-the-page-looks) for books of running text, with line spacing,
+  margins and font to choose, including fonts you upload
 - [Highlights, notes and bookmarks](docs/user-guide.md#highlights-notes-and-bookmarks) that only
   you can see, exported as Markdown or JSON
 - [Offline copies](docs/user-guide.md#without-a-connection) of books and podcast episodes in the
@@ -44,11 +49,13 @@ account to run.
 - Search across titles, people, series, publishers and ISBNs that ignores accents and forgives
   misspellings
 - Smart collections that fill themselves from rules you save
-- Your own statistics: time listened, streaks, books finished, favourite authors and narrators
+- Your own statistics: time listened, streaks, books finished, favourite authors and narrators,
+  and [goals](docs/user-guide.md#goals) for books a year and listening a day
 - Corrections that scans never undo, and that survive moving or renaming files
 - [Looking up details](docs/user-guide.md#looking-up-details) and covers on Open Library, for one
   book or many, with your review before anything changes, off until you turn it on
-- Accounts for the people you live with, each limited to the libraries you choose
+- Accounts for the people you live with, each limited to the libraries you choose, and if you like
+  to a [last day, a number of streams and an age rating](docs/user-guide.md#limits-on-an-account)
 - Scans that can be paused or cancelled, carry on after a restart, and never empty your
   library because a network drive was offline
 - Two-step sign-in with an authenticator app, for those who want it
@@ -97,7 +104,7 @@ Before letting other computers reach it, read
 | FB2, also zipped (`.fb2.zip`, `.fbz`) | Yes | Title, people, series, cover and more |
 | MOBI, AZW3 | Yes | Title, authors, cover and more |
 | PDF | Yes | Title, authors, description and page count; no cover |
-| CBZ, CBR | Yes | Folder and file name, first page as cover, page count |
+| CBZ, CBR, CB7 | Yes | Folder and file name, first page as cover, page count |
 | TXT, HTML and others | No | |
 
 ## What is missing
@@ -114,7 +121,8 @@ Before letting other computers reach it, read
   be sent is lost on a restart, and nothing is formatted for a particular chat service.
 - Kobo's built-in sync ([why](docs/decisions/0021-koreader-sync.md#kobo)), and KOReader sync tried on
   a real device
-- Pages after the first in "solid" CBR comics of the older RAR 4 kind, and comics split over several files
+- Pages after the first in "solid" CBR comics of the older RAR 4 kind, pages in CB7 comics packed
+  with anything but LZMA or LZMA2, and comics split over several files
 - Searching the whole of Standard Ebooks, which is open to its supporters only. The sources of free
   books have only been tried against stand-ins, not the real services.
 - Converting video podcast episodes a browser can't play
@@ -126,6 +134,7 @@ Before letting other computers reach it, read
   against a test provider
 - Looking up details from providers other than Open Library. Looking up many books at once has
   only been tried against stand-ins, not the real service.
+- Age ratings from online sources or from FB2, MOBI and PDF files, and ratings for podcasts
 - PostgreSQL. SQLite is the only database.
 - A sandbox for FFmpeg on Windows and macOS
   ([what they get](docs/decisions/0024-media-tool-launcher.md#what-is-not-covered))

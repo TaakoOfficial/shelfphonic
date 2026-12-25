@@ -324,6 +324,7 @@ async fn start(
 ) -> Reply {
     let episode = belonging(&app, &viewer, &podcast, &episode).await?;
     let conversion = conversion(&app, &viewer, &episode, &body).await?;
+    app.streams.start(&viewer, &episode.id)?;
     let session = apps::start(
         &app.db,
         &viewer,
@@ -345,6 +346,7 @@ pub async fn sync(
     listened_ms: i64,
 ) -> Result<()> {
     apps::sync(&app.db, &session.id, position_ms, listened_ms).await?;
+    let _ = app.streams.claim(viewer, &session.episode_id);
     let report = EpisodeReport::at(position_ms.max(0), None, 0);
     podcasts::report(&app.db, viewer, &session.episode_id, report).await?;
     app.episode_changed(viewer, &session.episode_id, Some(&session.id));
@@ -370,6 +372,9 @@ pub async fn file(
         return Err(AppError::forbidden());
     }
     let mut response = podcasts::stream(app, viewer, &episode.id, headers).await?;
+    if !viewer.can_download() {
+        response = app.streams.claim(viewer, &episode.id)?.over(response);
+    }
     if as_download && response.status().is_success() {
         // The name is made of an id and an ending of our own choosing.
         let value = format!("attachment; filename=\"{}\"", episode.file_name());

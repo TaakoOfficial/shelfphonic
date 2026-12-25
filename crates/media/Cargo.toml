@@ -16,6 +16,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+# Its `optimization` feature holds the only `unsafe` code, so it is left off. Held to the
+# version that was looked over.
+lzma-rust2 = { version = "=0.27.0", default-features = false, features = ["std"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 quick-xml = "0.43"
 # New, so held to the version that was looked over.

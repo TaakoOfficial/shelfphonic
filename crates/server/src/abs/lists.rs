@@ -280,7 +280,8 @@ impl Batch {
 async fn take_off(app: &Shared, viewer: &Viewer, kind: ListKind, id: &str, editions: &[String]) -> Reply {
     of_kind(app, viewer, kind, id).await?;
     let list = lists::remove(&app.db, viewer, id, editions).await?;
-    if kind == ListKind::Playlist && list.edition_ids.is_empty() {
+    // Not one that only looks empty: it may hold books this person can't see now.
+    if kind == ListKind::Playlist && list.edition_ids.is_empty() && lists::is_empty(&app.db, id).await? {
         lists::delete(&app.db, viewer, id).await?;
         app.list_changed(ListEvent::Removed, &list);
     } else {

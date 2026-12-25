@@ -62,7 +62,8 @@ async fn next(app: &App) -> Result<Option<Next>> {
 async fn settle(app: &App) -> Result<()> {
     sqlx::query(
         "UPDATE match_runs SET state = 'cancelled', note = NULL WHERE state = 'looking' AND user_id IN
-           (SELECT id FROM users WHERE is_active = 0 OR (can_edit = 0 AND role <> 'admin'))",
+           (SELECT id FROM users WHERE id NOT IN (SELECT id FROM usable_accounts)
+              OR (can_edit = 0 AND role <> 'admin'))",
     )
     .execute(&app.db.write)
     .await?;

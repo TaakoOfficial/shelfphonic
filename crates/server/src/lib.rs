@@ -14,6 +14,9 @@ mod content;
 pub mod db;
 mod delivery;
 pub mod error;
+mod fonts;
+mod goals;
+mod home;
 mod import;
 pub mod jobs;
 mod koreader;
@@ -33,6 +36,7 @@ pub mod scanner;
 mod secrets;
 mod smart;
 mod statistics;
+mod streams;
 mod transcode;
 mod watch;
 mod web;
@@ -76,6 +80,7 @@ pub struct App {
     reading: Arc<tokio::sync::Semaphore>,
     podcasts: podcasts::Podcasts,
     koreader: koreader::Sync,
+    streams: streams::Streams,
     content: content::Content,
     webhooks: webhooks::Webhooks,
 }
@@ -131,6 +136,7 @@ impl App {
             reading: Arc::new(tokio::sync::Semaphore::new(8)),
             podcasts: podcasts::Podcasts::new(&config)?,
             koreader: koreader::Sync::default(),
+            streams: streams::Streams::default(),
             content: content::Content::new(&config)?,
             webhooks: webhooks::Webhooks::new(&config)?,
             config,

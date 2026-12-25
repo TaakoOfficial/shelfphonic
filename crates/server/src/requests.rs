@@ -144,7 +144,7 @@ async fn select(
          FROM book_requests r JOIN users u ON u.id = r.user_id
          LEFT JOIN works w ON w.id = r.work_id",
     );
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     query.push(" WHERE 1 = 1");
     if !viewer.is_admin() {
         query.push(" AND r.user_id = ").push_bind(viewer.user_id.clone());
@@ -373,7 +373,7 @@ pub async fn fulfil(
         let mut query =
             QueryBuilder::new("SELECT EXISTS (SELECT 1 FROM editions e WHERE e.work_id = w.id AND e.kind = ");
         query.push_bind(kind).push(") FROM works w WHERE w.id = ").push_bind(work.to_owned());
-        catalog::push_scope(&mut query, &person, "w.library_id");
+        catalog::push_scope(&mut query, &person);
         let fits: Option<bool> = query.build_query_scalar().fetch_optional(&db.read).await?;
         match fits {
             None => {

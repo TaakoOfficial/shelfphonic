@@ -16,7 +16,7 @@ use crate::reading;
 
 fn add_reading(value: &mut Value, place: &reading::Place) {
     // An EPUB location from the web reader isn't a CFI. Only return a CFI supplied by an app.
-    if matches!(place.format.as_str(), "pdf" | "cbz" | "cbr") {
+    if matches!(place.format.as_str(), "pdf" | "cbz" | "cbr" | "cb7") {
         value["ebookLocation"] = json!(place.location);
     } else if matches!(place.format.as_str(), "epub" | "kepub") {
         value["ebookLocation"] = json!(place.app_location);
@@ -43,7 +43,7 @@ pub(super) async fn save_reading(
     }
     let (edition, format, pages) = items::reading_target(&app.db.read, viewer, item).await?;
     let web = match format.as_str() {
-        "pdf" | "cbz" | "cbr" => {
+        "pdf" | "cbz" | "cbr" | "cb7" => {
             let page = location.parse::<u32>().map_err(|_| invalid())?;
             if page == 0 || pages.is_some_and(|n| i64::from(page) > n) {
                 return Err(invalid());

@@ -50,11 +50,16 @@ Ordered by priority within each phase.
 ~~EPUB, PDF and CBZ readers~~ (done, [ADR 0010](../decisions/0010-reading.md)); ~~FB2~~ (done,
 [ADR 0027](../decisions/0027-fb2-reading.md)); ~~MOBI and AZW3~~ (done, [ADR 0028](../decisions/0028-mobi-reading.md);
 HUFF/CDIC compression open); try them in Safari
-and on real phones; ~~exchange reading places with apps~~ (PDF, CBZ and EPUB, still to try with mobile clients); ~~CBR~~ (done, [ADR 0029](../decisions/0029-cbr.md)), ~~highlights, notes and bookmarks~~ (done,
+and on real phones; ~~exchange reading places with apps~~ (PDF, CBZ and EPUB, still to try with mobile clients); ~~CBR~~ (done, [ADR 0029](../decisions/0029-cbr.md)), ~~CB7~~ (done, [ADR 0039](../decisions/0039-cb7.md); try it with
+comics from elsewhere), ~~a home page each person arranges, with recommendations~~ (done,
+[ADR 0038](../decisions/0038-home-and-recommendations.md); open: dismissing a suggestion, caching for very large libraries), ~~highlights, notes and bookmarks~~ (done,
 [ADR 0034](../decisions/0034-annotations.md); try selecting text on real phones and in Safari and Firefox; open:
 changes without a connection, a list across books, highlighting in PDFs), ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
 feeds; ~~video~~ (done, try it with real feeds and on phones); ~~the app API~~ (done, try it with real apps), converting episodes not downloaded), ~~KOReader progress sync~~ (done, [ADR 0021](../decisions/0021-koreader-sync.md); try it on devices),
 Kobo sync (left out, see ADR 0021), ~~requests~~ (done, [ADR 0022](../decisions/0022-book-requests.md)),
+~~typography, own fonts, continuous scrolling and goals~~ (done,
+[ADR 0036](../decisions/0036-reading-comfort-and-goals.md); try scrolling and fonts on real phones and in Safari
+and Firefox; open: WOFF2 fonts, a daily reading goal, which needs reading time to be recorded),
 ~~smart collections, statistics, typo-tolerant search~~ (done,
 [ADR 0014](../decisions/0014-statistics-and-smart-collections.md); ~~show smart collections to apps~~ (done, read-only)), ~~Calibre libraries~~ (done,
 [ADR 0015](../decisions/0015-metadata.md)); try one that Calibre itself made.
@@ -69,6 +74,10 @@ Uploading to other services directly remains open.
 ~~API keys for scripts~~ (done, [ADR 0032](../decisions/0032-api-keys.md)). ~~Webhooks~~ (done,
 [ADR 0033](../decisions/0033-webhooks.md); try them with real receivers; keeping deliveries across a
 restart is open).
+
+~~Account expiry, a limit on streams and age ratings~~ (done,
+[ADR 0037](../decisions/0037-account-limits.md); try the stream limit with real phone apps. Open:
+ratings from online sources and for podcasts, and keeping stream places across restarts).
 
 Hosting API, quotas, ~~OIDC~~ (done, [ADR 0016](../decisions/0016-passkeys-and-openid-connect.md);
 try it with real providers), ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),

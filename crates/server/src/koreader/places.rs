@@ -52,7 +52,7 @@ async fn targets(db: &Db, viewer: &Viewer, document: &str) -> Result<Vec<Target>
                            ORDER BY x.position LIMIT 1) AND ",
         );
         query.push(column).push_bind(document.to_owned());
-        catalog::push_scope(&mut query, viewer, "w.library_id");
+        catalog::push_scope(&mut query, viewer);
         query.push(" ORDER BY f.edition_id LIMIT ").push_bind(most);
         let found: Vec<Target> = query.build_query_as().fetch_all(&db.read).await?;
         if column.starts_with("k.name") && found.len() > 1 {
@@ -79,7 +79,9 @@ fn chapter_of(progress: &str) -> Option<u32> {
 /// `~` marks an estimate: the reader works out the page from how far through the book it is.
 fn web_location(format: &str, progress: &str, percentage: f64) -> Option<String> {
     match format {
-        "pdf" | "cbz" | "cbr" => progress.parse::<u32>().ok().filter(|page| *page > 0).map(|p| p.to_string()),
+        "pdf" | "cbz" | "cbr" | "cb7" => {
+            progress.parse::<u32>().ok().filter(|page| *page > 0).map(|p| p.to_string())
+        }
         "epub" | "kepub" => Some(match chapter_of(progress) {
             Some(chapter) => format!("{chapter}:~{percentage:.4}"),
             None => format!("~{percentage:.4}"),
@@ -205,7 +207,7 @@ pub async fn latest(db: &Db, viewer: &Viewer, document: &str) -> Result<Option<S
         // A page means the same to both. For an EPUB, an empty position makes KOReader go
         // by how far through the book it is.
         let progress = match target.format.as_str() {
-            "pdf" | "cbz" | "cbr" => location,
+            "pdf" | "cbz" | "cbr" | "cb7" => location,
             _ => String::new(),
         };
         newest = Some(Stored {

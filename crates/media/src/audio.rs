@@ -398,6 +398,7 @@ fn read_tags(tags: &HashMap<String, String>) -> AudioTags {
             genres: get(&["genre"])
                 .map(|g| g.split([';', '/', ',']).filter_map(clean).collect())
                 .unwrap_or_default(),
+            age_rating: get(&["itunesadvisory"]).and_then(|v| crate::rating::from_advisory(&v)),
         },
         track_title,
     }

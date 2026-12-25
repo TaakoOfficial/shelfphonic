@@ -299,6 +299,39 @@ async fn a_cbr_is_a_comic_like_any_other() {
 }
 
 #[tokio::test]
+async fn a_cb7_is_a_comic_and_a_broken_one_harms_nothing() {
+    let server = Server::new().await;
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../media/tests/fixtures");
+    for (folder, name) in [("solid", "lzma2-solid"), ("locked", "locked")] {
+        let to = server.media(&format!("lib/{folder}"));
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::copy(fixtures.join(format!("{name}.cb7")), to.join(format!("{folder}.cb7"))).unwrap();
+    }
+    // The start of an archive that claims far more than the file holds.
+    let broken = server.media("lib/broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    let mut bytes = b"7z\xbc\xaf\x27\x1c\0\x04".to_vec();
+    bytes.resize(64, 0xff);
+    std::fs::write(broken.join("broken.cb7"), bytes).unwrap();
+    server.library("Books", "lib").await;
+
+    let comic = edition(&server, "solid").await;
+    assert_eq!(comic["page_count"], 3);
+    assert_eq!(server.works("q=solid").await[0]["cover"]["width"], 60);
+    let id = comic["id"].as_str().unwrap();
+    assert_eq!(server.get(&format!("/editions/{id}/book")).await.ok()["format"], "comic");
+    let page = server.get(&format!("/editions/{id}/book/pages/3")).await;
+    assert_eq!((page.status.as_u16(), page.headers["content-type"].to_str().unwrap()), (200, "image/png"));
+    assert_eq!(&page.bytes[16..20], 50_u32.to_be_bytes());
+
+    let locked = edition(&server, "locked").await;
+    let path = format!("/editions/{}/book/pages/1", locked["id"].as_str().unwrap());
+    server.get(&path).await.fails(422, "protected_book");
+    // The server is still answering, with all three listed.
+    assert_eq!(server.works("sort=title").await.len(), 3);
+}
+
+#[tokio::test]
 async fn an_fb2_in_a_zip_is_a_book() {
     let server = Server::new().await;
     let book = r#"<?xml version="1.0" encoding="utf-8"?><FictionBook><description><title-info>

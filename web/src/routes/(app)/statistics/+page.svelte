@@ -1,8 +1,10 @@
 <script lang="ts">
+	import Goals from '#lib/components/Goals.svelte';
 	import Ranking from '#lib/components/Ranking.svelte';
 	import Shelf from '#lib/components/Shelf.svelte';
 	import TimeChart from '#lib/components/TimeChart.svelte';
 	import { count, duration } from '#lib/format.ts';
+	import { booksInYear } from '#lib/goals.ts';
 	import { periods, type Unit } from '#lib/statistics.ts';
 
 	let { data } = $props();
@@ -11,10 +13,7 @@
 	const shown = $derived(periods(stats.days, data.today, unit));
 	const shownTotal = $derived(shown.reduce((sum, p) => sum + p.ms, 0));
 	const total = $derived(stats.days.reduce((sum, d) => sum + d.listened_ms, 0));
-	const thisYear = $derived(
-		stats.finished_at.filter((at) => new Date(at).getFullYear() === Number(data.today.slice(0, 4)))
-			.length
-	);
+	const thisYear = $derived(booksInYear(stats.finished_at, data.today));
 
 	const tiles = $derived([
 		{
@@ -48,6 +47,8 @@
 <p class="mt-1 text-soft">
 	Only yours. Time counts audiobooks played here or in apps; ebooks count once finished.
 </p>
+
+<Goals goals={data.goals} days={stats.days} finishedAt={stats.finished_at} today={data.today} />
 
 {#if stats.days.length === 0 && stats.finished_at.length === 0}
 	<p class="mt-8 max-w-lg">

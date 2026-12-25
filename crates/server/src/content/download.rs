@@ -561,7 +561,7 @@ async fn clear_staging(folder: &Path, id: &str) {
 /// Whether whoever asked may still add to that library. It may be hours since they did.
 async fn still_allowed(app: &App, job: &Waiting) -> Result<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = ?1 AND u.is_active = 1 AND (u.role = 'admin'
+        "SELECT EXISTS (SELECT 1 FROM usable_accounts u WHERE u.id = ?1 AND (u.role = 'admin'
            OR u.can_add_books = 1 AND (u.all_libraries = 1 OR EXISTS
               (SELECT 1 FROM user_libraries WHERE user_id = u.id AND library_id = ?2))))",
     )

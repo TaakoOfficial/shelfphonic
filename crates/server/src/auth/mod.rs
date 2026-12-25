@@ -64,6 +64,12 @@ pub struct Viewer {
     all_libraries: bool,
     can_manage_podcasts: bool,
     can_add_books: bool,
+    /// How many things may play at once. None is no limit.
+    max_streams: Option<i64>,
+    /// The highest age rating they may see. None is no limit.
+    max_age_rating: Option<i64>,
+    /// Whether, with such a limit, they see books that have no rating.
+    allow_unrated: bool,
     last_used_at: i64,
     rotated_at: i64,
     rotation_seen: bool,
@@ -97,6 +103,18 @@ impl Viewer {
     }
     pub fn sees_all_libraries(&self) -> bool {
         self.is_admin() || self.all_libraries
+    }
+    /// The highest age rating they may see, and whether unrated books are among what they
+    /// see. None is no limit: administrators have none.
+    pub fn rating_limit(&self) -> Option<(i64, bool)> {
+        (!self.is_admin()).then_some(self.max_age_rating?).map(|most| (most, self.allow_unrated))
+    }
+    /// Whether no book is kept from them.
+    pub fn sees_every_book(&self) -> bool {
+        self.sees_all_libraries() && self.rating_limit().is_none()
+    }
+    pub fn max_streams(&self) -> Option<i64> {
+        self.max_streams
     }
 }
 
@@ -333,7 +351,8 @@ impl Auth {
             return Err(AppError::too_many_attempts());
         }
         Ok(sqlx::query_as(
-            "SELECT id, password_hash, is_active,
+            "SELECT id, password_hash,
+                    EXISTS (SELECT 1 FROM usable_accounts a WHERE a.id = users.id) AS is_active,
                     EXISTS (SELECT 1 FROM totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)
                         AS two_factor
              FROM users WHERE username = ?",
@@ -451,7 +470,7 @@ impl Auth {
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6, ?7,
                     CASE ?8 WHEN 'passkey' THEN 'passkey:' || ?11 WHEN 'provider' THEN 'provider' END
              WHERE ?8 = 'setup' OR EXISTS (
-                 SELECT 1 FROM users u WHERE u.id = ?2 AND u.is_active = 1
+                 SELECT 1 FROM usable_accounts u WHERE u.id = ?2
                    AND (?8 = 'passkey' OR ?10 OR NOT EXISTS
                         (SELECT 1 FROM totp WHERE user_id = ?2 AND confirmed_at IS NOT NULL))
                    AND CASE ?8
@@ -509,9 +528,9 @@ impl Auth {
         let mut tx = self.db.write.begin().await?;
         let row: Row = sqlx::query_as(
             "SELECT s.id, s.user_id, s.refresh_hash, s.rotated_at, s.rotation_seen
-             FROM sessions s JOIN users u ON u.id = s.user_id
+             FROM sessions s JOIN usable_accounts u ON u.id = s.user_id
              WHERE (s.refresh_hash = ?1 OR s.previous_refresh_hash = ?1)
-               AND s.revoked_at IS NULL AND s.expires_at > ?2 AND u.is_active = 1",
+               AND s.revoked_at IS NULL AND s.expires_at > ?2",
         )
         .bind(&presented)
         .bind(now)
@@ -591,13 +610,14 @@ impl Auth {
     pub async fn viewer_of(&self, session_id: &str) -> Result<Option<Viewer>> {
         Ok(sqlx::query_as(
             "SELECT u.id AS user_id, u.username, u.role, s.id AS session_id, u.created_at, u.can_download,
-                    u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books, s.last_used_at, s.rotated_at,
+                    u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books, u.max_streams,
+                    u.max_age_rating, u.allow_unrated, s.last_used_at, s.rotated_at,
                     s.rotation_seen,
                     ? AND u.role = 'admin' AND COALESCE(s.signed_in_with, '') NOT LIKE 'passkey:%'
                         AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL)
                         AS held_back
-             FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND u.is_active = 1",
+             FROM sessions s JOIN usable_accounts u ON u.id = s.user_id
+             WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > ?",
         )
         .bind(self.admins_need_two_factor)
         .bind(session_id)
@@ -610,7 +630,8 @@ impl Auth {
     pub async fn account(&self, user_id: &str) -> Result<Option<Viewer>> {
         Ok(sqlx::query_as(
             "SELECT id AS user_id, username, role, '' AS session_id, created_at, can_download, can_edit,
-                    all_libraries, can_manage_podcasts, can_add_books, 0 AS last_used_at,
+                    all_libraries, can_manage_podcasts, can_add_books, max_streams, max_age_rating,
+                    allow_unrated, 0 AS last_used_at,
                     0 AS rotated_at, 0 AS rotation_seen,
                     ? AND role = 'admin'
                         AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)

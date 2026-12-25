@@ -83,7 +83,8 @@ pub async fn store_book(
         // A Calibre record describes the book; the files describe only themselves.
         let described = record.as_ref().map(|record| {
             let subtitle = record.subtitle.clone().or_else(|| edition.tags.subtitle.clone());
-            BookTags { subtitle, ..record.clone() }
+            let age_rating = record.age_rating.max(edition.tags.age_rating);
+            BookTags { subtitle, age_rating, ..record.clone() }
         });
         let described = described.as_ref().unwrap_or(&edition.tags);
         let (work_id, created) = match existing_work.or_else(|| shared_work.clone()) {
@@ -397,7 +398,11 @@ async fn update_work(
         "UPDATE works SET updated_at = ?2,
            subtitle       = CASE WHEN ?4 AND ?3 THEN ?5 WHEN ?4 THEN COALESCE(subtitle, ?5) ELSE subtitle END,
            description    = CASE WHEN ?6 AND ?3 THEN ?7 WHEN ?6 THEN COALESCE(description, ?7) ELSE description END,
-           published_year = CASE WHEN ?8 AND ?3 THEN ?9 WHEN ?8 THEN COALESCE(published_year, ?9) ELSE published_year END
+           published_year = CASE WHEN ?8 AND ?3 THEN ?9 WHEN ?8 THEN COALESCE(published_year, ?9) ELSE published_year END,
+           -- A further source can only make a rating stricter. MAX is null if either side is.
+           age_rating     = CASE WHEN ?10 AND ?3 THEN ?11
+                                 WHEN ?10 THEN MAX(COALESCE(age_rating, ?11), COALESCE(?11, age_rating))
+                                 ELSE age_rating END
          WHERE id = ?1",
     )
     .bind(work_id)
@@ -409,6 +414,8 @@ async fn update_work(
     .bind(&tags.description)
     .bind(open("published_year"))
     .bind(tags.published_year)
+    .bind(open("age_rating"))
+    .bind(tags.age_rating)
     .execute(&mut *conn)
     .await?;
 

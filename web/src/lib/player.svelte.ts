@@ -22,6 +22,8 @@ import { nextInSeries, type UpNext } from '#lib/series.ts';
 import { session } from '#lib/session.svelte.ts';
 
 const SAVE_EVERY = 10_000;
+/** How often the server is told that this is still playing. */
+const HOLD_EVERY = 30_000;
 /** A break this long ends one entry in the listening history and begins another. */
 const NEW_STRETCH_AFTER = 10 * 60_000;
 /** After a pause this long, another device may have moved on. */
@@ -138,6 +140,9 @@ class Player {
 	/** Where to go once the browser knows the file, in seconds. */
 	#pending: number | null = null;
 	#savedAt = 0;
+	#heldAt = 0;
+	/** The server is told in the order things happened. */
+	#told: Promise<void> = Promise.resolve();
 	#pausedAt = 0;
 	#known = 0;
 	#retried = false;
@@ -257,7 +262,12 @@ class Player {
 			if (id === this.#current()) this.#known = progress.updated_at;
 		};
 		addEventListener('online', () => void outbox.flush());
-		addEventListener('pagehide', () => this.playing && this.#save());
+		addEventListener('pagehide', () => {
+			if (this.playing) this.#save();
+			// The page may be gone before anything queued is sent.
+			const id = this.#current();
+			if (id) void this.#release(id);
+		});
 		document.addEventListener('visibilitychange', () => {
 			if (document.visibilityState === 'hidden' && this.playing) this.#save();
 		});
@@ -301,6 +311,7 @@ class Player {
 			);
 			const edition = playable.find((e) => e.id === wanted) ?? playable[0];
 			if (!edition) throw new Error('This book has no audio that can be played.');
+			this.#leave(edition.id);
 			this.#use(false);
 			this.episode = null;
 			this.work = work;
@@ -353,6 +364,7 @@ class Player {
 			);
 			if (turn !== this.#opening) return 'superseded';
 			const { progress, audio_type: format, title } = found.episode;
+			this.#leave(id);
 			this.#use(format.startsWith('video/'));
 			this.work = this.edition = null;
 			this.episode = found;
@@ -412,6 +424,7 @@ class Player {
 		if (this.#pausedAt && Date.now() - this.#pausedAt > RECHECK_AFTER) void this.#catchUp();
 		this.playing = true;
 		this.#start();
+		this.#hold(true);
 	}
 
 	pause() {
@@ -424,6 +437,7 @@ class Player {
 		if (typeof this.sleep === 'number') this.sleep = null;
 		this.#audio.pause();
 		this.#save();
+		this.#hold(false);
 	}
 
 	toggle() {
@@ -476,6 +490,7 @@ class Player {
 		if (this.playing) this.pause();
 		this.stay();
 		this.#opening++;
+		this.#leave();
 		this.#audio.removeAttribute('src');
 		this.#audio.load();
 		this.#use(false);
@@ -570,6 +585,7 @@ class Player {
 			this.#save();
 			this.#tellPosition();
 		}
+		if (this.playing && Date.now() - this.#heldAt > HOLD_EVERY) this.#hold(true);
 	}
 
 	#next() {
@@ -610,6 +626,7 @@ class Player {
 		this.#heardTo = null;
 		this.#restingSince = 0;
 		this.#save(true);
+		this.#hold(false);
 		// Reaching the end by moving the slider while paused starts nothing.
 		if (listening) void this.#carryOn();
 	}
@@ -825,6 +842,49 @@ class Player {
 		this.#countedAt = 0;
 		this.error = why;
 		this.#track = -1; // Pressing play loads the file again.
+		this.#hold(false);
+	}
+
+	/**
+	 * Keeps one of the account's places for what is in the player, or says it is paused. An
+	 * account may be held to a number of things at once, and the server says when it is full.
+	 */
+	#hold(playing: boolean) {
+		const id = this.#current();
+		if (!id) return;
+		if (playing) this.#heldAt = Date.now();
+		// Looked up now: by the time this is sent, something else may be in the player.
+		const kept = this.episode
+			? keptEpisode(id).then(Boolean)
+			: keptWork(this.work!.id, id, 'audiobook').then((k) => !!k?.ids.has(id));
+		this.#told = this.#told.then(async () => {
+			// A copy on this device is played without asking anyone.
+			if (await kept) return;
+			try {
+				await ok(api.PUT('/api/v1/streams/{id}', { params: { path: { id } }, body: { playing } }));
+			} catch (error) {
+				// Anything else, such as no connection, is no reason to stop.
+				const full = error instanceof ApiError && error.code === 'stream_limit';
+				if (!full || id !== this.#current() || !this.playing) return;
+				this.#save();
+				this.#stop(error.message);
+				this.#audio.pause();
+			}
+		});
+	}
+
+	/** Gives up the place held for what is in the player, when something else takes over. */
+	#leave(next?: string) {
+		const id = this.#current();
+		if (id && id !== next) this.#told = this.#told.then(() => this.#release(id));
+	}
+
+	async #release(id: string) {
+		try {
+			await ok(api.DELETE('/api/v1/streams/{id}', { params: { path: { id } }, keepalive: true }));
+		} catch {
+			// Unheard of for long enough, the place is given away anyway.
+		}
 	}
 
 	#mediaKeys() {

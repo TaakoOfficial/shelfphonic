@@ -287,6 +287,15 @@ impl Package {
             })
     }
 
+    /// schema.org's `typicalAgeRange`, which some publishers give.
+    fn age_rating(&self) -> Option<u8> {
+        self.elements
+            .iter()
+            .filter(|e| e.refines.is_none() && e.property.as_deref() == Some("schema:typicalAgeRange"))
+            .filter_map(|e| crate::rating::from_age_range(&e.text))
+            .max()
+    }
+
     /// Each identifier with what it says it is, or "".
     pub(crate) fn identifiers(&self) -> impl Iterator<Item = (&str, &str)> {
         self.all("identifier").map(|e| (e.scheme.as_deref().unwrap_or_default(), e.text.as_str()))
@@ -339,6 +348,7 @@ impl Package {
             isbn: self.all("identifier").find_map(|e| text::isbn(&e.text)),
             asin: None,
             genres: self.all("subject").filter_map(|e| clean(&e.text)).take(20).collect(),
+            age_rating: self.age_rating(),
         }
     }
 }

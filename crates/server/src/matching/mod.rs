@@ -215,7 +215,7 @@ async fn missing(db: &Db, viewer: &Viewer, library: &str) -> Result<Vec<String>>
              AND w.library_id = "#,
     );
     query.push_bind(library.to_owned());
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     query.push(" ORDER BY t.at IS NOT NULL, t.at, w.sort_title, w.id LIMIT ").push_bind(MOST_BOOKS as i64);
     Ok(query.build_query_scalar().fetch_all(&db.read).await?)
 }
@@ -225,7 +225,7 @@ async fn visible(db: &Db, viewer: &Viewer, ids: &[String]) -> Result<Vec<String>
     let mut query = QueryBuilder::<Sqlite>::new("SELECT w.id FROM json_each(");
     query.push_bind(serde_json::to_string(ids).map_err(AppError::internal)?);
     query.push(") j JOIN works w ON w.id = j.value WHERE 1 = 1");
-    catalog::push_scope(&mut query, viewer, "w.library_id");
+    catalog::push_scope(&mut query, viewer);
     query.push(" GROUP BY w.id ORDER BY MIN(j.key)");
     Ok(query.build_query_scalar().fetch_all(&db.read).await?)
 }
@@ -536,7 +536,7 @@ pub async fn items(db: &Db, viewer: &Viewer, show: Show, page: i64) -> Result<Ma
     let filter = |query: &mut QueryBuilder<Sqlite>| {
         query.push(" FROM match_items i JOIN works w ON w.id = i.work_id WHERE i.run_id = ");
         query.push_bind(run.clone()).push(" AND i.state IN ").push(show.states());
-        catalog::push_scope(query, viewer, "w.library_id");
+        catalog::push_scope(query, viewer);
     };
     let mut query = QueryBuilder::new("SELECT COUNT(*)");
     filter(&mut query);

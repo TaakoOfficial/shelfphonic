@@ -120,7 +120,10 @@ async fn converse(app: Shared, mut socket: WebSocket, upgrading: bool) -> Result
                     Err(RecvError::Lagged(_)) => continue,
                     Err(RecvError::Closed) => return Ok(()),
                 };
-                let Some(viewer) = viewer.as_ref() else { continue };
+                let Some(known) = viewer.as_ref() else { continue };
+                // As the account is now: what it may see can have changed since the last ping.
+                viewer = app.auth.viewer_of(&known.session_id).await.ok().flatten();
+                let Some(viewer) = viewer.as_ref() else { return Ok(()) };
                 for message in news(&app, viewer, change).await {
                     socket.send(message).await?;
                 }

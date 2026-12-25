@@ -499,6 +499,36 @@ test('shows statistics from what was really heard', async ({ page }) => {
 	expect(wider).toBeLessThanOrEqual(0);
 });
 
+test('sets goals and shows how far along they are', async ({ page }) => {
+	await signIn(page, 'admin');
+	await page.goto('/statistics');
+	const goals = page.getByRole('region', { name: 'Goals' });
+	await goals.getByRole('button', { name: 'Set a goal' }).click();
+	await goals.getByLabel('Books a year').fill('0');
+	await goals.getByRole('button', { name: 'Save goals' }).click();
+	await expect(goals.getByRole('alert')).toContainText('1 to 1,000');
+	await goals.getByLabel('Books a year').fill('12');
+	await goals.getByLabel('Minutes of listening a day').fill('600');
+	await accessible(page);
+	await goals.getByRole('button', { name: 'Save goals' }).press('Enter');
+	await page.reload();
+	// Nothing but what was recorded: no listening session here comes near ten hours.
+	await expect(goals.getByText(/^\d+ of 600 minutes$/)).toBeVisible();
+	await expect(goals.getByText('Reached on 0 of the last 7 days.')).toBeVisible();
+	await expect(goals.getByRole('progressbar', { name: /^Books in \d{4}$/ })).toHaveAttribute(
+		'max',
+		'12'
+	);
+	await page.setViewportSize({ width: 320, height: 700 });
+	expect(await sideways(page)).toBeLessThanOrEqual(0);
+	await accessible(page);
+	await goals.getByRole('button', { name: 'Change goals' }).click();
+	await goals.getByLabel('Books a year').fill('');
+	await goals.getByLabel('Minutes of listening a day').fill('');
+	await goals.getByRole('button', { name: 'Save goals' }).click();
+	await expect(goals.getByRole('button', { name: 'Set a goal' })).toBeVisible();
+});
+
 test('keeps a smart collection up to date by itself, and forgives typos', async ({ page }) => {
 	await signIn(page, 'admin');
 	await page.goto('/lists');
@@ -602,6 +632,91 @@ test('gives people only what they are allowed', async ({ page }) => {
 	await signIn(page, 'reader');
 	await expect(page.getByRole('heading', { name: 'Nothing is shared with you yet' })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Activity' })).toHaveCount(0);
+});
+
+test('holds an account to a last day, a number of streams and an age rating', async ({
+	page,
+	browser
+}) => {
+	const narrow = async () => {
+		await page.setViewportSize({ width: 320, height: 800 });
+		expect(await sideways(page)).toBeLessThanOrEqual(0);
+		await accessible(page);
+		await page.setViewportSize({ width: 1280, height: 720 });
+	};
+	const open = async (on: Page, title: RegExp) => {
+		await on.goto('/library');
+		await on.getByRole('main').getByRole('link', { name: title }).click();
+		await expect(on.getByRole('heading', { level: 1 })).toHaveText(title);
+	};
+	const rate = async (title: RegExp, age: string) => {
+		await open(page, title);
+		await page.getByRole('link', { name: 'Edit details' }).click();
+		await page.getByLabel('Age rating', { exact: true }).selectOption(age);
+		await page.getByRole('button', { name: 'Save changes' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+	};
+	await signIn(page, 'admin');
+	await rate(/Alice/, '6');
+	await rate(/Frankenstein/, '16');
+	await expect(page.getByText('Age rating: 16 and over')).toBeVisible();
+	const tooOld = page.url();
+	await page.getByRole('link', { name: 'Edit details' }).click();
+	await narrow();
+
+	await page.goto('/settings/people');
+	await page.getByRole('button', { name: 'Add a person' }).click();
+	await page.getByLabel('Username').fill('younger');
+	await page.getByLabel('Password').fill(PASSWORD);
+	await page.getByLabel('Last day they can sign in').fill('2099-12-31');
+	await page.getByLabel('Things played at once').fill('1');
+	await page.getByLabel('Highest age rating they can see').selectOption('12');
+	await expect(page.getByLabel('Also show books that have no age rating')).not.toBeChecked();
+	await narrow();
+	await page.getByRole('button', { name: 'Create account' }).click();
+	const listed = page.getByRole('listitem').filter({ hasText: 'younger' });
+	await expect(listed).toContainText('Last day 2099-12-31, 1 thing at once, age rating up to 12');
+
+	const [first, second] = [await browser.newContext(), await browser.newContext()];
+	const [one, two] = [await first.newPage(), await second.newPage()];
+	for (const device of [one, two]) await signIn(device, 'younger');
+	await one.goto('/library');
+	await expect(one.getByRole('status')).toHaveText('1 book');
+	await one.goto(tooOld);
+	await expect(one.getByText('Age rating: 16 and over')).toHaveCount(0);
+	await expect(one.getByRole('button', { name: 'Listen', exact: true })).toHaveCount(0);
+
+	// One thing at a time, until the first is paused.
+	const listen = async (on: Page) => {
+		await open(on, /Alice/);
+		await on.getByRole('button', { name: /^(Listen|Continue)/ }).click();
+	};
+	const bar = (on: Page) => on.getByRole('region', { name: 'Player' });
+	await listen(one);
+	await expect(bar(one).getByRole('button', { name: 'Pause' })).toBeVisible();
+	await listen(two);
+	await expect(bar(two)).toContainText('This account can play one thing at once');
+	await bar(one).getByRole('button', { name: 'Pause' }).click();
+	await bar(two).getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(bar(two).getByRole('button', { name: 'Pause' })).toBeVisible();
+	await expect(bar(two)).not.toContainText('one thing at once');
+
+	// The last day has passed: the sign-ins in hand are no use any more.
+	await page.getByRole('button', { name: 'Edit younger' }).click();
+	await page.getByLabel('Last day they can sign in').fill('2000-01-01');
+	await page.getByRole('button', { name: 'Save changes' }).click();
+	await expect(listed).toContainText('Ended 2000-01-01');
+	await one.goto('/library');
+	await expect(one).toHaveURL(/\/login/);
+	await first.close();
+	await second.close();
+
+	await page.getByRole('button', { name: 'Edit younger' }).click();
+	await page.getByRole('button', { name: 'Delete account' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete account' }).click();
+	await expect(listed).toHaveCount(0);
+	await rate(/Alice/, '');
+	await rate(/Frankenstein/, '');
 });
 
 test('works on a phone and by keyboard', async ({ page }) => {
@@ -951,6 +1066,268 @@ test.describe('reading', () => {
 			await expect(where).toHaveValue('2');
 			await unmarked(page);
 		}
+	});
+
+	test('sets the type, with a font of your own', async ({ page }) => {
+		await open(page, 'Hostile');
+		const frame = page.frameLocator('iframe[title="Text of the book"]');
+		const body = frame.locator('body');
+		await expect(frame.getByRole('heading', { level: 1 })).toBeVisible();
+		const width = () => frame.locator('reader-view').evaluate((v) => v.clientWidth);
+		const medium = await width();
+		await page.getByRole('button', { name: 'Display settings' }).click();
+		await page.getByLabel('Line spacing').selectOption('Loose');
+		await expect
+			.poll(() =>
+				body.evaluate((b) => {
+					const style = getComputedStyle(b);
+					return Math.round((parseFloat(style.lineHeight) / parseFloat(style.fontSize)) * 10);
+				})
+			)
+			.toBe(21);
+		await page.getByLabel('Margins').selectOption('Wide');
+		await expect.poll(width).toBeLessThan(medium);
+		const font = page.getByLabel('Font', { exact: true });
+		await font.selectOption('Monospace');
+		await expect(body).toHaveCSS('font-family', /monospace/);
+
+		// Only a font is taken.
+		const add = page.getByLabel(/^Add a font/);
+		await add.setInputFiles({
+			name: 'not.ttf',
+			mimeType: 'font/ttf',
+			buffer: Buffer.from('<script>alert(1)</script>')
+		});
+		await expect(page.getByText("That file isn't a font")).toBeVisible();
+		await add.setInputFiles(
+			join(
+				import.meta.dirname,
+				'../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf'
+			)
+		);
+		await expect(body).toHaveCSS('font-family', /^"?own-/);
+		// Loaded from its bytes, under the same content security policy as before.
+		const loaded = () =>
+			body.evaluate((b) =>
+				Array.from(b.ownerDocument.fonts, (face) => `${face.family} ${face.status}`)
+			);
+		await expect.poll(loaded).toEqual([expect.stringMatching(/own-.* loaded/)]);
+		await expect(font.locator('option:checked')).toHaveText('LiberationSans-Regular');
+		await accessible(page);
+		await page.setViewportSize({ width: 320, height: 640 });
+		expect(await sideways(page)).toBeLessThanOrEqual(0);
+		await accessible(page);
+
+		// It is still there, and still chosen, after a reload.
+		await page.reload();
+		await expect(body).toHaveCSS('font-family', /^"?own-/);
+		await expect.poll(loaded).toEqual([expect.stringMatching(/own-.* loaded/)]);
+		await page.getByRole('button', { name: 'Display settings' }).click();
+		await page.getByRole('button', { name: 'Remove the font LiberationSans-Regular' }).click();
+		await expect(page.getByRole('list', { name: 'Your fonts' })).toHaveCount(0);
+		await expect(body).toHaveCSS('font-family', /Georgia/);
+		expect(elsewhere).toEqual([]);
+	});
+
+	test('scrolls a book from chapter to chapter and keeps the place', async ({ page }) => {
+		await open(page, 'Hostile');
+		const frame = page.frameLocator('iframe[title="Text of the book"]');
+		const holder = page.locator('iframe[title="Text of the book"]');
+		const place = page.getByRole('slider', { name: 'Place in the book' });
+		await expect(holder).toHaveAttribute('data-page', /\d+\/\d+/);
+		await unmarked(page);
+		await page.reload();
+		await expect(holder).toHaveAttribute('data-page', /\d+\/\d+/);
+		await page.getByRole('button', { name: 'Display settings' }).click();
+		await page.getByText('Scrolling', { exact: true }).click();
+		await accessible(page);
+		await page.getByRole('button', { name: 'Close display settings' }).click();
+		const view = frame.getByRole('region', { name: 'Text of the book' });
+		const first = frame.getByRole('heading', { name: 'The First Part' });
+		const second = frame.getByRole('heading', { name: 'The Second Part' });
+		await page.keyboard.press('Home');
+		await expect(first).toBeInViewport();
+		// The next chapter is already there to scroll into.
+		await expect(second).toBeAttached();
+		await expect(frame.locator('script, iframe, object, video, form, input, svg')).toHaveCount(0);
+
+		const scrolled = () => view.evaluate((v) => v.scrollTop);
+		const top = await scrolled();
+		let saved = page.waitForResponse(
+			(r) => r.request().method() === 'PUT' && r.url().endsWith('/reading')
+		);
+		await page.keyboard.press('ArrowDown');
+		await expect.poll(scrolled).toBeGreaterThan(top);
+		await page.keyboard.press('PageDown');
+		await expect.poll(scrolled).toBeGreaterThan(top + 300);
+		await expect(first).not.toBeInViewport();
+		expect((await saved).status()).toBe(200);
+		// A tap at the side doesn't jump.
+		const before = await scrolled();
+		await frame.locator('body').click({ position: { x: 4, y: 200 } });
+		expect(await scrolled()).toBe(before);
+
+		// On into the second chapter, by scrolling alone.
+		saved = page.waitForResponse(
+			async (r) =>
+				r.request().method() === 'PUT' &&
+				r.url().endsWith('/reading') &&
+				((await r.json()) as { location: string }).location.startsWith('1:')
+		);
+		await second.evaluate((h) => h.scrollIntoView());
+		await expect(place).toHaveAttribute('aria-valuetext', /The Second Part/);
+		await saved;
+		await page.keyboard.press('PageDown');
+		await page.keyboard.press('PageDown');
+		await page.waitForTimeout(800);
+		await page.waitForLoadState('networkidle');
+		const percent = async () => Number(await place.inputValue()) / 10;
+		const reached = await percent();
+		const visible = () =>
+			view.evaluate((v) => {
+				const top = v.getBoundingClientRect().top;
+				const found = Array.from(v.querySelectorAll('p')).find(
+					(p) => p.getBoundingClientRect().bottom > top + 1
+				);
+				return found?.textContent?.slice(0, 30);
+			});
+		const reading = await visible();
+		await page.reload();
+		// The same words are at the top, to the line.
+		await expect.poll(visible).toBe(reading);
+		await expect(place).toHaveAttribute('aria-valuetext', /The Second Part/);
+		expect(Math.abs((await percent()) - reached)).toBeLessThan(1.5);
+
+		// Scrolling back up brings the chapter before.
+		for (let i = 0; i < 40 && !(await first.isVisible()); i++) {
+			await page.keyboard.press('PageUp');
+			await page.waitForTimeout(50);
+		}
+		await expect(first).toBeAttached();
+
+		// The contents, and highlights.
+		await page.getByRole('button', { name: 'Contents' }).click();
+		await page.getByRole('button', { name: 'The Second Part' }).click();
+		await expect(second).toBeInViewport();
+		await page.getByRole('button', { name: 'Contents' }).click();
+		await page.getByRole('button', { name: 'The First Part' }).click();
+		await expect(first).toBeInViewport();
+		await frame.getByText('Styled from within.').selectText();
+		const selected = page.getByRole('group', { name: 'Selected text' });
+		await selected.getByRole('button', { name: 'Highlight blue' }).click();
+		const mark = frame.locator('reader-mark');
+		await expect(mark).toHaveText('Styled from within.');
+		await page.keyboard.press('End');
+		await expect(place).toHaveValue('1000');
+		await page.getByRole('button', { name: 'Notes and highlights' }).click();
+		await page.getByRole('button', { name: 'Go to' }).click();
+		await expect(mark).toBeInViewport();
+		await page.getByRole('button', { name: 'Highlight a sentence' }).count();
+		await page.getByRole('button', { name: 'Notes and highlights' }).press('Enter');
+		await page.getByRole('button', { name: 'Highlight a sentence' }).press('Enter');
+		await expect(
+			page.getByRole('list', { name: 'Sentences on this page' }).getByRole('button').first()
+		).toBeVisible();
+		await page.getByRole('button', { name: 'Close notes and highlights' }).click();
+
+		// On a narrow phone.
+		await page.setViewportSize({ width: 320, height: 640 });
+		expect(await sideways(page)).toBeLessThanOrEqual(0);
+		await expect(mark).toBeInViewport();
+		await accessible(page);
+
+		// And back to pages, at the same words.
+		await page.getByRole('button', { name: 'Display settings' }).click();
+		await page.getByText('Pages', { exact: true }).click();
+		await page.getByRole('button', { name: 'Close display settings' }).click();
+		await expect(mark).toBeInViewport();
+		await expect(frame.locator('reader-page')).toHaveCount(1);
+		await unmarked(page);
+		const headers = await signedIn(page.request);
+		const edition = page.url().split('/').at(-1)!;
+		await page.request.delete(`/api/v1/editions/${edition}/reading`, { headers });
+		expect(elsewhere).toEqual([]);
+	});
+
+	test('scrolls a long book both ways without losing its place', async ({ browser, baseURL }) => {
+		// Eight chapters, answered here. A service worker would take the requests out of reach.
+		const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+		const page = await context.newPage();
+		await page.route(/\/api\/v1\/editions\/[^/]+\/book$/, (route) =>
+			route.fulfill({
+				json: {
+					format: 'epub',
+					chapters: Array.from({ length: 8 }, (_, i) => ({ path: `${i}.xhtml`, size: 100 })),
+					contents: [],
+					pages: 0,
+					right_to_left: false
+				}
+			})
+		);
+		await page.route(/\/book\/resource\?/, (route) => {
+			const chapter = Number.parseInt(new URL(route.request().url()).searchParams.get('path')!);
+			const words = Array.from(
+				{ length: 20 },
+				(_, i) => `<p>${chapter * 100 + i}. ${'The quiet river ran on. '.repeat(8)}</p>`
+			);
+			return route.fulfill({
+				contentType: 'text/plain',
+				body: `<html xmlns="http://www.w3.org/1999/xhtml"><body>${words.join('')}</body></html>`
+			});
+		});
+		// Nothing is saved: the places are of a book that isn't there.
+		await page.route(/\/reading$/, (route) =>
+			route.request().method() === 'PUT' ? route.abort() : route.fulfill({ json: null })
+		);
+		await page.addInitScript(() => localStorage.setItem('reader', '{"flow":"scroll"}'));
+		await open(page, 'Hostile');
+		const frame = page.frameLocator('iframe[title="Text of the book"]');
+		const view = frame.getByRole('region', { name: 'Text of the book' });
+		await expect(frame.getByText(/^0\. /)).toBeInViewport();
+		/** The number of the paragraph at the top of the screen. */
+		const top = () =>
+			view.evaluate((v) => {
+				const edge = v.getBoundingClientRect().top;
+				const found = Array.from(v.querySelectorAll('p')).find(
+					(p) => p.getBoundingClientRect().bottom > edge + 1
+				);
+				return Number.parseInt(found?.textContent ?? '-1');
+			});
+		// Paragraphs counted through the whole book.
+		const at = async () => {
+			const n = await top();
+			return Math.floor(n / 100) * 20 + (n % 100);
+		};
+		const held = () =>
+			view.evaluate((v) =>
+				Array.from(v.querySelectorAll('reader-page'), (p) =>
+					Number((p as HTMLElement).dataset.chapter)
+				)
+			);
+		async function scrollTo(end: number, key: 'PageDown' | 'PageUp') {
+			const forward = key === 'PageDown';
+			let last = await at();
+			for (let i = 0; i < 150 && (forward ? last < end : last > end); i++) {
+				await page.keyboard.press(key);
+				await page.waitForTimeout(100);
+				const now = await at();
+				// Never backwards, and never more than a screen and a bit at once.
+				const moved = forward ? now - last : last - now;
+				expect(moved).toBeGreaterThanOrEqual(0);
+				expect(moved).toBeLessThanOrEqual(12);
+				last = now;
+				const chapters = await held();
+				expect(chapters.length).toBeLessThanOrEqual(5);
+				expect(chapters).toEqual(chapters.map((_, n) => chapters[0]! + n));
+			}
+		}
+		await scrollTo(140, 'PageDown');
+		expect(await at()).toBeGreaterThanOrEqual(140);
+		expect(await held()).not.toContain(0);
+		await scrollTo(0, 'PageUp');
+		expect(await at()).toBe(0);
+		expect(await held()).not.toContain(7);
+		await context.close();
 	});
 
 	test('turns pages by swiping on a phone', async ({ browser }) => {
@@ -1904,6 +2281,55 @@ test.describe('kept on this device', () => {
 		await request.delete(`${marks}/${marked}`, { headers: other.headers });
 	});
 
+	test('scrolls a kept book in your own font with no connection', async ({
+		page,
+		context,
+		request
+	}) => {
+		const other = await device(request);
+		const book = await other.work('Hostile');
+		await request.delete(`/api/v1/editions/${book.edition}/reading`, { headers: other.headers });
+		await ready(page);
+		await keep(page, `/book/${book.id}`);
+		await page.goto('/downloads');
+		await page.getByRole('link', { name: 'Read Hostile' }).click();
+		const frame = page.frameLocator('iframe[title="Text of the book"]');
+		const body = frame.locator('body');
+		await expect(frame.getByRole('heading', { name: 'The First Part' })).toBeVisible();
+		await page.getByRole('button', { name: 'Display settings' }).click();
+		await page.getByText('Scrolling', { exact: true }).click();
+		await page
+			.getByLabel(/^Add a font/)
+			.setInputFiles(
+				join(
+					import.meta.dirname,
+					'../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf'
+				)
+			);
+		const loaded = () =>
+			body.evaluate((b) => Array.from(b.ownerDocument.fonts, (face) => face.status));
+		await expect.poll(loaded).toEqual(['loaded']);
+		await page.getByRole('button', { name: 'Close display settings' }).click();
+
+		await context.setOffline(true);
+		await page.goto('/downloads');
+		await page.getByRole('link', { name: 'Read Hostile' }).click();
+		await expect(frame.getByRole('heading', { name: 'The First Part' })).toBeVisible();
+		await expect(body).toHaveCSS('font-family', /^"?own-/);
+		await expect.poll(loaded).toEqual(['loaded']);
+		await expect(frame.getByRole('heading', { name: 'The Second Part' })).toBeAttached();
+		await page.getByRole('button', { name: 'Display settings' }).click();
+		await expect(page.getByText("Fonts can be added and removed once you're back.")).toBeVisible();
+		await page.getByRole('button', { name: 'Close display settings' }).click();
+		await context.setOffline(false);
+
+		const listed = await request.get('/api/v1/fonts', { headers: other.headers });
+		for (const { id } of (await listed.json()) as { id: string }[]) {
+			await request.delete(`/api/v1/fonts/${id}`, { headers: other.headers });
+		}
+		await request.delete(`/api/v1/editions/${book.edition}/reading`, { headers: other.headers });
+	});
+
 	test('pauses, resumes and cancels a download, and says when there is no room', async ({
 		page,
 		context,
@@ -2578,6 +3004,56 @@ test('carries on with a series, and puts the queue first', async ({ page, reques
 		await expect(page).toHaveURL('/podcasts');
 	} finally {
 		host.close();
+		await books.undo();
+	}
+});
+
+test('suggests from your own books, and lets you arrange the home page', async ({
+	page,
+	request
+}) => {
+	const books = await series(request);
+	try {
+		await request.put(`/api/v1/editions/${books.first.edition}/progress`, {
+			headers: books.headers,
+			data: { position_ms: 80_000, finished: true }
+		});
+		await signIn(page, 'admin');
+		const next = page.getByRole('list', { name: 'Next in your series' });
+		await expect(next).toContainText('Around the World');
+		await expect(next).toContainText('Book 2 of Long Journeys, after Alice');
+		await expect(
+			page
+				.getByRole('list', { name: 'Favourite authors' })
+				.getByRole('link', { name: /Lewis Carroll/ })
+		).toBeVisible();
+		await accessible(page);
+
+		const headings = page.getByRole('main').getByRole('heading', { level: 2 });
+		await page.getByRole('button', { name: 'Arrange' }).click();
+		const up = page.getByRole('button', { name: 'Move Next in your series up' });
+		for (let i = 0; i < 3; i++) await up.press('Enter');
+		await expect(up).toBeFocused();
+		await page.getByRole('checkbox', { name: 'Show Your collection' }).uncheck();
+		await page.setViewportSize({ width: 320, height: 800 });
+		expect(await sideways(page)).toBeLessThanOrEqual(0);
+		await accessible(page);
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByRole('button', { name: 'Arrange' })).toBeFocused();
+		await expect(headings.first()).toHaveText('Next in your series');
+		await expect(page.getByRole('heading', { name: 'Your collection' })).toHaveCount(0);
+
+		// Kept with the account, not the browser.
+		await page.reload();
+		await expect(headings.first()).toHaveText('Next in your series');
+		await expect(page.getByRole('heading', { name: 'Your collection' })).toHaveCount(0);
+		expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+		await page.getByRole('button', { name: 'Arrange' }).click();
+		await page.getByRole('button', { name: 'Use the usual layout' }).click();
+		await expect(page.getByRole('heading', { name: 'Your collection' })).toBeVisible();
+	} finally {
+		await request.delete('/api/v1/home/layout', { headers: books.headers });
 		await books.undo();
 	}
 });

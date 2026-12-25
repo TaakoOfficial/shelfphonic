@@ -108,18 +108,21 @@ pub async fn all(
     if let Some(id) = id {
         query.push(" AND id = ").push_bind(id.to_owned());
     }
-    catalog::push_scope(&mut query, viewer, "library_id");
+    catalog::push_library_scope(&mut query, viewer, "library_id");
     query.push(" ORDER BY name COLLATE NOCASE, id");
     let rows: Vec<Row> = query.build_query_as().fetch_all(&db.read).await?;
 
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
-    let entries: Vec<(String, String)> = sqlx::query_as(
-        "SELECT list_id, edition_id FROM list_items
-         WHERE list_id IN (SELECT value FROM json_each(?)) ORDER BY list_id, position",
-    )
-    .bind(to_string(&ids).map_err(AppError::internal)?)
-    .fetch_all(&db.read)
-    .await?;
+    // Books the viewer may not see are not named, though the list may hold them.
+    let mut query = QueryBuilder::new(
+        "SELECT i.list_id, i.edition_id FROM list_items i
+         JOIN editions e ON e.id = i.edition_id JOIN works w ON w.id = e.work_id
+         WHERE i.list_id IN (SELECT value FROM json_each(",
+    );
+    query.push_bind(to_string(&ids).map_err(AppError::internal)?).push("))");
+    catalog::push_scope(&mut query, viewer);
+    query.push(" ORDER BY i.list_id, i.position");
+    let entries: Vec<(String, String)> = query.build_query_as().fetch_all(&db.read).await?;
     let mut by_list: HashMap<String, Vec<String>> = HashMap::new();
     for (list, edition) in entries {
         by_list.entry(list).or_default().push(edition);
@@ -158,21 +161,28 @@ fn may_change(viewer: &Viewer, kind: ListKind) -> Result<()> {
 
 /// The editions to store for the ones asked for, without repeats. An ebook that belongs to
 /// an audiobook stands for that audiobook, so that there is one entry per thing to play.
-async fn entries(conn: &mut SqliteConnection, library_id: &str, wanted: &[String]) -> Result<Vec<String>> {
+async fn entries(
+    conn: &mut SqliteConnection,
+    viewer: Option<&Viewer>,
+    library_id: &str,
+    wanted: &[String],
+) -> Result<Vec<String>> {
     if wanted.len() > MAX_ITEMS {
         return Err(AppError::invalid("list_too_long", "A list holds at most 10,000 books."));
     }
-    let found: Vec<(String, String)> = sqlx::query_as(
+    let mut query = QueryBuilder::new(
         "SELECT e.id, CASE WHEN e.kind = 'ebook' THEN COALESCE(
                     (SELECT a.id FROM editions a WHERE a.work_id = e.work_id AND a.kind = 'audiobook'
                      ORDER BY a.id LIMIT 1), e.id) ELSE e.id END
-         FROM editions e JOIN works w ON w.id = e.work_id
-         WHERE w.library_id = ?1 AND e.id IN (SELECT value FROM json_each(?2))",
-    )
-    .bind(library_id)
-    .bind(to_string(wanted).map_err(AppError::internal)?)
-    .fetch_all(conn)
-    .await?;
+         FROM editions e JOIN works w ON w.id = e.work_id WHERE w.library_id = ",
+    );
+    query.push_bind(library_id.to_owned()).push(" AND e.id IN (SELECT value FROM json_each(");
+    query.push_bind(to_string(wanted).map_err(AppError::internal)?).push("))");
+    // Someone's own request can only name what they may see; an import has no viewer.
+    if let Some(viewer) = viewer {
+        catalog::push_scope(&mut query, viewer);
+    }
+    let found: Vec<(String, String)> = query.build_query_as().fetch_all(conn).await?;
     let found: HashMap<String, String> = found.into_iter().collect();
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(wanted.len());
@@ -185,6 +195,24 @@ async fn entries(conn: &mut SqliteConnection, library_id: &str, wanted: &[String
         }
     }
     Ok(out)
+}
+
+/// Whether the list holds nothing at all.
+pub async fn is_empty(db: &Db, id: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM list_items WHERE list_id = ?)")
+        .bind(id)
+        .fetch_one(&db.read)
+        .await?)
+}
+
+/// Which of these editions the viewer may see.
+async fn seen(conn: &mut SqliteConnection, viewer: &Viewer, editions: &[String]) -> Result<HashSet<String>> {
+    let mut query = QueryBuilder::new(
+        "SELECT e.id FROM editions e JOIN works w ON w.id = e.work_id WHERE e.id IN (SELECT value FROM json_each(",
+    );
+    query.push_bind(to_string(editions).map_err(AppError::internal)?).push("))");
+    catalog::push_scope(&mut query, viewer);
+    Ok(query.build_query_scalar().fetch_all(conn).await?.into_iter().collect())
 }
 
 /// Puts entries at the end. Ones already there stay where they are.
@@ -220,7 +248,7 @@ pub async fn create(db: &Db, viewer: &Viewer, new: NewList) -> Result<List> {
     let mut tx = db.write.begin().await?;
     let mut visible = QueryBuilder::new("SELECT COUNT(*) FROM libraries WHERE id = ");
     visible.push_bind(new.library_id.clone());
-    catalog::push_scope(&mut visible, viewer, "id");
+    catalog::push_library_scope(&mut visible, viewer, "id");
     if visible.build_query_scalar::<i64>().fetch_one(&mut *tx).await? == 0 {
         return Err(AppError::not_found("library_not_found", "That library does not exist."));
     }
@@ -233,7 +261,7 @@ pub async fn create(db: &Db, viewer: &Viewer, new: NewList) -> Result<List> {
     if count >= MAX_LISTS {
         return Err(AppError::invalid("too_many_lists", "There are already 1,000. Delete one first."));
     }
-    let editions = entries(&mut tx, &new.library_id, &new.edition_ids).await?;
+    let editions = entries(&mut tx, Some(viewer), &new.library_id, &new.edition_ids).await?;
     let id = new_id();
     sqlx::query(
         "INSERT INTO lists (id, library_id, owner_id, name, description, created_at, updated_at)
@@ -267,7 +295,15 @@ pub async fn change(db: &Db, viewer: &Viewer, id: &str, change: Change) -> Resul
             .await?;
     }
     if let Some(wanted) = change.edition_ids {
-        let editions = entries(&mut tx, &list.library_id, &wanted).await?;
+        let mut editions = entries(&mut tx, Some(viewer), &list.library_id, &wanted).await?;
+        // Replacing what one can see must not throw away what one can't: it stays, at the end.
+        let all: Vec<String> =
+            sqlx::query_scalar("SELECT edition_id FROM list_items WHERE list_id = ? ORDER BY position")
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+        let seen = seen(&mut tx, viewer, &all).await?;
+        editions.extend(all.into_iter().filter(|e| !seen.contains(e)));
         sqlx::query("DELETE FROM list_items WHERE list_id = ?").bind(id).execute(&mut *tx).await?;
         append(&mut tx, id, &editions).await?;
     }
@@ -280,7 +316,7 @@ pub async fn change(db: &Db, viewer: &Viewer, id: &str, change: Change) -> Resul
 pub async fn add(db: &Db, viewer: &Viewer, id: &str, wanted: &[String]) -> Result<(List, u64)> {
     let list = editable(db, viewer, id).await?;
     let mut tx = db.write.begin().await?;
-    let editions = entries(&mut tx, &list.library_id, wanted).await?;
+    let editions = entries(&mut tx, Some(viewer), &list.library_id, wanted).await?;
     let added = append(&mut tx, id, &editions).await?;
     if added > 0 {
         touch(&mut tx, id).await?;
@@ -292,11 +328,12 @@ pub async fn add(db: &Db, viewer: &Viewer, id: &str, wanted: &[String]) -> Resul
 pub async fn remove(db: &Db, viewer: &Viewer, id: &str, editions: &[String]) -> Result<List> {
     editable(db, viewer, id).await?;
     let mut tx = db.write.begin().await?;
+    let editions: Vec<String> = seen(&mut tx, viewer, editions).await?.into_iter().collect();
     let done = sqlx::query(
         "DELETE FROM list_items WHERE list_id = ? AND edition_id IN (SELECT value FROM json_each(?))",
     )
     .bind(id)
-    .bind(to_string(editions).map_err(AppError::internal)?)
+    .bind(to_string(&editions).map_err(AppError::internal)?)
     .execute(&mut *tx)
     .await?;
     if done.rows_affected() > 0 {
@@ -358,7 +395,7 @@ pub async fn bring(conn: &mut SqliteConnection, list: &Brought<'_>) -> Result<Op
     if wanted.is_empty() {
         return Ok(None);
     }
-    let editions = entries(conn, &library, &wanted).await?;
+    let editions = entries(conn, None, &library, &wanted).await?;
     let new = existing.is_none();
     if new {
         let name: String = list.name.trim().chars().take(200).collect();

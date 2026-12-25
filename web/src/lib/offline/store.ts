@@ -333,6 +333,45 @@ export const rememberAnnotations = (user: string, id: string, annotations: Item[
 		if (item.owner === user) item.annotations = annotations;
 	});
 
+/*
+ * The account's own reading fonts, as last seen. They sit beside the books, so signing out or
+ * another account signing in removes them with everything else.
+ */
+async function ownMeta<T>(
+	user: string,
+	mode: IDBTransactionMode,
+	work: (meta: IDBObjectStore) => Promise<T>
+): Promise<T | undefined> {
+	return within(mode, ['meta'], async (store) => {
+		const held = (await done(store('meta').get('owner'))) as Owner | undefined;
+		return held?.id === user ? work(store('meta')) : undefined;
+	});
+}
+
+/** Keeps the list of fonts, and lets go of the files of those no longer in it. */
+export const rememberFonts = (user: string, list: Schemas['Font'][]) =>
+	ownMeta(user, 'readwrite', async (meta) => {
+		await done(meta.put(list, 'fonts'));
+		const wanted = new Set<IDBValidKey>(list.map((font) => `font:${font.id}`));
+		for (const key of await done(meta.getAllKeys())) {
+			if (String(key).startsWith('font:') && !wanted.has(key)) await done(meta.delete(key));
+		}
+	});
+
+export const rememberedFonts = async (user: string) =>
+	((await ownMeta(user, 'readonly', (meta) => done(meta.get('fonts')))) as
+		Schemas['Font'][] | undefined) ?? [];
+
+export const rememberFont = (user: string, id: string, bytes: ArrayBuffer) =>
+	ownMeta(user, 'readwrite', async (meta) => {
+		await done(meta.put(bytes, `font:${id}`));
+	});
+
+export const rememberedFont = (user: string, id: string) =>
+	ownMeta(user, 'readonly', (meta) => done(meta.get(`font:${id}`))) as Promise<
+		ArrayBuffer | undefined
+	>;
+
 /** The name a kept answer is filed under, or null for an address that is never kept. */
 export function keyOf(url: URL): string | null {
 	const path = url.pathname;
