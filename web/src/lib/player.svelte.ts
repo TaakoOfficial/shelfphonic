@@ -1,3 +1,4 @@
+import { instance } from '#lib/instance.svelte.ts';
 import {
 	api,
 	ApiError,
@@ -146,6 +147,8 @@ class Player {
 	#pausedAt = 0;
 	#known = 0;
 	#retried = false;
+	/** Asks the server to send this track itself, not by way of a streaming node. */
+	#direct = false;
 	/** True once this browser has failed to play the files as they are. */
 	#converting = false;
 	/** Where in the track a converted stream begins, in milliseconds. */
@@ -532,6 +535,7 @@ class Player {
 		const offset = Math.min(target - track.start, last) / 1000;
 		// A converted stream can't be sought in: a new one is asked for from there.
 		if (index !== this.#track || this.#converting) {
+			if (index !== this.#track) this.#direct = false;
 			this.#track = index;
 			this.#load(track, offset);
 		} else if (this.#audio.readyState === 0) this.#pending = offset;
@@ -545,13 +549,13 @@ class Player {
 		if (this.#converting) {
 			this.#from = Math.round(offset * 1000);
 			this.#pending = null;
-			this.#audio.src = `/api/v1/files/${track.id}/converted?start_ms=${this.#from}`;
+			this.#audio.src = `/api/v1/files/${track.id}/converted?start_ms=${this.#from}${this.#direct ? '&direct=true' : ''}`;
 		} else {
 			this.#from = 0;
 			this.#pending = offset;
 			this.#audio.src = this.episode
 				? `/api/v1/episodes/${track.id}/stream`
-				: `/api/v1/files/${track.id}/stream`;
+				: `/api/v1/files/${track.id}/stream${this.#direct ? '?direct=true' : ''}`;
 		}
 	}
 
@@ -803,6 +807,12 @@ class Player {
 			if (!moved()) reload();
 			return;
 		}
+		// A streaming node may be what failed. Podcast episodes never come from one.
+		if (instance.streamingNodes && !this.episode && !this.#direct) {
+			this.#direct = true;
+			reload();
+			return;
+		}
 		this.#retried = false;
 		if (this.episode) {
 			const why = await whyNotStreaming(track.id);
@@ -812,7 +822,7 @@ class Player {
 		try {
 			await ok(
 				api.GET('/api/v1/files/{id}/stream', {
-					params: { path: { id: track.id } },
+					params: { path: { id: track.id }, query: this.#direct ? { direct: true } : {} },
 					headers: { range: 'bytes=0-0' },
 					parseAs: 'blob'
 				})

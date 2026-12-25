@@ -27,6 +27,7 @@ mod management;
 mod matching;
 mod metadata;
 mod metrics;
+mod nodes;
 mod oidc;
 mod opds;
 mod passkeys;

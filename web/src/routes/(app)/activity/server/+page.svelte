@@ -234,6 +234,33 @@
 		</p>
 	</section>
 
+	{#if report.nodes.length > 0}
+		<section class="mt-8" aria-labelledby="nodes">
+			<h2 id="nodes" class="title-section mb-2">Streaming nodes</h2>
+			<ul>
+				{#each report.nodes as node (node.name)}
+					<li class="border-b border-line py-2">
+						<p class="break-words">{node.name}</p>
+						<p class="text-sm break-all text-soft">{node.url}</p>
+						<p class={['text-sm', { 'text-danger': !node.healthy }]}>
+							{node.healthy ? 'Ready' : 'Not in use'}. {node.last_seen_at
+								? `Last heard from at ${new Date(node.last_seen_at).toLocaleTimeString()}`
+								: 'Not heard from since the server started'}.
+						</p>
+						<p class="text-sm text-soft">
+							{count(node.transfers, 'transfer')} now{node.bytes_per_second == null
+								? ''
+								: ` at ${rate(node.bytes_per_second)}`}, {size(node.sent_bytes)} sent since start. Reads
+							{count(node.folders, 'folder')}{node.transcodes
+								? `, converts up to ${node.transcodes} at once`
+								: ''}.
+						</p>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	<section class="mt-8" aria-labelledby="work">
 		<h2 id="work" class="title-section mb-2">Background work</h2>
 		<Facts facts={work} />

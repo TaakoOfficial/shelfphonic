@@ -58,6 +58,8 @@ zip = { version = "9.10", default-features = false, features = ["deflate"] }
 tempfile.workspace = true
 bcrypt = "0.19.3"
 notify = "9.0.1"
+# For a streaming node to ask its primary. The same build the storage crate uses.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json"] }
 qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
 webauthn-rs = { version = "0.6.3", features = ["conditional-ui"] }
 openidconnect = { version = "4.1.0", default-features = false }

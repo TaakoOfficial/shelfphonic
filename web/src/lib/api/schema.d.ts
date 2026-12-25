@@ -828,6 +828,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard/nodes/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace the secret that streaming nodes' addresses are signed with
+         * @description Every address in use stops working at once, and players ask for new ones. Also done on a
+         *     schedule by itself, and by a restart.
+         */
+        post: operations["system_rotate_node_keys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/editions/{id}": {
         parameters: {
             query?: never;
@@ -1360,7 +1381,8 @@ export interface paths {
         };
         /**
          * Play an audio file as MP3, converted as it is sent, for a player that can't play it.
-         * @description There are no byte ranges: to seek, ask again from another point.
+         * @description There are no byte ranges: to seek, ask again from another point. A server with streaming
+         *     nodes may answer 307 with the address of one.
          */
         get: operations["files_converted"];
         put?: never;
@@ -1378,7 +1400,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Play an audio file. Needs no download permission. Supports byte ranges. */
+        /**
+         * Play an audio file. Needs no download permission. Supports byte ranges.
+         * @description A server with streaming nodes may answer 307 with the address of one, good for a few
+         *     minutes, which sends the same file.
+         */
         get: operations["files_stream"];
         put?: never;
         post?: never;
@@ -4635,6 +4661,37 @@ export interface components {
             series: components["schemas"]["SeriesPlace"];
             work: components["schemas"]["WorkSummary"];
         };
+        /** @description What the administrator is shown about a node. */
+        NodeStatus: {
+            /**
+             * Format: int64
+             * @description Over the last measured interval.
+             */
+            bytes_per_second?: number | null;
+            /** @description How many of the server's folders it can read. */
+            folders: number;
+            /** @description Whether it checked in lately and may be used. */
+            healthy: boolean;
+            /**
+             * Format: int64
+             * @description When it last checked in, since this server started.
+             */
+            last_seen_at?: number | null;
+            name: string;
+            /**
+             * Format: int64
+             * @description Since this server started.
+             */
+            sent_bytes: number;
+            /**
+             * Format: int32
+             * @description Conversions it offers to run at once.
+             */
+            transcodes: number;
+            /** @description What it is sending now. */
+            transfers: number;
+            url: string;
+        };
         /** @description A paragraph of show notes. */
         NoteBlock: {
             kind: components["schemas"]["NoteKind"];
@@ -4948,6 +5005,11 @@ export interface components {
         PublicInstance: components["schemas"]["Branding"] & {
             /** @description Set when there is a logo of its own, and changes with it. */
             logo_version?: string | null;
+            /**
+             * @description True when audio may come from streaming nodes, so a player knows to ask this server
+             *     itself when one fails.
+             */
+            streaming_nodes: boolean;
             suspended: boolean;
             suspension_message?: string | null;
             /** @description True once nothing more of a book can be sent this month. */
@@ -5064,6 +5126,8 @@ export interface components {
              */
             history_days: number;
             machine: components["schemas"]["Machine"];
+            /** @description Streaming nodes. Empty unless some are configured. */
+            nodes: components["schemas"]["NodeStatus"][];
             playing: components["schemas"]["ActivePlayback"][];
             requests: components["schemas"]["Requests"];
             storage: components["schemas"]["StorageHealth"][];
@@ -7454,6 +7518,31 @@ export interface operations {
             };
         };
     };
+    system_rotate_node_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     books_update_edition: {
         parameters: {
             query?: never;
@@ -9143,6 +9232,8 @@ export interface operations {
             query?: {
                 /** @description Where in the file to begin. */
                 start_ms?: number | null;
+                /** @description Have this server send it, not a streaming node. */
+                direct?: boolean | null;
             };
             header?: never;
             path: {
@@ -9159,6 +9250,12 @@ export interface operations {
                 content: {
                     "audio/mpeg": unknown;
                 };
+            };
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -9188,7 +9285,10 @@ export interface operations {
     };
     files_stream: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Have this server send it, not a streaming node. For when a node could not be reached. */
+                direct?: boolean | null;
+            };
             header?: never;
             path: {
                 id: string;
@@ -9212,6 +9312,12 @@ export interface operations {
                 content: {
                     "audio/*": unknown;
                 };
+            };
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {

@@ -36,6 +36,10 @@ class Instance {
 		return this.#told?.transfer_exceeded ?? false;
 	}
 
+	get streamingNodes() {
+		return this.#told?.streaming_nodes ?? false;
+	}
+
 	/** Without a connection, or an answer, what was last heard stands. */
 	async load(): Promise<void> {
 		try {

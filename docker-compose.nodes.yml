@@ -1,0 +1,43 @@
+# Adds one streaming node, which sends audio in place of the server. Most homes don't need one:
+# see docs/user-guide.md#streaming-nodes. Use it together with docker-compose.yml, by putting
+# these two lines in a file named .env beside them:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.nodes.yml
+#   SHELFPHONIC_NODE_TOKEN=<a long random value, 32 characters or more>
+#
+# On Windows the separator in COMPOSE_FILE is ";". Then copy examples/nodes/nodes.json here and
+# put the same token in it. As written it works on this computer only: open the server at
+# http://127.0.0.1:8484, and the node is at http://localhost:8485. A browser is sent to a node
+# only when the node's host name differs from the one the server was opened by, so that its
+# sign-in cookie never reaches the node. For other devices, give each an https name of its own.
+services:
+  shelfphonic:
+    environment:
+      SHELFPHONIC_NODES: /nodes.json
+    volumes:
+      - ${SHELFPHONIC_NODES_FILE:-./nodes.json}:/nodes.json:ro
+
+  node:
+    image: shelfphonic
+    # The image docker-compose.yml builds, never one of this name from a registry.
+    pull_policy: never
+    command: ["node"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SHELFPHONIC_NODE_PORT:-8485}:8484"
+    volumes:
+      # The same books, at the same path as on the server.
+      - ./books:/books:ro
+    environment:
+      SHELFPHONIC_PRIMARY_URL: http://shelfphonic:8484
+      SHELFPHONIC_NODE_TOKEN: ${SHELFPHONIC_NODE_TOKEN:?set SHELFPHONIC_NODE_TOKEN in .env}
+      SHELFPHONIC_NODE_MEDIA: /books
+      # Conversions this node runs at once. 0 sends files only.
+      SHELFPHONIC_NODE_TRANSCODES: ${SHELFPHONIC_NODE_TRANSCODES:-0}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

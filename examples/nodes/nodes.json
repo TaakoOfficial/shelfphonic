@@ -1,0 +1,7 @@
+[
+  {
+    "name": "node-1",
+    "url": "http://localhost:8485",
+    "token": "replace-with-the-value-of-SHELFPHONIC_NODE_TOKEN"
+  }
+]

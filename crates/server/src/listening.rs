@@ -326,15 +326,21 @@ pub async fn by_ids(db: &Db, viewer: &Viewer, ids: &[&str]) -> Result<Vec<Sessio
 /// it is still good and may still see the book.
 pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<(Viewer, String, FileLocation)> {
     let (viewer, edition_id) = streaming(db, auth, id).await?;
+    let file = file_id(db, &edition_id, index).await?;
+    let file = catalog::file_location(&db.read, &viewer, &file).await?;
+    Ok((viewer, edition_id, file))
+}
+
+/// The id of an edition's nth audio file, from 1.
+pub async fn file_id(db: &Db, edition_id: &str, index: i64) -> Result<String> {
     let file: Option<String> = db::query_scalar(
         "SELECT id FROM media_files WHERE edition_id = ? ORDER BY position LIMIT 1 OFFSET ?",
     )
-    .bind(&edition_id)
+    .bind(edition_id)
     .bind(index.max(1) - 1)
     .fetch_optional(&db.read)
     .await?;
-    let file = catalog::file_location(&db.read, &viewer, &file.ok_or_else(not_found)?).await?;
-    Ok((viewer, edition_id, file))
+    file.ok_or_else(not_found)
 }
 
 pub struct Totals {

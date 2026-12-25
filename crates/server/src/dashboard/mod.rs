@@ -160,6 +160,7 @@ pub async fn work(app: Weak<App>) {
         };
         if let Some(over) = over {
             app.streams.measure(over);
+            app.nodes.measure(over);
         }
         if let Err(error) = history::write(&app, minute).await {
             tracing::warn!(%error, "cannot keep the dashboard's history");

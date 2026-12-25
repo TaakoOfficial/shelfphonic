@@ -160,6 +160,32 @@ shell access to the host is out of scope.
 | Text a person typed changing a statement | The same bound parameters on both engines; words searched for are split to letters and digits before they become a query | Done |
 | The database reached or watched across a network | The Compose setup does not publish it; TLS is required only if the address says `sslmode` | Operator's choice |
 
+## With streaming nodes
+
+Nodes are only there when `SHELFPHONIC_NODES` is set. A node is treated as a machine that may be
+stolen or taken over.
+
+| Threat | Control |
+| --- | --- |
+| A stolen node acting as the server or as people | It holds no database, password, session or server key; only its token, its own signing keys and the media mounted on it |
+| Guessing or changing a media address | A keyed MAC over node, grant, file and expiry; one file, short-lived, and checked against what the server remembers granting |
+| A leaked media address | It works until it expires or the sign-in, account, access or limit behind it ends, which the server checks while bytes flow; keys can be replaced at once |
+| One node making addresses for another | Each node has its own key |
+| Sign-in cookies or headers reaching a node | No redirect to a node on the server's host name, none for a request with `Authorization` |
+| The node API from outside | 404 unless configured; a token per node, compared in constant time |
+| A node that can't reach the server | It stops sending after ten seconds |
+| A node overstating what it sent | Capped at the size of the file for each transfer |
+
+What a node can still do: read and pass on any file mounted on it, see the addresses and times
+of the requests it serves, report less than it sent (so limits and statistics undercount), or
+keep sending after being told to stop. Run nodes only on machines you would trust with a copy
+of the media, and remove one that is lost from the file, then restart.
+
+The server compares the node's host name with the one a request arrived under. A reverse proxy
+that replaces `Host` hides it: set `SHELFPHONIC_PUBLIC_URL`, and never give a node the server's
+own host name, or browsers will send it their cookies. The web client's content security policy
+also allows the nodes' origins.
+
 ## Accepted risks
 
 - With PostgreSQL, whoever reaches the database with its password, or reads its disk or dumps,

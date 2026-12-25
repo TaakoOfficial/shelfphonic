@@ -797,6 +797,34 @@ A suspended server shows the host's message and support address and does nothing
 books, accounts and places are kept. To run a server for others, see
 [hosting](../hosting/README.md).
 
+## Streaming nodes
+
+Most servers don't need this. A streaming node is a second machine that sends the audio, for
+when the server's own connection is slow or listeners are far from it. The server still decides
+who may play what, holds progress and statistics, and can cut off what a node is sending.
+
+A node needs the same audio files, at a place it can read: a shared drive or a copy. It gets no
+accounts, no database and no passwords.
+
+1. Give each node a token of its own, a long random value, and a host name of its own, such as
+   `node1.books.example.com` beside `books.example.com`.
+2. List the nodes in a [file on the server](configuration/README.md#streaming-nodes), set
+   `SHELFPHONIC_NODES` to it and restart.
+3. On each node run `shelfphonic node` with the server's address, the token and the folders.
+
+With Compose on one computer, to try it: `docker-compose.nodes.yml` explains the two lines to
+add to `.env`.
+
+**Activity**, then **Server**, shows each node, whether it is in use and what it has sent. A
+node that stops is left out within seconds and the others, or the server, take over. In a
+browser, a book that was playing from a node that died can pause for half a minute before it
+carries on.
+
+What a node sends: audio from folders on a disk, to the web player and to apps that don't sign
+in to each audio request with a header. Books, comics, covers, downloads, podcasts and files
+kept in S3 or WebDAV come from the server. While a transfer rate limit is set, everything does.
+Nothing is cached along the way, so a CDN in front of a node can only pass requests through.
+
 ## Two-step sign-in
 
 Under **Settings, Your account**, **Set up** asks for your password and shows a QR code to scan

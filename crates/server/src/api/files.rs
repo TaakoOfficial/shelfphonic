@@ -1,5 +1,5 @@
 use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, Method};
 use axum::response::Response;
 use serde::Deserialize;
 use shelfphonic_media::cover::CoverSize;
@@ -7,9 +7,11 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::{Path, Query, Shared};
 use crate::auth::Viewer;
+use crate::auth::extract::ClientInfo;
 use crate::catalog;
 use crate::delivery::{content_type, cover_image, serve};
 use crate::error::{AppError, ErrorBody, Result};
+use crate::nodes::{self, Access, Convert, Wanted};
 use crate::transcode;
 
 #[derive(Debug, Default, Clone, Copy, Deserialize, ToSchema)]
@@ -34,26 +36,48 @@ pub struct CoverQuery {
 pub struct ConvertQuery {
     /// Where in the file to begin.
     start_ms: Option<i64>,
+    /// Have this server send it, not a streaming node.
+    direct: Option<bool>,
+}
+
+#[derive(Deserialize, IntoParams)]
+pub struct StreamQuery {
+    /// Have this server send it, not a streaming node. For when a node could not be reached.
+    direct: Option<bool>,
 }
 
 /// Play an audio file as MP3, converted as it is sent, for a player that can't play it.
 ///
-/// There are no byte ranges: to seek, ask again from another point.
+/// There are no byte ranges: to seek, ask again from another point. A server with streaming
+/// nodes may answer 307 with the address of one.
 #[utoipa::path(get, path = "/files/{id}/converted", tag = "files", params(("id" = String, Path), ConvertQuery),
-    responses((status = 200, content_type = "audio/mpeg"), (status = 404, body = ErrorBody),
+    responses((status = 200, content_type = "audio/mpeg"), (status = 307), (status = 404, body = ErrorBody),
               (status = 422, body = ErrorBody), (status = 503, body = ErrorBody)))]
 pub async fn converted(
     State(app): State<Shared>,
     viewer: Viewer,
     Path(id): Path<String>,
     Query(query): Query<ConvertQuery>,
+    client: ClientInfo,
+    method: Method,
+    headers: HeaderMap,
 ) -> Result<Response> {
     let file = catalog::file_location(&app.db.read, &viewer, &id).await?;
     if !content_type(&file.format).starts_with("audio/") {
         return Err(AppError::invalid("not_audio", "Only audio files can be played."));
     }
     let held = app.streams.claim(&viewer, &catalog::edition_of_file(&app.db.read, &id).await?)?;
-    Ok(held.over(transcode::serve(&app, file, query.start_ms.unwrap_or(0)).await?))
+    let start_ms = query.start_ms.unwrap_or(0);
+    if query.direct != Some(true) {
+        transcode::check_on(&app)?;
+        let asking = nodes::Asking { method: &method, headers: &headers, ip: client.ip };
+        let convert = Some(Convert::Stream { start_ms });
+        let wanted = Wanted { file: &file, file_id: &id, access: Access::SignedIn, convert };
+        if let Some(elsewhere) = nodes::hand_over(&app, &viewer, &asking, Some(&held), wanted) {
+            return Ok(held.over(elsewhere));
+        }
+    }
+    Ok(held.over(transcode::serve(&app, file, start_ms).await?))
 }
 
 /// A book's cover
@@ -114,14 +138,20 @@ pub async fn archive(State(app): State<Shared>, viewer: Viewer, Path(id): Path<S
 }
 
 /// Play an audio file. Needs no download permission. Supports byte ranges.
-#[utoipa::path(get, path = "/files/{id}/stream", tag = "files", params(("id" = String, Path)),
+///
+/// A server with streaming nodes may answer 307 with the address of one, good for a few
+/// minutes, which sends the same file.
+#[utoipa::path(get, path = "/files/{id}/stream", tag = "files", params(("id" = String, Path), StreamQuery),
     responses((status = 200, content_type = "audio/*"), (status = 206, content_type = "audio/*"),
-              (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 416),
+              (status = 307), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 416),
               (status = 422, body = ErrorBody), (status = 503, body = ErrorBody)))]
 pub async fn stream(
     State(app): State<Shared>,
     viewer: Viewer,
     Path(id): Path<String>,
+    Query(query): Query<StreamQuery>,
+    client: ClientInfo,
+    method: Method,
     request: HeaderMap,
 ) -> Result<Response> {
     let file = catalog::file_location(&app.db.read, &viewer, &id).await?;
@@ -129,5 +159,12 @@ pub async fn stream(
         return Err(AppError::invalid("not_audio", "Only audio files can be played."));
     }
     let held = app.streams.claim(&viewer, &catalog::edition_of_file(&app.db.read, &id).await?)?;
+    if query.direct != Some(true) {
+        let asking = nodes::Asking { method: &method, headers: &request, ip: client.ip };
+        let wanted = Wanted { file: &file, file_id: &id, access: Access::SignedIn, convert: None };
+        if let Some(elsewhere) = nodes::hand_over(&app, &viewer, &asking, Some(&held), wanted) {
+            return Ok(held.over(elsewhere));
+        }
+    }
     Ok(held.over(serve(&app, file, "inline", &request).await?))
 }

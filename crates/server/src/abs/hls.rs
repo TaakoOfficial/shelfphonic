@@ -3,12 +3,14 @@
 //! session's id is the credential, as for the files themselves.
 
 use axum::extract::{Path, State};
-use axum::http::header;
+use axum::http::{HeaderMap, Method, header};
 use axum::response::{IntoResponse, Response};
 
 use super::{Reply, Shared};
+use crate::auth::extract::ClientInfo;
 use crate::catalog;
 use crate::error::{AppError, Result};
+use crate::nodes::{self, Access, Convert, Wanted};
 use crate::podcasts::apps;
 use crate::{listening, transcode};
 
@@ -77,11 +79,18 @@ fn gone() -> AppError {
     AppError::not_found("segment_not_found", "That part of the recording does not exist.")
 }
 
-pub async fn file(State(app): State<Shared>, Path((id, name)): Path<(String, String)>) -> Reply<Response> {
-    Ok(answer(&app, &id, &name).await?)
+pub async fn file(
+    State(app): State<Shared>,
+    Path((id, name)): Path<(String, String)>,
+    client: ClientInfo,
+    method: Method,
+    headers: HeaderMap,
+) -> Reply<Response> {
+    let asking = nodes::Asking { method: &method, headers: &headers, ip: client.ip };
+    Ok(answer(&app, &asking, &id, &name).await?)
 }
 
-async fn answer(app: &Shared, id: &str, name: &str) -> Result<Response> {
+async fn answer(app: &Shared, asking: &nodes::Asking<'_>, id: &str, name: &str) -> Result<Response> {
     let number = |name: &str| {
         let (kind, number) = name.strip_suffix(".ts")?.split_once('-')?;
         let number: i64 = number.parse().ok().filter(|n| *n >= 0)?;
@@ -132,6 +141,13 @@ async fn answer(app: &Shared, id: &str, name: &str) -> Result<Response> {
         Some((last, number)) => {
             let (index, start, at) = locate(&durations, number).ok_or_else(gone)?;
             let file = catalog::file_location(&app.db.read, &viewer, &files[index].0).await?;
+            transcode::check_on(app)?;
+            let convert = Some(Convert::Segment { start_ms: start, length_ms: length(last), at_ms: at });
+            let access = Access::Listening(id.to_owned());
+            let wanted = Wanted { file: &file, file_id: &files[index].0, access, convert };
+            if let Some(elsewhere) = nodes::hand_over(app, &viewer, asking, Some(&held), wanted) {
+                return Ok(held.over(elsewhere));
+            }
             let segment = transcode::segment(app, &viewer.user_id, file, start, length(last), at).await?;
             Ok(held.over(segment))
         }

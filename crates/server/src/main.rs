@@ -11,6 +11,7 @@ use shelfphonic_server::{
     App,
     auth::{Auth, SignInMethod},
     db,
+    nodes::{self, node::NodeArgs},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing_subscriber::EnvFilter;
@@ -46,6 +47,8 @@ enum Command {
     Openapi,
     /// Exit with an error unless the local server is ready. For container health checks.
     Healthcheck,
+    /// Run as a streaming node, which sends audio for another server. It keeps no database.
+    Node(NodeArgs),
 }
 
 fn main() -> anyhow::Result<std::process::ExitCode> {
@@ -123,6 +126,7 @@ async fn shelfphonic() -> anyhow::Result<()> {
             Ok(())
         }
         Command::Healthcheck => healthcheck(config.listen).await,
+        Command::Node(args) => nodes::node::run(config, args, shutdown_signal()).await,
     }
 }
 

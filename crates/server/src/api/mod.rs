@@ -183,6 +183,7 @@ fn libraries(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(system::resume_job))
         .routes(routes!(system::info))
         .routes(routes!(dashboard::get))
+        .routes(routes!(dashboard::rotate_node_keys))
 }
 
 fn catalog(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
@@ -341,6 +342,7 @@ pub fn router(app: Shared) -> Router {
         .merge(crate::koreader::routes())
         .nest("/api/v1", api)
         .nest("/management/v1", management::routes())
+        .nest("/node/v1", crate::nodes::routes())
         .route("/health/live", get(|| async { "ok" }))
         .route("/health/ready", get(system::ready))
         .route("/metrics", get(crate::metrics::scrape))

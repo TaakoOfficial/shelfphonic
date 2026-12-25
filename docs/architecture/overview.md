@@ -87,5 +87,7 @@ its management API; the server has no tenants and knows nothing of the host. See
 
 ## Later deployment shapes
 
-Streaming nodes and transcoding workers (Phase 5) attach at two existing seams: the
-`StorageProvider` trait and the `jobs` table. Nothing is built for them yet.
+Streaming nodes and transcoding workers are optional ([ADR 0046](../decisions/0046-streaming-nodes.md)):
+the same binary run as `shelfphonic node`, with no database. The primary redirects audio to a
+node, the node asks the primary before and while it sends, and every rule stays in the primary.
+The primary itself remains a single server.

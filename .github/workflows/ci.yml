@@ -128,6 +128,8 @@ jobs:
         run: sh scripts/smoke_postgres.sh shelfphonic:ci
       - name: WebDAV scan, playback and recovery against rclone
         run: python3 scripts/smoke_webdav.py shelfphonic:ci
+      - name: The Compose setup with a streaming node plays through it and without it
+        run: python3 scripts/smoke_nodes.py shelfphonic:ci
       - name: Hosting tool and WHMCS module against real instances
         working-directory: hosting
         env:

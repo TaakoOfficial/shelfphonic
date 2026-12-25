@@ -4,6 +4,10 @@
 
 First working version.
 
+- Streaming nodes, optional: `shelfphonic node` on a second machine sends audio in place of the
+  server, which still decides who may play what and still counts and cuts off what is sent.
+  Addresses are signed and short-lived, nodes can be chosen by the listener's network, and may
+  also run conversions. A server without `SHELFPHONIC_NODES` behaves as before.
 - PostgreSQL, as an option for larger installations: set `SHELFPHONIC_DATABASE_URL`, or use
   `docker-compose.postgres.yml`. SQLite stays the default. An existing installation moves over, or
   back, with `backup` and `restore`, and backups work the same on both.

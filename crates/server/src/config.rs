@@ -103,6 +103,16 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_HISTORY_DAYS", default_value_t = 7, global = true)]
     pub history_days: u32,
 
+    /// A JSON file naming the streaming nodes that may send audio for this server. See
+    /// docs/configuration.
+    #[arg(long, env = "SHELFPHONIC_NODES", global = true,
+          value_parser = |v: &str| Ok::<_, std::convert::Infallible>(PathBuf::from(v)))]
+    pub nodes: Option<PathBuf>,
+
+    /// Seconds that a node's signed address for a file may be followed.
+    #[arg(long, env = "SHELFPHONIC_NODE_URL_SECONDS", default_value_t = 600, global = true)]
+    pub node_url_seconds: u64,
+
     /// Lets Audiobookshelf apps connect.
     #[arg(
         long, env = "SHELFPHONIC_APP_API", default_value_t = true, action = clap::ArgAction::Set, global = true
@@ -368,6 +378,12 @@ impl Config {
             "SHELFPHONIC_PODCAST_REFRESH_MINUTES must be 0, or between 5 and 10080"
         );
         self.output_dir.take_if(|v| v.as_os_str().is_empty());
+        self.nodes.take_if(|v| v.as_os_str().is_empty());
+        ensure!(
+            (5..=86_400).contains(&self.node_url_seconds),
+            "SHELFPHONIC_NODE_URL_SECONDS must be 5 to 86400"
+        );
+        crate::nodes::check(self)?;
         self.setup_token = self.setup_token.take().filter(|t| !t.is_empty());
         self.metrics_token = self.metrics_token.take().filter(|t| !t.is_empty());
         ensure!(

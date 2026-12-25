@@ -23,6 +23,9 @@ pub struct PublicInstance {
     suspension_message: Option<String>,
     /// True once nothing more of a book can be sent this month.
     transfer_exceeded: bool,
+    /// True when audio may come from streaming nodes, so a player knows to ask this server
+    /// itself when one fails.
+    streaming_nodes: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -44,6 +47,7 @@ pub async fn get(State(app): State<Shared>) -> Private<PublicInstance> {
         suspended: settings.suspension.is_some(),
         suspension_message: settings.suspension.as_ref().and_then(|s| s.message.clone()),
         transfer_exceeded: app.instance.transfer_exceeded(),
+        streaming_nodes: !app.nodes.origins().is_empty(),
     })
 }
 

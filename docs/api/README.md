@@ -109,6 +109,24 @@ The server's users meet these as `403 instance_suspended`, `403 transfer_limit`,
 sign-in and gives the branding and whether it is suspended or out of transfer;
 `GET /api/v1/dashboard/limits` gives administrators the limits and use.
 
+## Streaming nodes: `/node/v1`
+
+Only for [streaming nodes](../decisions/0046-streaming-nodes.md), which are the same program as
+the server and the same version. It answers `404` unless `SHELFPHONIC_NODES` is set, and takes
+only a node's token. It is not a stable interface.
+
+| Request | What it does |
+| --- | --- |
+| `POST /node/v1/heartbeat` | The node says what it can serve; the answer carries its signing keys |
+| `POST /node/v1/open` | Whether one signed address may be served now, and which file it is |
+| `POST /node/v1/report` | How much has been sent; the answer names what to cut off |
+
+When nodes are configured, `GET` on the file stream, converted stream and audio track addresses
+may answer `307` to a node. Send `?direct=true` to the file or converted stream to have the
+server send it itself. A request with an `Authorization` header is never redirected.
+Administrators can replace the signing keys, ending every address in use, with
+`POST /api/v1/dashboard/nodes/keys`.
+
 ## OPDS catalogue
 
 For e-reader apps: OPDS 1.2 (Atom) at `/opds` and OPDS 2.0 (JSON) at `/opds/v2`, both outside

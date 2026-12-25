@@ -17,6 +17,7 @@ use crate::App;
 use crate::db::now_ms;
 use crate::error::Result;
 use crate::jobs::{Job, JobState};
+use crate::nodes::NodeStatus;
 use crate::streams::{Key, Playback, Source};
 
 /// How long storage may take to answer before it is said not to.
@@ -34,6 +35,8 @@ pub struct Report {
     pub history_days: u32,
     pub playing: Vec<ActivePlayback>,
     pub bandwidth: Bandwidth,
+    /// Streaming nodes. Empty unless some are configured.
+    pub nodes: Vec<NodeStatus>,
     pub machine: Machine,
     /// None if the system could not be asked.
     pub disks: Option<Vec<Disk>>,
@@ -193,6 +196,7 @@ pub async fn report(app: &App) -> Result<Report> {
         uptime_seconds: (now_ms() - app.started_at) / 1000,
         history_days: app.config.history_days,
         playing: playing(app).await?,
+        nodes: app.nodes.status(),
         bandwidth: Bandwidth {
             now: now.map(|n| n.0),
             interval_seconds: now.map(|n| n.1.as_secs_f64()),

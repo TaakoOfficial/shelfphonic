@@ -2192,6 +2192,28 @@
         }
       }
     },
+    "/api/v1/dashboard/nodes/keys": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Replace the secret that streaming nodes' addresses are signed with",
+        "description": "Every address in use stops working at once, and players ask for new ones. Also done on a\nschedule by itself, and by a restart.",
+        "operationId": "system_rotate_node_keys",
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/editions/{id}": {
       "patch": {
         "tags": [
@@ -4337,7 +4359,7 @@
           "files"
         ],
         "summary": "Play an audio file as MP3, converted as it is sent, for a player that can't play it.",
-        "description": "There are no byte ranges: to seek, ask again from another point.",
+        "description": "There are no byte ranges: to seek, ask again from another point. A server with streaming\nnodes may answer 307 with the address of one.",
         "operationId": "files_converted",
         "parameters": [
           {
@@ -4360,6 +4382,18 @@
               ],
               "format": "int64"
             }
+          },
+          {
+            "name": "direct",
+            "in": "query",
+            "description": "Have this server send it, not a streaming node.",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -4368,6 +4402,7 @@
               "audio/mpeg": {}
             }
           },
+          "307": {},
           "404": {
             "content": {
               "application/json": {
@@ -4404,6 +4439,7 @@
           "files"
         ],
         "summary": "Play an audio file. Needs no download permission. Supports byte ranges.",
+        "description": "A server with streaming nodes may answer 307 with the address of one, good for a few\nminutes, which sends the same file.",
         "operationId": "files_stream",
         "parameters": [
           {
@@ -4412,6 +4448,18 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "direct",
+            "in": "query",
+            "description": "Have this server send it, not a streaming node. For when a node could not be reached.",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
             }
           }
         ],
@@ -4426,6 +4474,7 @@
               "audio/*": {}
             }
           },
+          "307": {},
           "404": {
             "content": {
               "application/json": {
@@ -15259,6 +15308,70 @@
           }
         }
       },
+      "NodeStatus": {
+        "type": "object",
+        "description": "What the administrator is shown about a node.",
+        "required": [
+          "name",
+          "url",
+          "healthy",
+          "folders",
+          "transcodes",
+          "transfers",
+          "sent_bytes"
+        ],
+        "properties": {
+          "bytes_per_second": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Over the last measured interval.",
+            "minimum": 0
+          },
+          "folders": {
+            "type": "integer",
+            "description": "How many of the server's folders it can read.",
+            "minimum": 0
+          },
+          "healthy": {
+            "type": "boolean",
+            "description": "Whether it checked in lately and may be used."
+          },
+          "last_seen_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last checked in, since this server started."
+          },
+          "name": {
+            "type": "string"
+          },
+          "sent_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Since this server started.",
+            "minimum": 0
+          },
+          "transcodes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Conversions it offers to run at once.",
+            "minimum": 0
+          },
+          "transfers": {
+            "type": "integer",
+            "description": "What it is sending now.",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
       "NoteBlock": {
         "type": "object",
         "description": "A paragraph of show notes.",
@@ -16296,7 +16409,8 @@
             "type": "object",
             "required": [
               "suspended",
-              "transfer_exceeded"
+              "transfer_exceeded",
+              "streaming_nodes"
             ],
             "properties": {
               "logo_version": {
@@ -16305,6 +16419,10 @@
                   "null"
                 ],
                 "description": "Set when there is a logo of its own, and changes with it."
+              },
+              "streaming_nodes": {
+                "type": "boolean",
+                "description": "True when audio may come from streaming nodes, so a player knows to ask this server\nitself when one fails."
               },
               "suspended": {
                 "type": "boolean"
@@ -16606,6 +16724,7 @@
           "history_days",
           "playing",
           "bandwidth",
+          "nodes",
           "machine",
           "cache",
           "storage",
@@ -16642,6 +16761,13 @@
           },
           "machine": {
             "$ref": "#/components/schemas/Machine"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeStatus"
+            },
+            "description": "Streaming nodes. Empty unless some are configured."
           },
           "playing": {
             "type": "array",

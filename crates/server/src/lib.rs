@@ -31,6 +31,7 @@ mod lists;
 mod matching;
 mod metadata;
 mod metrics;
+pub mod nodes;
 mod opds;
 mod plugins;
 mod podcasts;
@@ -70,6 +71,8 @@ pub struct App {
     pub auth: Auth,
     pub jobs: Jobs,
     instance: instance::Instance,
+    /// Streaming nodes, if any are configured.
+    nodes: nodes::Nodes,
     storage: remote::Remotes,
     lookup: metadata::OpenLibrary,
     matching: matching::Matching,
@@ -142,6 +145,7 @@ impl App {
         let instance = instance::Instance::load(db.clone()).await?;
         let app = Arc::new(Self {
             instance,
+            nodes: nodes::Nodes::new(&config)?,
             auth: Auth::new(db.clone(), &config.key_path(), &config.secrets_key_path())?
                 .serving(config.public_address(), Outbound::new(config.oidc_networks()?))
                 .requiring_admin_two_factor(config.require_admin_two_factor),
@@ -257,7 +261,7 @@ impl App {
     }
 
     pub fn router(self: &Arc<Self>) -> Router {
-        metrics::counted(self.clone(), web::with_client(api::router(self.clone())))
+        metrics::counted(self.clone(), web::with_client(api::router(self.clone()), self.nodes.origins()))
     }
 }
 

@@ -106,6 +106,47 @@ scan to add the new files as books.
 | `shelfphonic openapi` | Print the API description |
 | `shelfphonic healthcheck` | Fail unless the server is ready |
 
+## Streaming nodes
+
+Optional; see [streaming nodes](../user-guide.md#streaming-nodes) for what they do.
+
+The server has two settings. Without the first, nothing about nodes is turned on.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SHELFPHONIC_NODES` | none | A JSON file that lists the nodes. Read at start. |
+| `SHELFPHONIC_NODE_URL_SECONDS` | `600` | How long an address on a node can be used to begin a request, 5 to 86400 |
+
+The file is a list like this. Keep it readable by the server only, since it holds the tokens.
+
+```json
+[
+  {
+    "name": "berlin",
+    "url": "https://berlin.books.example.com",
+    "token": "a long random value of its own, 32 characters or more",
+    "networks": ["203.0.113.0/24"]
+  }
+]
+```
+
+`name` is up to 40 small letters, digits and hyphens. `url` is where listeners reach the node,
+and needs a host name other than the server's. `networks` is optional: a listener inside one of
+them gets the nodes that list it, anyone else gets the nodes that list none.
+
+A node is started with `shelfphonic node`. It reads these, and also
+`SHELFPHONIC_LISTEN`, `SHELFPHONIC_DATA_DIR` and `SHELFPHONIC_LOG`. It has no database.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SHELFPHONIC_PRIMARY_URL` | required | The server. `https`, unless it is on this machine or a private network. |
+| `SHELFPHONIC_NODE_TOKEN` | required | This node's token, as in the file |
+| `SHELFPHONIC_NODE_MEDIA` | required | The media folders, separated by commas. `folder on the server=folder here` where they differ. |
+| `SHELFPHONIC_NODE_TRANSCODES` | `0` | Audio conversions at once. 0 sends files only. |
+
+A node speaks plain HTTP. For listeners outside your network put a TLS proxy in front of it,
+as for the server, and don't let the proxy cache or log `/media/` addresses.
+
 ## Metrics
 
 `/metrics` gives numbers in the Prometheus format. It is off, and answers 404, until
@@ -123,6 +164,7 @@ to Shelfphonic does not open it.
 | `shelfphonic_scans` | Scans queued, running and paused |
 | `shelfphonic_conversions`, `_conversions_limit` | Audio conversions now, and allowed |
 | `shelfphonic_database_bytes` | Size of the database file |
+| `shelfphonic_node_up`, `_node_transfers`, `_node_sent_bytes_total` | Per streaming node, when there are any |
 | `shelfphonic_backup_interval_seconds` | Configured backup interval, zero when disabled |
 | `shelfphonic_backup_last_success_timestamp_seconds` | Unix time when the latest verified scheduled snapshot began, zero until one is known |
 | `shelfphonic_backup_copy_last_success_timestamp_seconds` | Unix time of the snapshot in the latest encrypted copy, zero until one is known |

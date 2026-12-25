@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, Method};
 use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -10,11 +10,13 @@ use shelfphonic_media::cover::CoverSize;
 use super::shape::{millis, seconds};
 use super::{DONE, MediaViewer, Plain, Reply, Shared, hls, podcasts, shape};
 use crate::auth::Viewer;
+use crate::auth::extract::ClientInfo;
 use crate::catalog::{self, items};
 use crate::db::now_ms;
 use crate::delivery;
 use crate::error::{AppError, Result};
 use crate::listening::{self, Offline, device};
+use crate::nodes::{self, Access, Wanted};
 use crate::podcasts::apps;
 use crate::podcasts::{EpisodeReport, Heard};
 
@@ -277,6 +279,8 @@ pub async fn import_all(State(app): State<Shared>, viewer: Viewer, Json(body): J
 pub async fn track(
     State(app): State<Shared>,
     Path((id, index)): Path<(String, i64)>,
+    client: ClientInfo,
+    method: Method,
     headers: HeaderMap,
 ) -> Reply<Response> {
     if let Some((viewer, session)) = apps::streaming(&app.db, &app.auth, &id).await? {
@@ -288,6 +292,13 @@ pub async fn track(
     }
     let (viewer, edition_id, file) = listening::track(&app.db, &app.auth, &id, index).await?;
     let held = app.streams.claim(&viewer, &edition_id)?;
+    let asking = nodes::Asking { method: &method, headers: &headers, ip: client.ip };
+    let file_id = listening::file_id(&app.db, &edition_id, index).await?;
+    let access = Access::Listening(id);
+    let wanted = Wanted { file: &file, file_id: &file_id, access, convert: None };
+    if let Some(elsewhere) = nodes::hand_over(&app, &viewer, &asking, Some(&held), wanted) {
+        return Ok(held.over(elsewhere));
+    }
     Ok(held.over(delivery::serve(&app, file, "inline", &headers).await?))
 }
 
@@ -299,6 +310,8 @@ pub async fn file(
     State(app): State<Shared>,
     MediaViewer(viewer): MediaViewer,
     Path((item, file)): Path<(String, String)>,
+    client: ClientInfo,
+    method: Method,
     headers: HeaderMap,
 ) -> Reply<Response> {
     if let Some(episode) = podcasts::file(&app, &viewer, &item, &file, &headers, false).await? {
@@ -316,7 +329,18 @@ pub async fn file(
     } else if audio {
         held = Some(app.streams.joining(&viewer, &catalog::edition_of_file(&app.db.read, &id).await?));
     }
-    let response = delivery::serve(&app, file, "inline", &headers).await?;
+    let asking = nodes::Asking { method: &method, headers: &headers, ip: client.ip };
+    // Only audio: a node sends nothing else.
+    let elsewhere = audio
+        .then(|| {
+            let wanted = Wanted { file: &file, file_id: &id, access: Access::SignedIn, convert: None };
+            nodes::hand_over(&app, &viewer, &asking, held.as_ref(), wanted)
+        })
+        .flatten();
+    let response = match elsewhere {
+        Some(elsewhere) => elsewhere,
+        None => delivery::serve(&app, file, "inline", &headers).await?,
+    };
     Ok(match held {
         Some(held) => held.over(response),
         None => response,
@@ -343,21 +367,25 @@ pub async fn ebook(
     app: State<Shared>,
     MediaViewer(viewer): MediaViewer,
     Path(id): Path<String>,
+    client: ClientInfo,
+    method: Method,
     headers: HeaderMap,
 ) -> Reply<Response> {
     let item = items::get(&app.db.read, &viewer, &id).await?;
     let (file, _) =
         item.ebook.ok_or_else(|| Plain(AppError::not_found("ebook_not_found", "This book has no ebook.")))?;
-    self::file(app, MediaViewer(viewer), Path((id, file)), headers).await
+    self::file(app, MediaViewer(viewer), Path((id, file)), client, method, headers).await
 }
 
 pub async fn ebook_file(
     app: State<Shared>,
     viewer: MediaViewer,
     path: Path<(String, String)>,
+    client: ClientInfo,
+    method: Method,
     headers: HeaderMap,
 ) -> Reply<Response> {
-    file(app, viewer, path, headers).await
+    file(app, viewer, path, client, method, headers).await
 }
 
 #[derive(Deserialize)]

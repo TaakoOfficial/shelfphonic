@@ -20,6 +20,8 @@ const PIECE: usize = 16 * 1024;
 /// What answers whether or not the server is suspended.
 pub fn always_open(path: &str) -> bool {
     path.starts_with("/management/")
+        // Nodes must hear that what they are sending is to stop.
+        || path.starts_with("/node/")
         || path.starts_with("/health/")
         || path == "/metrics"
         // What the sign-in page needs to say why nothing else works.

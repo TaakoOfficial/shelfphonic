@@ -9,6 +9,7 @@ use axum::body::{Body, Bytes};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use futures::stream;
+use shelfphonic_media::launcher::ToolChild;
 use tokio::io::AsyncReadExt;
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
@@ -21,7 +22,7 @@ use crate::streams::Media;
 
 const CHUNK: usize = 64 * 1024;
 /// The most one conversion sends: about ninety hours of it.
-const MOST: u64 = 4 * 1024 * 1024 * 1024;
+pub const MOST: u64 = 4 * 1024 * 1024 * 1024;
 /// How long FFmpeg may take to produce something.
 const STALLED: Duration = Duration::from_secs(60);
 /// A listener who pauses stops reading. After this long FFmpeg is stopped, so that others
@@ -117,7 +118,7 @@ async fn place(app: &App) -> Result<(OwnedSemaphorePermit, Conversion)> {
     tokio::time::timeout(WAIT, waiting).await.map_err(|_| AppError::busy())?
 }
 
-fn check_on(app: &App) -> Result<()> {
+pub fn check_on(app: &App) -> Result<()> {
     let limit = app.instance.settings().limits.max_conversions;
     if app.config.max_transcodes == 0 || limit == Some(0) {
         return Err(AppError::not_found("conversion_off", "Converting audio is turned off."));
@@ -140,14 +141,19 @@ pub async fn segment(
     let path = on_this_machine(app, &file).await?;
     let made = app.audio_tools().segment(&path, start_ms, length_ms, at_ms).await;
     drop(place);
+    let mut response = segment_response(made.ok())?;
+    response.extensions_mut().insert(Media::file(&file, true));
+    Ok(response)
+}
+
+/// What FFmpeg made of one stretch, if anything.
+pub fn segment_response(made: Option<Vec<u8>>) -> Result<Response> {
     // From a point past the end, nothing comes out.
-    let bytes = made.ok().filter(|bytes| !bytes.is_empty()).ok_or_else(|| {
+    let bytes = made.filter(|bytes| !bytes.is_empty()).ok_or_else(|| {
         AppError::not_found("segment_not_found", "That part of the recording does not exist.")
     })?;
     let headers = [(header::CONTENT_TYPE, "video/mp2t"), (header::CACHE_CONTROL, "private, no-store")];
-    let mut response = (headers, bytes).into_response();
-    response.extensions_mut().insert(Media::file(&file, true));
-    Ok(response)
+    Ok((headers, bytes).into_response())
 }
 
 pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Response> {
@@ -157,7 +163,14 @@ pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Respo
         Arc::clone(&app.transcodes).try_acquire_owned().map_err(|_| AppError::busy())?;
     let counted = app.instance.conversion().ok_or_else(AppError::busy)?;
     let path = on_this_machine(app, &file).await?;
-    let mut child = app.audio_tools().convert(&path, start_ms.max(0)).map_err(AppError::internal)?;
+    let child = app.audio_tools().convert(&path, start_ms.max(0)).map_err(AppError::internal)?;
+    let mut response = piped(child, (permit, counted)).await?;
+    response.extensions_mut().insert(Media::file(&file, true));
+    Ok(response)
+}
+
+/// What a running conversion writes, as it writes it. `holding` is kept until it ends.
+pub async fn piped(mut child: ToolChild, holding: impl Send + 'static) -> Result<Response> {
     // A file made to seem endless stops here.
     let mut output = child.stdout.take().ok_or_else(cannot)?.take(MOST);
     // Waiting for the first piece lets a failure answer with an error instead of silence.
@@ -174,15 +187,12 @@ pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Respo
             piece = next_piece(&mut output).await;
         }
         drop(child); // Stops FFmpeg if it is still running.
-        drop(permit);
-        drop(counted);
+        drop(holding);
     });
     let body = stream::unfold(receive, async |mut receive| {
         let piece = receive.recv().await?;
         Some((Ok::<_, std::io::Error>(piece), receive))
     });
     let headers = [(header::CONTENT_TYPE, "audio/mpeg"), (header::CACHE_CONTROL, "private, no-store")];
-    let mut response = (headers, Body::from_stream(body)).into_response();
-    response.extensions_mut().insert(Media::file(&file, true));
-    Ok(response)
+    Ok((headers, Body::from_stream(body)).into_response())
 }

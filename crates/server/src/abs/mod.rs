@@ -20,6 +20,7 @@ mod socket;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::State;
 use axum::extract::{FromRequestParts, Query};
 use axum::http::request::Parts;
 use axum::http::{Method, StatusCode, header};
@@ -98,7 +99,12 @@ pub fn routes() -> Router<Shared> {
         .route("/healthcheck", get(async || DONE))
         .route("/status", get(account::status))
         // The web client has a page at the same address.
-        .route("/login", post(account::login).get(crate::web::client))
+        .route(
+            "/login",
+            post(account::login).get(|State(app): State<Shared>, uri: axum::http::Uri| {
+                crate::web::client(uri, app.nodes.origins().into())
+            }),
+        )
         .route("/logout", post(account::logout))
         .route("/auth/refresh", post(account::refresh))
         .route("/api/authorize", post(account::authorize))

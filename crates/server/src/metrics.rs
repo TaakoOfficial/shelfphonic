@@ -89,6 +89,7 @@ async fn count(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
     let counts = status.is_success()
         && route.as_deref().is_some_and(|r| {
             !(r.starts_with("/management/")
+                || r.starts_with("/node/")
                 || r.starts_with("/health/")
                 || r == "/metrics"
                 || r == "/api/v1/instance"
@@ -277,6 +278,28 @@ async fn render(app: &App) -> Result<String> {
         "Audio conversions allowed at once.",
         app.config.max_transcodes,
     );
+    // Nothing unless there are nodes. Their names are the administrator's, not a client's.
+    let nodes = app.nodes.status();
+    if !nodes.is_empty() {
+        type Value = fn(&crate::nodes::NodeStatus) -> u64;
+        let families: [(&str, &str, &str, Value); 3] = [
+            ("shelfphonic_node_up", "gauge", "Whether a streaming node checked in lately.", |n| {
+                u64::from(n.healthy)
+            }),
+            ("shelfphonic_node_transfers", "gauge", "What a streaming node is sending.", |n| {
+                n.transfers as u64
+            }),
+            ("shelfphonic_node_sent_bytes_total", "counter", "Bytes a streaming node has sent.", |n| {
+                n.sent_bytes
+            }),
+        ];
+        for (name, kind, help, value) in families {
+            family(&mut out, name, kind, help);
+            for node in &nodes {
+                let _ = writeln!(out, "{name}{{node=\"{}\"}} {}", node.name, value(node));
+            }
+        }
+    }
     single(
         &mut out,
         "shelfphonic_database_bytes",

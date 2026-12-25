@@ -5,7 +5,7 @@ use axum::body::Body as HttpBody;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use shelfphonic_media::cover::{self, CoverSize};
-use shelfphonic_storage::{ByteRange, ObjectKey, StorageError};
+use shelfphonic_storage::{ByteRange, ObjectKey, ObjectMeta, StorageError, StorageProvider};
 
 use crate::App;
 use crate::catalog;
@@ -127,7 +127,28 @@ pub async fn serve(
         .map_err(storage_error)?;
     let key = ObjectKey::new(file.path.clone()).map_err(AppError::internal)?;
     let meta = storage.stat(&key).await.map_err(storage_error)?;
-    let etag = format!("\"{:x}-{:x}\"", meta.size, meta.modified_ms);
+    let mut response =
+        send(storage.as_ref(), &key, meta.size, &etag(&meta), &file.format, kind, request).await?;
+    if response.status().is_success() {
+        response.extensions_mut().insert(Media::file(&file, false));
+    }
+    Ok(response)
+}
+
+pub fn etag(meta: &ObjectMeta) -> String {
+    format!("\"{:x}-{:x}\"", meta.size, meta.modified_ms)
+}
+
+/// One file of `size` bytes, with the headers that let it be fetched in parts.
+pub async fn send(
+    storage: &dyn StorageProvider,
+    key: &ObjectKey,
+    size: u64,
+    etag: &str,
+    format: &str,
+    kind: &str,
+    request: &HeaderMap,
+) -> Result<Response> {
     let get = |name| request.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
 
     let mut headers = HeaderMap::new();
@@ -136,33 +157,31 @@ pub async fn serve(
         Ok(())
     };
     set(header::ACCEPT_RANGES, "bytes")?;
-    set(header::ETAG, &etag)?;
+    set(header::ETAG, etag)?;
     set(header::CACHE_CONTROL, "private, no-cache")?;
 
     // If-Range: a resumed download must not splice two versions of a file together.
     let range = get(header::RANGE).filter(|_| get(header::IF_RANGE).is_none_or(|v| v == etag));
-    let (status, part) = match parse_range(range, meta.size) {
-        Requested::Whole if get(header::IF_NONE_MATCH) == Some(etag.as_str()) => {
+    let (status, part) = match parse_range(range, size) {
+        Requested::Whole if get(header::IF_NONE_MATCH) == Some(etag) => {
             return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
         }
         Requested::Whole => (StatusCode::OK, None),
         Requested::Part(range) => (StatusCode::PARTIAL_CONTENT, Some(range)),
         Requested::Unsatisfiable => {
-            set(header::CONTENT_RANGE, &format!("bytes */{}", meta.size))?;
+            set(header::CONTENT_RANGE, &format!("bytes */{}", size))?;
             return Ok((StatusCode::RANGE_NOT_SATISFIABLE, headers).into_response());
         }
     };
-    set(header::CONTENT_TYPE, content_type(&file.format))?;
+    set(header::CONTENT_TYPE, content_type(format))?;
     set(header::CONTENT_DISPOSITION, &disposition(kind, key.file_name()))?;
-    let length = part.map_or(meta.size, |r| r.end - r.start);
+    let length = part.map_or(size, |r| r.end - r.start);
     set(header::CONTENT_LENGTH, &length.to_string())?;
     if let Some(range) = part {
-        set(header::CONTENT_RANGE, &format!("bytes {}-{}/{}", range.start, range.end - 1, meta.size))?;
+        set(header::CONTENT_RANGE, &format!("bytes {}-{}/{}", range.start, range.end - 1, size))?;
     }
-    let stream = storage.read(&key, part).await.map_err(storage_error)?;
-    let mut response = (status, headers, HttpBody::from_stream(stream)).into_response();
-    response.extensions_mut().insert(Media::file(&file, false));
-    Ok(response)
+    let stream = storage.read(key, part).await.map_err(storage_error)?;
+    Ok((status, headers, HttpBody::from_stream(stream)).into_response())
 }
 
 #[cfg(test)]

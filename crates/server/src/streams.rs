@@ -54,11 +54,13 @@ struct Accounts {
 pub struct Streams(Arc<Accounts>);
 
 /// A place held, to send something under.
+#[derive(Clone)]
 pub struct Held {
     streams: Streams,
     key: Key,
     /// Only for an account with a limit, whose responses can be cut off.
     gone: Option<Arc<AtomicBool>>,
+    joined: bool,
 }
 
 /// One thing on one sign-in of one account.
@@ -148,13 +150,13 @@ impl Streams {
         };
         let key = Key::of(viewer, thing);
         self.note(key.clone(), &viewer.username, now);
-        Ok(Held { streams: self.clone(), key, gone })
+        Ok(Held { streams: self.clone(), key, gone, joined: false })
     }
 
     /// For something that is sent without taking a place: it is counted towards what already
     /// plays on this sign-in, and is nothing of its own.
     pub fn joining(&self, viewer: &Viewer, thing: &str) -> Held {
-        Held { streams: self.clone(), key: Key::of(viewer, thing), gone: None }
+        Held { streams: self.clone(), key: Key::of(viewer, thing), gone: None, joined: true }
     }
 
     fn note(&self, key: Key, username: &str, now: Instant) {
@@ -294,34 +296,60 @@ fn drop_slot(slots: &mut Vec<Slot>, at: usize) -> Slot {
 }
 
 impl Held {
-    /// The response, sent for as long as the place is held, and counted.
-    pub fn over(self, response: Response) -> Response {
-        let Held { streams, key, gone } = self;
-        let media = response.extensions().get::<Media>().cloned();
-        if let Some(media) = &media
-            && let Some(playback) = streams.activity().get_mut(&key)
-        {
+    /// The edition or episode it is for.
+    pub fn thing(&self) -> &str {
+        &self.key.thing
+    }
+
+    /// Whether it was claimed, rather than joined to what already plays.
+    pub fn claimed(&self) -> bool {
+        !self.joined
+    }
+
+    /// Whether the place has been taken away, so that nothing more may be sent under it.
+    pub fn cut(&self) -> bool {
+        self.gone.as_ref().is_some_and(|gone| gone.load(Ordering::Relaxed))
+    }
+
+    /// Notes what is being sent, for the dashboard.
+    pub fn carries(&self, media: &Media) {
+        if let Some(playback) = self.streams.activity().get_mut(&self.key) {
             playback.media = Some(media.clone());
         }
-        if gone.is_none() && media.is_none() {
+    }
+
+    /// Counts bytes of audio sent for it.
+    pub fn sent(&self, bytes: u64) {
+        if let Some(gone) = &self.gone {
+            self.streams.heard(&self.key.user, gone);
+        }
+        if let Some(playback) = self.streams.activity().get_mut(&self.key) {
+            playback.seen = Instant::now();
+            playback.sent += bytes;
+            playback.unmeasured += bytes;
+        }
+    }
+
+    /// The response, sent for as long as the place is held, and counted.
+    pub fn over(self, response: Response) -> Response {
+        let media = response.extensions().get::<Media>().cloned();
+        if let Some(media) = &media {
+            self.carries(media);
+        }
+        if self.gone.is_none() && media.is_none() {
             return response;
         }
         tap::watch(response, move |seen| {
             match seen {
-                Seen::Asking if gone.as_ref().is_some_and(|gone| gone.load(Ordering::Relaxed)) => {
+                Seen::Asking if self.cut() => {
                     // An error, so that the player knows it was cut off and not finished.
                     return Some(std::io::Error::other("this account is playing too many things at once"));
                 }
-                Seen::Sent(bytes) => {
-                    if let Some(gone) = &gone {
-                        streams.heard(&key.user, gone);
-                    }
-                    if media.is_some()
-                        && let Some(playback) = streams.activity().get_mut(&key)
-                    {
-                        playback.seen = Instant::now();
-                        playback.sent += bytes as u64;
-                        playback.unmeasured += bytes as u64;
+                Seen::Sent(bytes) if media.is_some() => self.sent(bytes as u64),
+                // Nothing of its own to count, but the place is still in use.
+                Seen::Sent(_) => {
+                    if let Some(gone) = &self.gone {
+                        self.streams.heard(&self.key.user, gone);
                     }
                 }
                 Seen::Asking | Seen::Broke => {}
