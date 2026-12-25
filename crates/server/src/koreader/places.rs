@@ -4,9 +4,11 @@
 //! position in its own document tree, of which only the chapter means anything here; see
 //! docs/decisions/0021-koreader-sync.md.
 
+use crate::db;
+use crate::db::QueryBuilder;
 use std::sync::Arc;
 
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::FromRow;
 
 use crate::App;
 use crate::auth::Viewer;
@@ -119,7 +121,7 @@ pub struct Report {
 pub async fn report(app: &Arc<App>, viewer: &Viewer, report: Report) -> Result<i64> {
     let now = now_ms();
     let mut tx = app.db.write.begin().await?;
-    let before: Option<(String, f64, i64)> = sqlx::query_as(
+    let before: Option<(String, f64, i64)> = db::query_as(
         "SELECT progress, percentage, updated_at FROM koreader_places
          WHERE user_id = ? AND document = ? AND device_id = ?",
     )
@@ -134,10 +136,13 @@ pub async fn report(app: &Arc<App>, viewer: &Viewer, report: Report) -> Result<i
     {
         return Ok(*at);
     }
-    sqlx::query(
-        "INSERT OR REPLACE INTO koreader_places
+    db::query(
+        "INSERT INTO koreader_places
            (user_id, document, device_id, device, progress, percentage, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, document, device_id) DO UPDATE SET device = excluded.device,
+           progress = excluded.progress, percentage = excluded.percentage,
+           updated_at = excluded.updated_at, forgotten = FALSE",
     )
     .bind(&viewer.user_id)
     .bind(&report.document)
@@ -149,10 +154,10 @@ pub async fn report(app: &Arc<App>, viewer: &Viewer, report: Report) -> Result<i
     .execute(&mut *tx)
     .await?;
     if before.is_none() {
-        sqlx::query(
+        db::query(
             "DELETE FROM koreader_places WHERE user_id = ?1 AND (document, device_id) IN
                (SELECT document, device_id FROM koreader_places WHERE user_id = ?1
-                ORDER BY updated_at DESC LIMIT -1 OFFSET ?2)",
+                ORDER BY updated_at DESC LIMIT 9223372036854775807 OFFSET ?2)",
         )
         .bind(&viewer.user_id)
         .bind(PER_USER)
@@ -178,9 +183,9 @@ pub async fn report(app: &Arc<App>, viewer: &Viewer, report: Report) -> Result<i
 
 /// The newest place from a device, the web reader or an app, in terms KOReader understands.
 pub async fn latest(db: &Db, viewer: &Viewer, document: &str) -> Result<Option<Stored>> {
-    let reported: Option<Stored> = sqlx::query_as(
+    let reported: Option<Stored> = db::query_as(
         "SELECT device_id, device, progress, percentage, updated_at FROM koreader_places
-         WHERE user_id = ? AND document = ? AND forgotten = 0 ORDER BY updated_at DESC LIMIT 1",
+         WHERE user_id = ? AND document = ? AND NOT forgotten ORDER BY updated_at DESC LIMIT 1",
     )
     .bind(&viewer.user_id)
     .bind(document)
@@ -188,7 +193,7 @@ pub async fn latest(db: &Db, viewer: &Viewer, document: &str) -> Result<Option<S
     .await?;
     let mut newest = reported;
     for target in targets(db, viewer, document).await? {
-        let here: Option<(String, f64, bool, i64)> = sqlx::query_as(
+        let here: Option<(String, f64, bool, i64)> = db::query_as(
             "SELECT location, fraction, app_location IS NOT NULL, updated_at FROM reading
              WHERE user_id = ? AND edition_id = ? AND (fraction > 0 OR finished OR app_location IS NOT NULL)",
         )
@@ -223,9 +228,9 @@ pub async fn latest(db: &Db, viewer: &Viewer, document: &str) -> Result<Option<S
 
 /// Applies what was already reported about a book that has just been identified.
 pub(super) async fn catch_up(app: &Arc<App>, content: &str, name: &str) -> Result<()> {
-    let waiting: Vec<(String, String)> = sqlx::query_as(
+    let waiting: Vec<(String, String)> = db::query_as(
         "SELECT DISTINCT user_id, document FROM koreader_places
-         WHERE document IN (?, ?) AND forgotten = 0 LIMIT ?",
+         WHERE document IN (?, ?) AND NOT forgotten LIMIT ?",
     )
     .bind(content)
     .bind(name)
@@ -234,9 +239,9 @@ pub(super) async fn catch_up(app: &Arc<App>, content: &str, name: &str) -> Resul
     .await?;
     for (user_id, document) in waiting {
         let Some(viewer) = app.auth.viewer(&user_id).await? else { continue };
-        let newest: Option<Stored> = sqlx::query_as(
+        let newest: Option<Stored> = db::query_as(
             "SELECT device_id, device, progress, percentage, updated_at FROM koreader_places
-             WHERE user_id = ? AND document = ? AND forgotten = 0 ORDER BY updated_at DESC LIMIT 1",
+             WHERE user_id = ? AND document = ? AND NOT forgotten ORDER BY updated_at DESC LIMIT 1",
         )
         .bind(&user_id)
         .bind(&document)
@@ -251,8 +256,8 @@ pub(super) async fn catch_up(app: &Arc<App>, content: &str, name: &str) -> Resul
 
 /// The person forgot their place in a book: devices are no longer told of it.
 pub async fn forget(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<()> {
-    sqlx::query(
-        "UPDATE koreader_places SET forgotten = 1 WHERE user_id = ?1 AND document IN
+    db::query(
+        "UPDATE koreader_places SET forgotten = TRUE WHERE user_id = ?1 AND document IN
            (SELECT k.content FROM koreader_files k JOIN media_files f ON f.id = k.file_id
             WHERE f.edition_id = ?2
             UNION SELECT k.name FROM koreader_files k JOIN media_files f ON f.id = k.file_id

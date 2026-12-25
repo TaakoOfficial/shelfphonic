@@ -1,5 +1,6 @@
 //! Reads feeds and brings the stored episodes up to date.
 
+use crate::db;
 use std::collections::HashSet;
 use std::sync::Weak;
 use std::time::Duration;
@@ -125,7 +126,7 @@ struct Known {
 
 pub(super) async fn apply(app: &App, id: &str, read: Read) -> Result<()> {
     let Read { feed, etag, last_modified } = read;
-    let known: Known = sqlx::query_as(
+    let known: Known = db::query_as(
         "SELECT auto_download, keep, artwork_url, cover_hash, refreshed_at FROM podcasts WHERE id = ?",
     )
     .bind(id)
@@ -137,7 +138,7 @@ pub(super) async fn apply(app: &App, id: &str, read: Read) -> Result<()> {
         Some(url) if changed => artwork(app, url).await,
         _ => None,
     };
-    let guids: HashSet<String> = sqlx::query_scalar("SELECT guid FROM episodes WHERE podcast_id = ?")
+    let guids: HashSet<String> = db::query_scalar("SELECT guid FROM episodes WHERE podcast_id = ?")
         .bind(id)
         .fetch_all(&app.db.read)
         .await?
@@ -147,7 +148,7 @@ pub(super) async fn apply(app: &App, id: &str, read: Read) -> Result<()> {
     // Newest first, as the parser leaves them.
     let mut new = Vec::new();
     let mut tx = app.db.write.begin().await?;
-    let updated = sqlx::query(
+    let updated = db::query(
         "UPDATE podcasts SET title = ?2, author = ?3, description = ?4, site_url = ?5, artwork_url = ?6,
                 etag = ?7, last_modified = ?8, checked_at = ?9, refreshed_at = ?9, last_error = NULL
          WHERE id = ?1",
@@ -167,7 +168,7 @@ pub(super) async fn apply(app: &App, id: &str, read: Read) -> Result<()> {
         return Err(not_found());
     }
     if let Some(image) = image {
-        sqlx::query("UPDATE podcasts SET cover_hash = ?2, cover_width = ?3, cover_height = ?4 WHERE id = ?1")
+        db::query("UPDATE podcasts SET cover_hash = ?2, cover_width = ?3, cover_height = ?4 WHERE id = ?1")
             .bind(id)
             .bind(image.hash)
             .bind(i64::from(image.width))
@@ -177,7 +178,18 @@ pub(super) async fn apply(app: &App, id: &str, read: Read) -> Result<()> {
     }
     for episode in &feed.episodes {
         let new_row = new_id();
-        sqlx::query(
+        // Stored before identifiers were shortened: renamed, so that it keeps its progress.
+        let before =
+            episode.uncut_guid.as_ref().filter(|g| guids.contains(*g) && !guids.contains(&episode.guid));
+        if let Some(before) = before {
+            db::query("UPDATE episodes SET guid = ?3 WHERE podcast_id = ?1 AND guid = ?2")
+                .bind(id)
+                .bind(before)
+                .bind(&episode.guid)
+                .execute(&mut *tx)
+                .await?;
+        }
+        db::query(
             "INSERT INTO episodes (id, podcast_id, guid, title, notes, audio_url, audio_type, size,
                     duration_ms, published_at, season, number, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
@@ -201,14 +213,14 @@ pub(super) async fn apply(app: &App, id: &str, read: Read) -> Result<()> {
         .bind(now)
         .execute(&mut *tx)
         .await?;
-        if !guids.contains(&episode.guid) {
+        if before.is_none() && !guids.contains(&episode.guid) {
             new.push(new_row);
         }
     }
-    sqlx::query(
+    db::query(
         "DELETE FROM episodes WHERE id IN (
              SELECT id FROM episodes WHERE podcast_id = ?1 ORDER BY published_at DESC, created_at DESC
-             LIMIT -1 OFFSET ?2)
+             LIMIT 9223372036854775807 OFFSET ?2)
            AND download = 'none'
            AND NOT EXISTS (SELECT 1 FROM episode_progress WHERE episode_id = episodes.id)
            AND NOT EXISTS (SELECT 1 FROM episode_sessions WHERE episode_id = episodes.id)",
@@ -240,7 +252,7 @@ pub(super) async fn apply(app: &App, id: &str, read: Read) -> Result<()> {
 /// Reads a podcast's feed again. The error says why it could not be read.
 pub async fn refresh(app: &App, id: &str) -> Result<std::result::Result<(), String>> {
     let (url, etag, last_modified): (String, Option<String>, Option<String>) =
-        sqlx::query_as("SELECT feed_url, etag, last_modified FROM podcasts WHERE id = ?")
+        db::query_as("SELECT feed_url, etag, last_modified FROM podcasts WHERE id = ?")
             .bind(id)
             .fetch_optional(&app.db.read)
             .await?
@@ -248,7 +260,7 @@ pub async fn refresh(app: &App, id: &str) -> Result<std::result::Result<(), Stri
     match read(app, &url, etag.as_deref(), last_modified.as_deref()).await {
         Ok(Some(found)) => apply(app, id, found).await?,
         Ok(None) => {
-            sqlx::query(
+            db::query(
                 "UPDATE podcasts SET checked_at = ?2, refreshed_at = ?2, last_error = NULL WHERE id = ?1",
             )
             .bind(id)
@@ -257,7 +269,7 @@ pub async fn refresh(app: &App, id: &str) -> Result<std::result::Result<(), Stri
             .await?;
         }
         Err(why) => {
-            sqlx::query("UPDATE podcasts SET checked_at = ?2, last_error = ?3 WHERE id = ?1")
+            db::query("UPDATE podcasts SET checked_at = ?2, last_error = ?3 WHERE id = ?1")
                 .bind(id)
                 .bind(now_ms())
                 .bind(&why)
@@ -272,10 +284,10 @@ pub async fn refresh(app: &App, id: &str) -> Result<std::result::Result<(), Stri
 /// The feed that has waited longest, among those never read and those due again.
 async fn due(app: &App) -> Result<Option<String>> {
     let every = i64::try_from(app.config.podcast_refresh_minutes).unwrap_or(i64::MAX);
-    Ok(sqlx::query_scalar(
+    Ok(db::query_scalar(
         "SELECT id FROM podcasts
          WHERE checked_at IS NULL OR (?1 > 0 AND ?2 - checked_at >= ?1 * 60000)
-         ORDER BY checked_at, created_at LIMIT 1",
+         ORDER BY checked_at NULLS FIRST, created_at LIMIT 1",
     )
     .bind(every)
     .bind(now_ms())
@@ -294,7 +306,7 @@ pub async fn work(app: Weak<App>) {
                 if let Err(error) = refresh(&app, &id).await {
                     tracing::warn!(podcast = %id, %error, "cannot refresh a podcast");
                     // Stamped anyway, so that one broken podcast cannot hold up the rest.
-                    let _ = sqlx::query("UPDATE podcasts SET checked_at = ? WHERE id = ?")
+                    let _ = db::query("UPDATE podcasts SET checked_at = ? WHERE id = ?")
                         .bind(now_ms())
                         .bind(&id)
                         .execute(&app.db.write)

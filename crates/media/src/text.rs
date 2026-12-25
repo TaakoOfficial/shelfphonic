@@ -13,6 +13,22 @@ pub fn clean(raw: &str) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// The most bytes of a name or title that is indexed. PostgreSQL refuses index entries
+/// much larger than two of these, so what is sorted or matched by is kept within it.
+pub const MAX_KEY: usize = 1_000;
+
+/// `text` up to the last whole character within `bytes`.
+pub fn cut(mut text: String, bytes: usize) -> String {
+    if text.len() > bytes {
+        let mut end = bytes;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    text
+}
+
 /// Splits a credit line. Commas are ambiguous ("Le Guin, Ursula K."), so they separate
 /// people only when every piece looks like a full name, and not like "Ursula K.".
 pub fn split_people(raw: &str) -> Vec<String> {
@@ -37,17 +53,20 @@ pub fn fold(text: &str) -> String {
 
 /// Sort key for a person: "Mary Shelley" -> "shelley, mary".
 pub fn sort_name(name: &str) -> String {
-    if name.contains(',') {
-        return fold(name);
-    }
-    match name.rsplit_once(' ') {
-        Some((rest, last)) => fold(&format!("{last}, {rest}")),
-        None => fold(name),
-    }
+    let key = match name.rsplit_once(' ') {
+        Some((rest, last)) if !name.contains(',') => fold(&format!("{last}, {rest}")),
+        _ => fold(name),
+    };
+    // Taking accents apart can make text several times as long.
+    cut(key, MAX_KEY)
 }
 
 /// Sort key for a title. A leading English article moves to the end: "hobbit, the".
 pub fn sort_title(title: &str) -> String {
+    cut(title_key(title), MAX_KEY)
+}
+
+fn title_key(title: &str) -> String {
     for article in ["The ", "A ", "An "] {
         if let Some((head, rest)) = title.split_at_checked(article.len())
             && head.eq_ignore_ascii_case(article)
@@ -62,7 +81,7 @@ pub fn sort_title(title: &str) -> String {
 /// Case- and punctuation-insensitive form used to recognise the same name twice.
 pub fn name_key(name: &str) -> String {
     let key: String = name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
-    if key.is_empty() { name.trim().to_owned() } else { key }
+    cut(if key.is_empty() { name.trim().to_owned() } else { key }, MAX_KEY)
 }
 
 /// The first plausible year in a date-like string.

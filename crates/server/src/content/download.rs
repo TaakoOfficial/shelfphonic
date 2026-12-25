@@ -5,12 +5,14 @@
 //! folder of its own that did not exist before. Nothing that was already there is opened
 //! for writing, renamed or removed.
 
+use crate::db;
+use crate::db::Conn;
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, SqliteConnection};
+use sqlx::FromRow;
 use tokio::io::AsyncWriteExt;
 use utoipa::ToSchema;
 
@@ -51,7 +53,7 @@ pub struct Destination {
 
 /// The libraries a person can see; those without a folder only for an administrator.
 pub async fn destinations(app: &App, viewer: &Viewer) -> Result<Vec<Destination>> {
-    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+    let rows: Vec<(String, String, Option<String>)> = db::query_as(
         "SELECT id, name, added_books_folder FROM libraries
          WHERE ?1 OR id IN (SELECT library_id FROM user_libraries WHERE user_id = ?2)
          ORDER BY name",
@@ -75,7 +77,7 @@ pub async fn destinations(app: &App, viewer: &Viewer) -> Result<Vec<Destination>
 /// The folders of libraries on this computer, with the library of each.
 async fn library_folders(app: &App) -> Result<Vec<(String, PathBuf)>> {
     let rows: Vec<(String, String)> =
-        sqlx::query_as("SELECT library_id, path FROM storage_locations WHERE provider = 'local'")
+        db::query_as("SELECT library_id, path FROM storage_locations WHERE provider = 'local'")
             .fetch_all(&app.db.write)
             .await?;
     Ok(rows.into_iter().map(|(library, path)| (library, PathBuf::from(path))).collect())
@@ -85,7 +87,7 @@ async fn library_folders(app: &App) -> Result<Vec<(String, PathBuf)>> {
 /// has been checked as a library folder is. One outside the library's folders becomes one
 /// of them, so that scans find what is put there.
 pub async fn set_destination(app: &App, library_id: &str, folder: Option<String>) -> Result<bool> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM libraries WHERE id = ?)")
+    let exists: bool = db::query_scalar("SELECT EXISTS (SELECT 1 FROM libraries WHERE id = ?)")
         .bind(library_id)
         .fetch_one(&app.db.write)
         .await?;
@@ -116,7 +118,7 @@ pub async fn set_destination(app: &App, library_id: &str, folder: Option<String>
     }
     let mut tx = app.db.write.begin().await?;
     if add && let Some(folder) = &folder {
-        sqlx::query(
+        db::query(
             "INSERT INTO storage_locations (id, library_id, provider, path, created_at)
              VALUES (?, ?, 'local', ?, ?)",
         )
@@ -127,7 +129,7 @@ pub async fn set_destination(app: &App, library_id: &str, folder: Option<String>
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query("UPDATE libraries SET added_books_folder = ? WHERE id = ?")
+    db::query("UPDATE libraries SET added_books_folder = ? WHERE id = ?")
         .bind(folder)
         .bind(library_id)
         .execute(&mut *tx)
@@ -146,7 +148,7 @@ fn no_folder() -> AppError {
 
 /// The chosen folder of a library, if it is still there and still part of the library.
 async fn destination(app: &App, library_id: &str) -> Result<PathBuf> {
-    let folder: Option<String> = sqlx::query_scalar("SELECT added_books_folder FROM libraries WHERE id = ?")
+    let folder: Option<String> = db::query_scalar("SELECT added_books_folder FROM libraries WHERE id = ?")
         .bind(library_id)
         .fetch_optional(&app.db.write)
         .await?
@@ -185,7 +187,7 @@ async fn destination(app: &App, library_id: &str) -> Result<PathBuf> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum DownloadState {
     Queued,
     Downloading,
@@ -217,14 +219,14 @@ pub struct QueuedBook {
 
 /// Your own, or for an administrator everyone's.
 pub async fn list(app: &App, viewer: &Viewer) -> Result<Vec<QueuedBook>> {
-    Ok(sqlx::query_as(
+    Ok(db::query_as(
         "SELECT d.id, d.provider, d.item_id, d.title, d.authors, d.library_id, l.name AS library_name,
                 u.username AS requested_by, d.state, d.error, d.bytes, d.files_done, d.files_total,
                 d.created_at
          FROM content_downloads d
          JOIN libraries l ON l.id = d.library_id
          LEFT JOIN users u ON u.id = d.requested_by
-         WHERE d.hidden = 0 AND (?1 OR d.requested_by = ?2 AND (?3 OR d.library_id IN
+         WHERE NOT d.hidden AND (?1 OR d.requested_by = ?2 AND (?3 OR d.library_id IN
                (SELECT library_id FROM user_libraries WHERE user_id = ?2)))
          ORDER BY d.created_at DESC, d.id DESC LIMIT 100",
     )
@@ -245,8 +247,8 @@ pub struct NewDownload {
     pub library_id: String,
 }
 
-async fn limits(db: &mut SqliteConnection, viewer: &Viewer, about: &About) -> Result<()> {
-    let (all, own, today, own_today): (i64, i64, i64, i64) = sqlx::query_as(
+async fn limits(db: &mut Conn, viewer: &Viewer, about: &About) -> Result<()> {
+    let (all, own, today, own_today): (i64, i64, i64, i64) = db::query_as(
         "SELECT COUNT(*) FILTER (WHERE state IN ('queued', 'downloading')),
                 COUNT(*) FILTER (WHERE state IN ('queued', 'downloading') AND requested_by = ?1),
                 COUNT(*) FILTER (WHERE provider = ?2 AND (state = 'queued' OR started_at > ?3)),
@@ -294,7 +296,7 @@ pub async fn queue(app: &App, viewer: &Viewer, new: NewDownload) -> Result<Strin
     limits(&mut *app.db.write.acquire().await?, viewer, about).await?;
     // The title and authors are the source's word, not the browser's.
     let plan = provider.plan(&new.item_id).await?;
-    let earlier: Vec<(DownloadState, Option<String>)> = sqlx::query_as(
+    let earlier: Vec<(DownloadState, Option<String>)> = db::query_as(
         "SELECT state, folder FROM content_downloads
          WHERE provider = ? AND item_id = ? AND library_id = ? AND state IN ('queued', 'downloading', 'done')",
     )
@@ -317,7 +319,7 @@ pub async fn queue(app: &App, viewer: &Viewer, new: NewDownload) -> Result<Strin
     let mut tx = app.db.write.begin().await?;
     limits(&mut tx, viewer, about).await?;
     let id = new_id();
-    sqlx::query(
+    db::query(
         "INSERT INTO content_downloads
              (id, provider, item_id, title, authors, library_id, requested_by, files_total, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -345,12 +347,12 @@ pub async fn queue(app: &App, viewer: &Viewer, new: NewDownload) -> Result<Strin
 /// Cancels a download that has not finished, or takes a finished one off the list. Books
 /// that were added stay.
 pub async fn dismiss(app: &App, viewer: &Viewer, id: &str) -> Result<()> {
-    let done = sqlx::query(
+    let done = db::query(
         "UPDATE content_downloads
-         SET hidden = CASE WHEN state IN ('queued', 'downloading') THEN 0 ELSE 1 END,
+         SET hidden = CASE WHEN state IN ('queued', 'downloading') THEN FALSE ELSE TRUE END,
              finished_at = COALESCE(finished_at, ?4),
              state = CASE WHEN state IN ('queued', 'downloading') THEN 'cancelled' ELSE state END
-         WHERE id = ?1 AND hidden = 0 AND (?2 OR requested_by = ?3)",
+         WHERE id = ?1 AND NOT hidden AND (?2 OR requested_by = ?3)",
     )
     .bind(id)
     .bind(viewer.is_admin())
@@ -387,7 +389,7 @@ struct Waiting {
 }
 
 async fn claim(app: &App) -> Result<Option<Waiting>> {
-    Ok(sqlx::query_as(
+    Ok(db::query_as(
         "UPDATE content_downloads SET state = 'downloading', started_at = ?
          WHERE id = (SELECT id FROM content_downloads WHERE state = 'queued' ORDER BY created_at, id LIMIT 1)
          RETURNING id, provider, item_id, library_id, requested_by",
@@ -434,15 +436,13 @@ fn because(why: impl Into<String>) -> Stopped {
 
 /// Notes how far a download is. False once it is no longer wanted.
 async fn note(app: &App, id: &str, bytes: u64, files_done: usize) -> bool {
-    sqlx::query(
-        "UPDATE content_downloads SET bytes = ?, files_done = ? WHERE id = ? AND state = 'downloading'",
-    )
-    .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
-    .bind(i64::try_from(files_done).unwrap_or(i64::MAX))
-    .bind(id)
-    .execute(&app.db.write)
-    .await
-    .is_ok_and(|done| done.rows_affected() == 1)
+    db::query("UPDATE content_downloads SET bytes = ?, files_done = ? WHERE id = ? AND state = 'downloading'")
+        .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
+        .bind(i64::try_from(files_done).unwrap_or(i64::MAX))
+        .bind(id)
+        .execute(&app.db.write)
+        .await
+        .is_ok_and(|done| done.rows_affected() == 1)
 }
 
 fn begins_well(kind: FileKind, start: &[u8]) -> bool {
@@ -567,9 +567,9 @@ async fn clear_staging(folder: &Path, id: &str) {
 
 /// Whether whoever asked may still add to that library. It may be hours since they did.
 async fn still_allowed(app: &App, job: &Waiting) -> Result<bool> {
-    Ok(sqlx::query_scalar(
+    Ok(db::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM usable_accounts u WHERE u.id = ?1 AND (u.role = 'admin'
-           OR u.can_add_books = 1 AND (u.all_libraries = 1 OR EXISTS
+           OR u.can_add_books AND (u.all_libraries OR EXISTS
               (SELECT 1 FROM user_libraries WHERE user_id = u.id AND library_id = ?2))))",
     )
     .bind(&job.requested_by)
@@ -636,7 +636,7 @@ async fn fetch_book(app: &App, job: &Waiting, folder: &Path) -> std::result::Res
     tokio::fs::rename(&work, &target).await?;
     // Remembered, so that it counts towards a storage limit even once no library holds it.
     if let Some(path) = target.to_str() {
-        let noted = sqlx::query("INSERT OR IGNORE INTO added_folders (path) VALUES (?)")
+        let noted = db::query("INSERT INTO added_folders (path) VALUES (?) ON CONFLICT DO NOTHING")
             .bind(path)
             .execute(&app.db.write)
             .await;
@@ -692,7 +692,7 @@ async fn download(weak: &Weak<App>, app: &App, job: Waiting) -> Result<()> {
         Err(Stopped::Unwanted) => return Ok(()),
     };
     // Where someone cancelled at the last moment, the book is here all the same, and says so.
-    sqlx::query(
+    db::query(
         "UPDATE content_downloads SET state = ?2, error = ?3, folder = ?4, finished_at = ?5
          WHERE id = ?1 AND (state = 'downloading' OR ?2 = 'done')",
     )
@@ -712,7 +712,7 @@ async fn download(weak: &Weak<App>, app: &App, job: Waiting) -> Result<()> {
 /// Puts downloads cut off by a restart back in the queue, without what they had fetched.
 async fn recover(app: &App) -> Result<()> {
     let cut: Vec<(String, String)> =
-        sqlx::query_as("SELECT id, library_id FROM content_downloads WHERE state = 'downloading'")
+        db::query_as("SELECT id, library_id FROM content_downloads WHERE state = 'downloading'")
             .fetch_all(&app.db.write)
             .await?;
     for (id, library) in cut {
@@ -720,17 +720,17 @@ async fn recover(app: &App) -> Result<()> {
             clear_staging(&folder, &id).await;
         }
     }
-    sqlx::query("UPDATE content_downloads SET state = 'queued' WHERE state = 'downloading'")
+    db::query("UPDATE content_downloads SET state = 'queued' WHERE state = 'downloading'")
         .execute(&app.db.write)
         .await?;
     Ok(())
 }
 
 async fn forget_old(app: &App) -> Result<()> {
-    sqlx::query(
+    db::query(
         "DELETE FROM content_downloads
          WHERE state IN ('failed', 'cancelled') AND finished_at < ?1
-            OR hidden = 1 AND finished_at < ?1",
+            OR hidden AND finished_at < ?1",
     )
     .bind(now_ms() - KEEP_MS)
     .execute(&app.db.write)

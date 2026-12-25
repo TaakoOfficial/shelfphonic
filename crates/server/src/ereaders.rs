@@ -4,6 +4,7 @@
 //! All that can be known of a sending is whether the mail server accepted it. What the
 //! device's service does with it afterwards is not reported back.
 
+use crate::db;
 use std::sync::Weak;
 
 use futures::StreamExt;
@@ -57,7 +58,7 @@ pub struct Ereaders {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum SendState {
     Queued,
     Sending,
@@ -91,7 +92,7 @@ fn not_set_up() -> AppError {
 }
 
 pub async fn devices(app: &App, viewer: &Viewer) -> Result<Ereaders> {
-    let devices = sqlx::query_as(
+    let devices = db::query_as(
         "SELECT id, name, address, created_at FROM ereader_devices WHERE user_id = ? ORDER BY created_at, id",
     )
     .bind(&viewer.user_id)
@@ -117,7 +118,7 @@ pub async fn add_device(app: &App, viewer: &Viewer, name: &str, address: &str) -
         })?
         .to_string();
     let device = Ereader { id: new_id(), name, address, created_at: now_ms() };
-    let added = sqlx::query(
+    let added = db::query(
         "INSERT INTO ereader_devices (id, user_id, name, address, created_at)
          SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM ereader_devices WHERE user_id = ?2) < ?6",
     )
@@ -142,7 +143,7 @@ pub async fn add_device(app: &App, viewer: &Viewer, name: &str, address: &str) -
 }
 
 pub async fn remove_device(app: &App, viewer: &Viewer, id: &str) -> Result<()> {
-    let gone = sqlx::query("DELETE FROM ereader_devices WHERE id = ? AND user_id = ?")
+    let gone = db::query("DELETE FROM ereader_devices WHERE id = ? AND user_id = ?")
         .bind(id)
         .bind(&viewer.user_id)
         .execute(&app.db.write)
@@ -151,7 +152,7 @@ pub async fn remove_device(app: &App, viewer: &Viewer, id: &str) -> Result<()> {
 }
 
 pub async fn history(app: &App, viewer: &Viewer) -> Result<Vec<Sending>> {
-    Ok(sqlx::query_as(
+    Ok(db::query_as(
         "SELECT id, title, device, state, error, created_at, finished_at FROM ereader_sends
          WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
     )
@@ -215,7 +216,7 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
     app.instance.check_transfer()?;
     let settings = email::settings(app).await?.filter(|s| s.enabled).ok_or_else(not_set_up)?;
     let (device, address): (String, String) =
-        sqlx::query_as("SELECT name, address FROM ereader_devices WHERE id = ? AND user_id = ?")
+        db::query_as("SELECT name, address FROM ereader_devices WHERE id = ? AND user_id = ?")
             .bind(device_id)
             .bind(&viewer.user_id)
             .fetch_optional(&app.db.read)
@@ -225,7 +226,7 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
     let book = book(app, viewer, edition_id, max).await?;
     check_kindle(&address, &book.file.format)?;
     let now = now_ms();
-    sqlx::query("DELETE FROM ereader_sends WHERE created_at < ?")
+    db::query("DELETE FROM ereader_sends WHERE created_at < ?")
         .bind(now - KEPT_MS)
         .execute(&app.db.write)
         .await?;
@@ -239,7 +240,7 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
         finished_at: None,
     };
     // Counted and inserted in one statement, so that requests sent at once can't pass the limit.
-    let added = sqlx::query(
+    let added = db::query(
         "INSERT INTO ereader_sends (id, user_id, edition_id, title, device, address, state, created_at)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, 'queued', ?7
          WHERE (SELECT COUNT(*) FROM ereader_sends WHERE user_id = ?2 AND created_at > ?7 - ?8) < ?9
@@ -271,10 +272,7 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
         ));
     }
     if !app.mail.post_book(&sending.id) {
-        sqlx::query("DELETE FROM ereader_sends WHERE id = ?")
-            .bind(&sending.id)
-            .execute(&app.db.write)
-            .await?;
+        db::query("DELETE FROM ereader_sends WHERE id = ?").bind(&sending.id).execute(&app.db.write).await?;
         return Err(AppError::unavailable(
             "mail_busy",
             "Too many books are waiting to be sent. Try again shortly.",
@@ -285,7 +283,7 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
 
 /// Marks what a restart interrupted. The queue is not kept, so it will not be sent.
 pub async fn forget_interrupted(app: &App) -> Result<()> {
-    sqlx::query(
+    db::query(
         "UPDATE ereader_sends SET state = 'failed', finished_at = ?,
                 error = 'The server restarted before it was known to be sent.'
          WHERE state IN ('queued', 'sending')",
@@ -321,7 +319,7 @@ async fn read(app: &App, book: &Book) -> Result<Vec<u8>> {
 
 async fn record(app: &App, id: &str, state: SendState, error: Option<&str>) -> Result<()> {
     let finished = matches!(state, SendState::Accepted | SendState::Failed).then(now_ms);
-    sqlx::query("UPDATE ereader_sends SET state = ?, error = ?, finished_at = ? WHERE id = ?")
+    db::query("UPDATE ereader_sends SET state = ?, error = ?, finished_at = ? WHERE id = ?")
         .bind(state)
         .bind(error)
         .bind(finished)
@@ -336,7 +334,7 @@ async fn attempt(app: &App, id: &str) -> std::result::Result<(), Failure> {
     let stopped = |why: String| Failure::Refused { permanent: true, code: None, reply: why };
     let gone = |error: AppError| stopped(error.to_string());
     let (user_id, edition_id, address): (String, String, String) =
-        sqlx::query_as("SELECT user_id, edition_id, address FROM ereader_sends WHERE id = ?")
+        db::query_as("SELECT user_id, edition_id, address FROM ereader_sends WHERE id = ?")
             .bind(id)
             .fetch_one(&app.db.read)
             .await
@@ -348,7 +346,7 @@ async fn attempt(app: &App, id: &str) -> std::result::Result<(), Failure> {
         .map_err(gone)?
         .ok_or_else(|| stopped("The account can no longer be used.".into()))?;
     let kept: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ereader_devices WHERE user_id = ? AND address = ?)")
+        db::query_scalar("SELECT EXISTS (SELECT 1 FROM ereader_devices WHERE user_id = ? AND address = ?)")
             .bind(&user_id)
             .bind(&address)
             .fetch_one(&app.db.read)

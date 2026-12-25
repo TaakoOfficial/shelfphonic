@@ -1,6 +1,7 @@
 //! Telling plugins what happened, running automations, and doing the few things they may ask
 //! for in reply.
 
+use crate::db;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -134,7 +135,7 @@ async fn act(app: &App, id: &str, reply: Reply) -> Result<RunReport> {
             continue;
         }
         let library = action.get("library_id").and_then(Value::as_str).unwrap_or_default();
-        let name: Option<String> = sqlx::query_scalar("SELECT name FROM libraries WHERE id = ?")
+        let name: Option<String> = db::query_scalar("SELECT name FROM libraries WHERE id = ?")
             .bind(library)
             .fetch_optional(&app.db.read)
             .await?;
@@ -169,14 +170,14 @@ pub async fn run(app: &App, id: &str) -> Result<RunReport> {
     let row = app.plugins.row(id).await?;
     if row.permissions(&row.manifest()?).contains(&Permission::LibrariesRead) {
         let libraries: Vec<(String, String)> =
-            sqlx::query_as("SELECT id, name FROM libraries ORDER BY name").fetch_all(&app.db.read).await?;
+            db::query_as("SELECT id, name FROM libraries ORDER BY name").fetch_all(&app.db.read).await?;
         let libraries: Vec<Value> =
             libraries.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
         input = json!({ "libraries": libraries });
     }
     let reply: Reply =
         app.plugins.call_for_admin(id, "schedule.run", Permission::LibrariesScan, input).await?;
-    sqlx::query("UPDATE plugins SET last_run_at = ? WHERE id = ?")
+    db::query("UPDATE plugins SET last_run_at = ? WHERE id = ?")
         .bind(now_ms())
         .bind(id)
         .execute(&app.db.write)
@@ -190,7 +191,7 @@ async fn due(plugins: &Plugins, now: i64) -> Result<Vec<String>> {
     let mut found = Vec::new();
     for (id, manifest) in plugins.holding(Permission::LibrariesScan).await? {
         let Some(every) = manifest.every_minutes else { continue };
-        let marked = sqlx::query(
+        let marked = db::query(
             "UPDATE plugins SET last_run_at = ?1 WHERE id = ?2 AND COALESCE(last_run_at, created_at) <= ?3",
         )
         .bind(now)
@@ -251,7 +252,7 @@ mod tests {
             "manifest": 1, "id": "org.example.a", "name": "A", "version": "1", "protocols": [1],
             "kinds": ["automation"], "permissions": ["libraries.scan"], "every_minutes": 15
         });
-        sqlx::query(
+        db::query(
             "INSERT INTO plugins (id, plugin_key, address, manifest, approved, enabled, created_at)
              VALUES ('p', 'org.example.a', x'00', ?, '[\"libraries.scan\"]', 1, 0)",
         )
@@ -264,7 +265,7 @@ mod tests {
         assert_eq!(due(&plugins, quarter).await.unwrap(), ["p"]);
         assert!(due(&plugins, quarter + 1).await.unwrap().is_empty());
         assert_eq!(due(&plugins, 2 * quarter).await.unwrap(), ["p"]);
-        sqlx::query("UPDATE plugins SET enabled = 0").execute(&plugins.db.write).await.unwrap();
+        db::query("UPDATE plugins SET enabled = FALSE").execute(&plugins.db.write).await.unwrap();
         assert!(due(&plugins, 10 * quarter).await.unwrap().is_empty());
     }
 

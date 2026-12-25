@@ -4,6 +4,8 @@
 //! The server knows nothing about who sets these. See
 //! docs/decisions/0043-hosting-management.md.
 
+use crate::db;
+use crate::db::Conn;
 pub mod gate;
 mod transfer;
 pub mod usage;
@@ -11,7 +13,7 @@ pub mod usage;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, SqliteConnection};
+use sqlx::FromRow;
 use tokio::sync::watch;
 use utoipa::ToSchema;
 
@@ -109,7 +111,7 @@ impl Drop for Conversion {
 
 impl Instance {
     pub async fn load(db: Db) -> anyhow::Result<Self> {
-        let row: Row = sqlx::query_as(
+        let row: Row = db::query_as(
             "SELECT max_users, max_libraries, max_storage_bytes, monthly_transfer_bytes,
                     max_bytes_per_second, max_conversions, suspended_at, suspension_message, name,
                     accent_color, support_url, logo_hash FROM instance",
@@ -172,7 +174,7 @@ impl Instance {
         let stored = |value: Option<u64>| {
             value.map(i64::try_from).transpose().map_err(|_| invalid("A limit is too large."))
         };
-        sqlx::query(
+        db::query(
             "UPDATE instance SET max_users = ?, max_libraries = ?, max_storage_bytes = ?,
                     monthly_transfer_bytes = ?, max_bytes_per_second = ?, max_conversions = ?",
         )
@@ -191,7 +193,7 @@ impl Instance {
     pub async fn suspend(&self, message: Option<&str>) -> Result<()> {
         let message = text(message, MAX_MESSAGE, "The message is too long.")?;
         // A second request keeps the time of the first.
-        let since: i64 = sqlx::query_scalar(
+        let since: i64 = db::query_scalar(
             "UPDATE instance SET suspended_at = COALESCE(suspended_at, ?), suspension_message = ?
              RETURNING suspended_at",
         )
@@ -204,7 +206,7 @@ impl Instance {
     }
 
     pub async fn reactivate(&self) -> Result<()> {
-        sqlx::query("UPDATE instance SET suspended_at = NULL, suspension_message = NULL")
+        db::query("UPDATE instance SET suspended_at = NULL, suspension_message = NULL")
             .execute(&self.db.write)
             .await?;
         self.change(|settings| settings.suspension = None);
@@ -233,7 +235,7 @@ impl Instance {
             }
         }
         let branding = Branding { name, accent_color, support_url };
-        sqlx::query("UPDATE instance SET name = ?, accent_color = ?, support_url = ?")
+        db::query("UPDATE instance SET name = ?, accent_color = ?, support_url = ?")
             .bind(&branding.name)
             .bind(&branding.accent_color)
             .bind(&branding.support_url)
@@ -246,7 +248,7 @@ impl Instance {
     /// `None` takes the logo away. The image must have been made safe already.
     pub async fn set_logo(&self, png: Option<Vec<u8>>) -> Result<()> {
         let hash = png.as_deref().map(|png| blake3::hash(png).to_hex()[..16].to_owned());
-        sqlx::query("UPDATE instance SET logo = ?, logo_hash = ?")
+        db::query("UPDATE instance SET logo = ?, logo_hash = ?")
             .bind(png)
             .bind(&hash)
             .execute(&self.db.write)
@@ -256,7 +258,7 @@ impl Instance {
     }
 
     pub async fn logo(&self) -> Result<Vec<u8>> {
-        sqlx::query_scalar::<_, Option<Vec<u8>>>("SELECT logo FROM instance")
+        db::query_scalar::<Option<Vec<u8>>>("SELECT logo FROM instance")
             .fetch_one(&self.db.read)
             .await?
             .ok_or_else(|| AppError::not_found("logo_not_found", "There is no logo of your own."))
@@ -322,8 +324,8 @@ fn text(value: Option<&str>, most: usize, too_long: &str) -> Result<Option<Strin
 
 /// Run in the transaction that added an account, after adding it, so that requests sent at
 /// once can't pass the limit. Failing undoes the addition.
-pub async fn check_users(conn: &mut SqliteConnection) -> Result<()> {
-    let within: bool = sqlx::query_scalar(
+pub async fn check_users(conn: &mut Conn) -> Result<()> {
+    let within: bool = db::query_scalar(
         "SELECT max_users IS NULL OR (SELECT COUNT(*) FROM users) <= max_users FROM instance",
     )
     .fetch_one(conn)
@@ -339,8 +341,8 @@ pub async fn check_users(conn: &mut SqliteConnection) -> Result<()> {
 }
 
 /// The same for libraries.
-pub async fn check_libraries(conn: &mut SqliteConnection) -> Result<()> {
-    let within: bool = sqlx::query_scalar(
+pub async fn check_libraries(conn: &mut Conn) -> Result<()> {
+    let within: bool = db::query_scalar(
         "SELECT max_libraries IS NULL OR (SELECT COUNT(*) FROM libraries) <= max_libraries FROM instance",
     )
     .fetch_one(conn)

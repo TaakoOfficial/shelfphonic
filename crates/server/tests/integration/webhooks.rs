@@ -1,5 +1,6 @@
 //! Telling another address what happened.
 
+use shelfphonic_server::db;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -101,7 +102,7 @@ async fn a_test_delivery_is_signed_and_its_result_kept() {
     assert!(made["address"].as_str().unwrap().ends_with("/…"));
     assert!(!server.get("/webhooks").await.ok().to_string().contains("s3cret"));
     let stored: (Vec<u8>, Vec<u8>) =
-        sqlx::query_as("SELECT url, secret FROM webhooks").fetch_one(&server.inner.db.read).await.unwrap();
+        db::query_as("SELECT url, secret FROM webhooks").fetch_one(&server.inner.db.read).await.unwrap();
     for sealed in [stored.0, stored.1] {
         let text = String::from_utf8_lossy(&sealed).into_owned();
         assert!(!text.contains("s3cret") && !text.contains("whsec_"));

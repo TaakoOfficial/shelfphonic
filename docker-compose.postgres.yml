@@ -1,0 +1,35 @@
+# Keeps the database in PostgreSQL instead of a file. Use it together with docker-compose.yml,
+# by putting these two lines in a file named .env beside them:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.postgres.yml
+#   POSTGRES_PASSWORD=<a long random value of letters and digits>
+#
+# On Windows the separator in COMPOSE_FILE is ";". To move an installation that already has
+# books and accounts, follow docs/installation first; a new database starts empty.
+services:
+  shelfphonic:
+    environment:
+      SHELFPHONIC_DATABASE_URL: postgres://shelfphonic:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/shelfphonic
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    # Not published: only Shelfphonic reaches it, over this file's own network.
+    environment:
+      POSTGRES_USER: shelfphonic
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: shelfphonic
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, which is closed while a new database is still being made.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=shelfphonic", "--dbname=shelfphonic"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres:

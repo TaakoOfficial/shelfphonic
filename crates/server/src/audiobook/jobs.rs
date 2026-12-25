@@ -1,6 +1,7 @@
 //! A durable queue with one worker for work on audiobooks' files. A job that was running
 //! when the server stopped starts again from nothing.
 
+use crate::db;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
@@ -26,7 +27,7 @@ const LISTED: i64 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "snake_case")]
-#[sqlx(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum AudioJobKind {
     /// One M4B with chapters, details and the cover.
     Combine,
@@ -268,7 +269,7 @@ impl Queue {
                 .await?;
         }
         let waiting: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM audio_jobs WHERE state IN ('queued', 'running')")
+            db::query_scalar("SELECT COUNT(*) FROM audio_jobs WHERE state IN ('queued', 'running')")
                 .fetch_one(&self.db.write)
                 .await?;
         if waiting >= MAX_WAITING {
@@ -276,7 +277,7 @@ impl Queue {
         }
         let id = new_id();
         let options = Options { normalise: request.normalise, bitrate_kbps: request.bitrate_kbps };
-        let added = sqlx::query(
+        let added = db::query(
             "INSERT INTO audio_jobs (id, edition_id, kind, options, state, requested_by, created_at)
              VALUES (?, ?, ?, ?, 'queued', ?, ?) ON CONFLICT DO NOTHING",
         )
@@ -296,7 +297,7 @@ impl Queue {
     }
 
     async fn row(&self, id: &str) -> Result<Row> {
-        sqlx::query_as(select_job!("WHERE id = ?"))
+        db::query_as(select_job!("WHERE id = ?"))
             .bind(id)
             .fetch_optional(&self.db.write)
             .await?
@@ -305,7 +306,7 @@ impl Queue {
 
     pub async fn of_edition(&self, edition_id: &str) -> Result<Vec<AudioJob>> {
         let rows: Vec<Row> =
-            sqlx::query_as(select_job!("WHERE edition_id = ? ORDER BY created_at DESC, id DESC LIMIT ?"))
+            db::query_as(select_job!("WHERE edition_id = ? ORDER BY created_at DESC, id DESC LIMIT ?"))
                 .bind(edition_id)
                 .bind(LISTED)
                 .fetch_all(&self.db.read)
@@ -329,7 +330,7 @@ impl Queue {
             // The worker records the new state once the tool has been stopped.
             Some((current, control)) if current == id => control.request(Stop::Cancel),
             _ => {
-                sqlx::query(
+                db::query(
                     "UPDATE audio_jobs SET state = 'cancelled', finished_at = ?
                      WHERE id = ? AND state = 'queued'",
                 )
@@ -361,7 +362,7 @@ impl Queue {
 
     /// Puts jobs interrupted by a crash back in the queue, without what they had made.
     pub(crate) async fn recover(&self, app: &App) -> sqlx::Result<()> {
-        let interrupted: Vec<String> = sqlx::query_scalar(
+        let interrupted: Vec<String> = db::query_scalar(
             "UPDATE audio_jobs SET state = 'queued', progress = 0 WHERE state = 'running' RETURNING id",
         )
         .fetch_all(&self.db.write)
@@ -375,7 +376,7 @@ impl Queue {
     /// Ends a job whose result could not be recorded, so that it doesn't stay "running".
     async fn abandon(&self, app: &App, id: &str) {
         discard(&app.config.output_root(), id).await;
-        let failed = sqlx::query(
+        let failed = db::query(
             "UPDATE audio_jobs SET state = 'failed', progress = 0, finished_at = ?,
                     error = 'The result could not be saved. Try again.'
              WHERE id = ? AND state = 'running'",
@@ -395,7 +396,7 @@ impl Queue {
         if self.stopping.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        let row: Option<(String, String, AudioJobKind, String)> = sqlx::query_as(
+        let row: Option<(String, String, AudioJobKind, String)> = db::query_as(
             "UPDATE audio_jobs SET state = 'running', progress = 0, error = NULL, started_at = ?
              WHERE id = (SELECT id FROM audio_jobs WHERE state = 'queued' ORDER BY created_at, id LIMIT 1)
              RETURNING id, edition_id, kind, options",
@@ -446,7 +447,7 @@ impl Queue {
                     if now != noted && noting.is_none() {
                         noted = now;
                         noting = Some(Box::pin(
-                            sqlx::query("UPDATE audio_jobs SET progress = ? WHERE id = ?")
+                            db::query("UPDATE audio_jobs SET progress = ? WHERE id = ?")
                                 .bind(now)
                                 .bind(&job.id)
                                 .execute(&self.db.write),
@@ -472,7 +473,7 @@ impl Queue {
         let stored: Vec<Stored> =
             outputs.iter().map(|f| Stored { name: &f.name, size: f.size, path: &f.path }).collect();
         let mut running = self.running.lock().await;
-        sqlx::query(
+        db::query(
             "UPDATE audio_jobs SET state = ?, error = ?, outputs = ?, finished_at = ?,
                progress = ?
              WHERE id = ?",

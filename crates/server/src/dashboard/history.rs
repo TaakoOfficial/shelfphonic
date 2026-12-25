@@ -2,6 +2,7 @@
 
 use super::{Failure, RECENT, lock};
 use crate::App;
+use crate::db;
 use crate::db::now_ms;
 
 /// Failures kept however recent they are, so that a flood can't fill the disk.
@@ -20,8 +21,10 @@ pub async fn write(app: &App, minute: Option<(u64, u64)>) -> sqlx::Result<()> {
     if keeping && (minute.is_some() || !pending.is_empty()) {
         let mut tx = app.db.write.begin().await?;
         if let Some((sent, peak)) = minute {
-            sqlx::query(
-                "INSERT OR REPLACE INTO server_traffic (at, sent_bytes, peak_bytes_per_second) VALUES (?, ?, ?)",
+            db::query(
+                "INSERT INTO server_traffic (at, sent_bytes, peak_bytes_per_second) VALUES (?, ?, ?)
+                 ON CONFLICT (at) DO UPDATE SET sent_bytes = excluded.sent_bytes,
+                     peak_bytes_per_second = excluded.peak_bytes_per_second",
             )
             .bind(now_ms())
             .bind(i64::try_from(sent).unwrap_or(i64::MAX))
@@ -30,7 +33,7 @@ pub async fn write(app: &App, minute: Option<(u64, u64)>) -> sqlx::Result<()> {
             .await?;
         }
         for failure in &pending {
-            sqlx::query(
+            db::query(
                 "INSERT INTO server_failures (at, method, route, status, code, stream) VALUES (?, ?, ?, ?, ?, ?)",
             )
             .bind(failure.at)
@@ -42,7 +45,7 @@ pub async fn write(app: &App, minute: Option<(u64, u64)>) -> sqlx::Result<()> {
             .execute(&mut *tx)
             .await?;
         }
-        sqlx::query("DELETE FROM server_failures WHERE id <= (SELECT MAX(id) FROM server_failures) - ?")
+        db::query("DELETE FROM server_failures WHERE id <= (SELECT MAX(id) FROM server_failures) - ?")
             .bind(ROWS)
             .execute(&mut *tx)
             .await?;
@@ -55,7 +58,7 @@ pub async fn write(app: &App, minute: Option<(u64, u64)>) -> sqlx::Result<()> {
 /// is nothing to remove.
 async fn prune(app: &App) -> sqlx::Result<()> {
     let before = since(app);
-    let old: bool = sqlx::query_scalar(
+    let old: bool = db::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM server_traffic WHERE at <= ?1)
              OR EXISTS (SELECT 1 FROM server_failures WHERE at <= ?1)",
     )
@@ -66,7 +69,7 @@ async fn prune(app: &App) -> sqlx::Result<()> {
         for statement in
             ["DELETE FROM server_traffic WHERE at <= ?", "DELETE FROM server_failures WHERE at <= ?"]
         {
-            sqlx::query(statement).bind(before).execute(&app.db.write).await?;
+            db::query(statement).bind(before).execute(&app.db.write).await?;
         }
     }
     Ok(())
@@ -74,10 +77,12 @@ async fn prune(app: &App) -> sqlx::Result<()> {
 
 /// Bytes sent and the fastest interval over what is kept, or neither if nothing is.
 pub async fn traffic(app: &App) -> sqlx::Result<(Option<i64>, Option<i64>)> {
-    sqlx::query_as("SELECT SUM(sent_bytes), MAX(peak_bytes_per_second) FROM server_traffic WHERE at > ?")
-        .bind(since(app))
-        .fetch_one(&app.db.read)
-        .await
+    db::query_as(
+        "SELECT CAST(SUM(sent_bytes) AS BIGINT), MAX(peak_bytes_per_second) FROM server_traffic WHERE at > ?",
+    )
+    .bind(since(app))
+    .fetch_one(&app.db.read)
+    .await
 }
 
 /// The newest failures, and the newest of those about playing.
@@ -88,7 +93,7 @@ pub async fn failures(app: &App) -> sqlx::Result<(Vec<Failure>, Vec<Failure>)> {
     }
     write(app, None).await?;
     let select = |streams_only: bool| {
-        sqlx::query_as::<_, Failure>(
+        db::query_as::<Failure>(
             "SELECT at, method, route, status, code, stream FROM server_failures
              WHERE at > ? AND (stream OR NOT ?) ORDER BY at DESC, id DESC LIMIT ?",
         )

@@ -1,6 +1,7 @@
 //! Brings the catalog in line with storage. The rules that protect the library are in
 //! docs/architecture/overview.md.
 
+use crate::db;
 mod apply;
 mod group;
 mod read;
@@ -135,7 +136,7 @@ impl Reporter<'_> {
     async fn save(&mut self) -> Result<(), sqlx::Error> {
         self.last = Instant::now();
         let json = serde_json::to_string(&self.progress).unwrap_or_else(|_| "{}".to_owned());
-        sqlx::query("UPDATE jobs SET progress = ? WHERE id = ?")
+        db::query("UPDATE jobs SET progress = ? WHERE id = ?")
             .bind(json)
             .bind(self.job_id)
             .execute(&self.app.db.write)
@@ -161,14 +162,14 @@ async fn announce_books(app: &App, library_id: &str, report: &Reporter<'_>) -> R
     if report.created_count == 0 {
         return Ok(());
     }
-    let library: Option<String> = sqlx::query_scalar("SELECT name FROM libraries WHERE id = ?")
+    let library: Option<String> = db::query_scalar("SELECT name FROM libraries WHERE id = ?")
         .bind(library_id)
         .fetch_optional(&app.db.read)
         .await?;
     let Some(library) = library else { return Ok(()) };
     let mut books = Vec::new();
     for id in &report.created {
-        let title: Option<String> = sqlx::query_scalar("SELECT title FROM works WHERE id = ?")
+        let title: Option<String> = db::query_scalar("SELECT title FROM works WHERE id = ?")
             .bind(id)
             .fetch_optional(&app.db.read)
             .await?;
@@ -213,7 +214,7 @@ async fn scan(
     report: &mut Reporter<'_>,
 ) -> Result<(), ScanError> {
     let locations: Vec<Location> =
-        sqlx::query_as("SELECT id, provider, path FROM storage_locations WHERE library_id = ? ORDER BY id")
+        db::query_as("SELECT id, provider, path FROM storage_locations WHERE library_id = ? ORDER BY id")
             .bind(&request.library_id)
             .fetch_all(&app.db.read)
             .await?;
@@ -407,7 +408,7 @@ async fn scan(
         problems.push(format!("{refused} book(s) weren't added: the storage limit is reached."));
     }
     if problems.is_empty() {
-        sqlx::query("UPDATE libraries SET last_scan_at = ? WHERE id = ?")
+        db::query("UPDATE libraries SET last_scan_at = ? WHERE id = ?")
             .bind(now_ms())
             .bind(&request.library_id)
             .execute(&app.db.write)
@@ -434,14 +435,14 @@ fn same_files(known: &Known, found: &FoundEdition) -> bool {
 
 async fn load_known(app: &App, library_id: &str) -> Result<Vec<Known>, sqlx::Error> {
     type Row = (String, String, String, String, String, EditionStatus, bool, Option<String>);
-    let rows: Vec<Row> = sqlx::query_as(
+    let rows: Vec<Row> = db::query_as(
         "SELECT e.id, e.work_id, e.location_id, e.root_path, e.fingerprint, e.status, e.work_pinned, e.sidecar
          FROM editions e JOIN storage_locations l ON l.id = e.location_id WHERE l.library_id = ?",
     )
     .bind(library_id)
     .fetch_all(&app.db.read)
     .await?;
-    let files: Vec<(String, String, i64, i64)> = sqlx::query_as(
+    let files: Vec<(String, String, i64, i64)> = db::query_as(
         "SELECT f.edition_id, f.path, f.size, f.modified_ms
          FROM media_files f JOIN storage_locations l ON l.id = f.location_id WHERE l.library_id = ?",
     )
@@ -518,7 +519,7 @@ async fn list(
 }
 
 async fn set_location_status(app: &App, id: &str, error: Option<&str>) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE storage_locations SET status = ?, last_error = ?, checked_at = ? WHERE id = ?")
+    db::query("UPDATE storage_locations SET status = ?, last_error = ?, checked_at = ? WHERE id = ?")
         .bind(if error.is_some() { "offline" } else { "online" })
         .bind(error)
         .bind(now_ms())
@@ -538,7 +539,7 @@ async fn mark_missing(app: &App, known: &[Known], vanished: &HashSet<&str>) -> R
         return Ok(0);
     }
     let ids = serde_json::to_string(&ids).unwrap_or_else(|_| "[]".to_owned());
-    let done = sqlx::query(
+    let done = db::query(
         "UPDATE editions SET status = 'missing', missing_since = ?
          WHERE status = 'present' AND id IN (SELECT value FROM json_each(?))",
     )

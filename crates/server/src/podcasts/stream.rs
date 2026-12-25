@@ -1,6 +1,7 @@
 //! Plays an episode: from the server's copy if there is one, and otherwise passed on from
 //! where the feed says it is. A listener never connects there themselves.
 
+use crate::db;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -81,7 +82,7 @@ struct Source {
 }
 
 pub async fn stream(app: &App, viewer: &Viewer, episode_id: &str, request: &HeaderMap) -> Result<Response> {
-    let source: Source = sqlx::query_as(
+    let source: Source = db::query_as(
         "SELECT podcast_id, audio_url, audio_type, download = 'done' AS downloaded FROM episodes WHERE id = ?",
     )
     .bind(episode_id)

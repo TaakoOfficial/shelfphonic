@@ -1,5 +1,6 @@
 //! Plugins: the example one run for real, and stand-ins that misbehave.
 
+use shelfphonic_server::db;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -130,7 +131,7 @@ async fn the_example_plugin_works_once_approved_and_not_before() {
     assert_eq!(again["secret"], Value::Null);
     assert!(!server.get("/plugins").await.ok().to_string().contains(&secret));
     let stored: (Vec<u8>, Vec<u8>) =
-        sqlx::query_as("SELECT secret, address FROM plugins").fetch_one(&server.inner.db.read).await.unwrap();
+        db::query_as("SELECT secret, address FROM plugins").fetch_one(&server.inner.db.read).await.unwrap();
     assert!(!String::from_utf8_lossy(&stored.0).contains("plsec_"));
     assert!(!String::from_utf8_lossy(&stored.1).contains("127.0.0.1"));
 
@@ -170,7 +171,7 @@ async fn the_example_plugin_works_once_approved_and_not_before() {
     assert_eq!(server.delete(&format!("/plugins/{id}")).await.status, StatusCode::NO_CONTENT);
     assert_eq!(server.get("/plugins").await.ok(), json!([]));
     server.post(&format!("/plugins/{id}/test"), json!({})).await.fails(404, "plugin_not_found");
-    let audit: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'plugin.%'")
+    let audit: Vec<String> = db::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'plugin.%'")
         .fetch_all(&server.inner.db.read)
         .await
         .unwrap();

@@ -1,5 +1,7 @@
 //! Accounts, sessions and tokens. The only module that reads password hashes.
 
+use crate::db;
+use crate::db::Conn;
 pub mod api_keys;
 pub mod app_passwords;
 mod ceremonies;
@@ -45,7 +47,7 @@ const ROTATION_GRACE_MS: i64 = 30_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Role {
     Admin,
     User,
@@ -174,6 +176,7 @@ pub struct Auth {
 #[derive(FromRow)]
 struct Candidate {
     id: String,
+    username: String,
     password_hash: String,
     is_active: bool,
     two_factor: bool,
@@ -255,9 +258,7 @@ impl Auth {
     }
 
     pub async fn needs_setup(&self) -> Result<bool> {
-        Ok(!sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)")
-            .fetch_one(&self.db.read)
-            .await?)
+        Ok(!db::query_scalar::<bool>("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(&self.db.read).await?)
     }
 
     /// Creates the first administrator. Only one caller can ever succeed.
@@ -269,9 +270,9 @@ impl Auth {
         let username = check_username(username)?;
         let hash = self.hash_password(password).await?;
         let (id, now) = (new_id(), now_ms());
-        let created = sqlx::query(
+        let created = db::query(
             "INSERT INTO users (id, username, password_hash, role, can_edit, created_at, updated_at)
-             SELECT ?1, ?2, ?3, 'admin', 1, ?4, ?4 WHERE NOT EXISTS (SELECT 1 FROM users)",
+             SELECT ?1, ?2, ?3, 'admin', TRUE, ?4, ?4 WHERE NOT EXISTS (SELECT 1 FROM users)",
         )
         .bind(&id)
         .bind(username)
@@ -351,8 +352,8 @@ impl Auth {
             self.refused.fetch_add(1, Ordering::Relaxed);
             return Err(AppError::too_many_attempts());
         }
-        Ok(sqlx::query_as(
-            "SELECT id, password_hash,
+        let found: Option<Candidate> = db::query_as(
+            "SELECT id, username, password_hash,
                     EXISTS (SELECT 1 FROM usable_accounts a WHERE a.id = users.id) AS is_active,
                     EXISTS (SELECT 1 FROM totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)
                         AS two_factor
@@ -360,7 +361,10 @@ impl Auth {
         )
         .bind(username)
         .fetch_optional(&self.db.read)
-        .await?)
+        .await?;
+        // PostgreSQL also matches names holding invisible or look-alike characters. Failed
+        // tries are counted by the name typed, so only the name itself may reach an account.
+        Ok(found.filter(|found| same_name(&found.username, username)))
     }
 
     /// Unknown accounts cost the same work, so timing does not reveal which exist.
@@ -406,7 +410,7 @@ impl Auth {
         let mut hash = account.password_hash.clone();
         if Passwords::is_outdated(&account.password_hash) {
             let upgraded = self.passwords.hash(password).await?;
-            let done = sqlx::query("UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?")
+            let done = db::query("UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?")
                 .bind(&upgraded)
                 .bind(&account.id)
                 .bind(&account.password_hash)
@@ -460,12 +464,12 @@ impl Auth {
             }
         }
         let mut tx = self.db.write.begin().await?;
-        sqlx::query("DELETE FROM sessions WHERE expires_at < ?1 OR revoked_at < ?1 - 86400000")
+        db::query("DELETE FROM sessions WHERE expires_at < ?1 OR revoked_at < ?1 - 86400000")
             .bind(now)
             .execute(&mut *tx)
             .await?;
         // A passkey verifies its holder itself; the other two need the code where there is one.
-        let made = sqlx::query(
+        let made = db::query(
             "INSERT INTO sessions (id, user_id, refresh_hash, client_name, ip, created_at,
                                    rotated_at, last_used_at, expires_at, signed_in_with)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6, ?7,
@@ -527,7 +531,7 @@ impl Auth {
         }
         let (presented, now) = (token_hash(token), now_ms());
         let mut tx = self.db.write.begin().await?;
-        let row: Row = sqlx::query_as(
+        let row: Row = db::query_as(
             "SELECT s.id, s.user_id, s.refresh_hash, s.rotated_at, s.rotation_seen
              FROM sessions s JOIN usable_accounts u ON u.id = s.user_id
              WHERE (s.refresh_hash = ?1 OR s.previous_refresh_hash = ?1)
@@ -542,7 +546,7 @@ impl Auth {
         let is_current = row.refresh_hash == presented;
         // If nobody has used the replacement, its reply was lost on the way.
         if !is_current && row.rotation_seen && now - row.rotated_at > ROTATION_GRACE_MS {
-            sqlx::query("UPDATE sessions SET revoked_at = ? WHERE id = ?")
+            db::query("UPDATE sessions SET revoked_at = ? WHERE id = ?")
                 .bind(now)
                 .bind(&row.id)
                 .execute(&mut *tx)
@@ -555,10 +559,10 @@ impl Auth {
         let refresh = random_token()?;
         // `rotated_at` moves only for the current token, so the grace period cannot be
         // extended by replaying the old one.
-        sqlx::query(
+        db::query(
             "UPDATE sessions SET refresh_hash = ?2, previous_refresh_hash = ?3,
                     rotated_at = CASE WHEN ?4 THEN ?5 ELSE rotated_at END,
-                    last_used_at = ?5, expires_at = ?6, ip = ?7, rotation_seen = 0
+                    last_used_at = ?5, expires_at = ?6, ip = ?7, rotation_seen = FALSE
              WHERE id = ?1",
         )
         .bind(&row.id)
@@ -591,14 +595,14 @@ impl Auth {
             .filter(|v| v.user_id == claims.sub)
             .ok_or_else(AppError::unauthorized)?;
         if !viewer.rotation_seen && claims.iat >= viewer.rotated_at / 1000 {
-            sqlx::query("UPDATE sessions SET rotation_seen = 1 WHERE id = ? AND rotated_at = ?")
+            db::query("UPDATE sessions SET rotation_seen = TRUE WHERE id = ? AND rotated_at = ?")
                 .bind(&viewer.session_id)
                 .bind(viewer.rotated_at)
                 .execute(&self.db.write)
                 .await?;
         }
         if now - viewer.last_used_at > 5 * 60 * 1000 {
-            sqlx::query("UPDATE sessions SET last_used_at = ? WHERE id = ?")
+            db::query("UPDATE sessions SET last_used_at = ? WHERE id = ?")
                 .bind(now)
                 .bind(&viewer.session_id)
                 .execute(&self.db.write)
@@ -609,7 +613,7 @@ impl Auth {
 
     /// The person behind a sign-in, with permissions as they are now. None once it has ended.
     pub async fn viewer_of(&self, session_id: &str) -> Result<Option<Viewer>> {
-        Ok(sqlx::query_as(
+        Ok(db::query_as(
             "SELECT u.id AS user_id, u.username, u.role, s.id AS session_id, u.created_at, u.can_download,
                     u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books, u.max_streams,
                     u.max_age_rating, u.allow_unrated, s.last_used_at, s.rotated_at,
@@ -629,11 +633,11 @@ impl Auth {
 
     /// An account's permissions as they are now, without it being signed in.
     pub async fn account(&self, user_id: &str) -> Result<Option<Viewer>> {
-        Ok(sqlx::query_as(
+        Ok(db::query_as(
             "SELECT id AS user_id, username, role, '' AS session_id, created_at, can_download, can_edit,
                     all_libraries, can_manage_podcasts, can_add_books, max_streams, max_age_rating,
-                    allow_unrated, 0 AS last_used_at,
-                    0 AS rotated_at, 0 AS rotation_seen,
+                    allow_unrated, CAST(0 AS BIGINT) AS last_used_at,
+                    CAST(0 AS BIGINT) AS rotated_at, FALSE AS rotation_seen,
                     ? AND role = 'admin'
                         AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)
                         AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id) AS held_back
@@ -647,7 +651,7 @@ impl Auth {
 
     /// Ends the session a refresh token belongs to. Unknown tokens are not an error.
     pub async fn logout(&self, refresh: &str) -> Result<()> {
-        sqlx::query(
+        db::query(
             "UPDATE sessions SET revoked_at = ?2
              WHERE (refresh_hash = ?1 OR previous_refresh_hash = ?1) AND revoked_at IS NULL",
         )
@@ -660,7 +664,7 @@ impl Auth {
 
     /// Ends one of a user's sessions.
     pub async fn revoke_session(&self, user_id: &str, session_id: &str) -> Result<bool> {
-        let done = sqlx::query(
+        let done = db::query(
             "UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
         )
         .bind(now_ms())
@@ -674,11 +678,11 @@ impl Auth {
     /// Ends the other sessions that something being removed had signed in.
     pub(super) async fn end_sessions_from(
         &self,
-        conn: &mut sqlx::SqliteConnection,
+        conn: &mut Conn,
         viewer: &Viewer,
         signed_in_with: &str,
     ) -> Result<()> {
-        sqlx::query(
+        db::query(
             "UPDATE sessions SET revoked_at = ?
              WHERE user_id = ? AND signed_in_with = ? AND id <> ? AND revoked_at IS NULL",
         )
@@ -737,7 +741,7 @@ impl Auth {
 
     /// Whether the account can be signed in to with a password at all.
     pub async fn has_password(&self, user_id: &str) -> Result<bool> {
-        let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+        let stored: String = db::query_scalar("SELECT password_hash FROM users WHERE id = ?")
             .bind(user_id)
             .fetch_one(&self.db.read)
             .await?;
@@ -750,13 +754,13 @@ impl Auth {
         if !self.limiter.allows(client.ip, &viewer.username) {
             return Err(AppError::too_many_attempts());
         }
-        let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+        let stored: String = db::query_scalar("SELECT password_hash FROM users WHERE id = ?")
             .bind(&viewer.user_id)
             .fetch_one(&self.db.read)
             .await?;
         if stored == NO_PASSWORD {
             let recent: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ? AND created_at > ?)")
+                db::query_scalar("SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ? AND created_at > ?)")
                     .bind(&viewer.session_id)
                     .bind(now_ms() - RECENT_MS)
                     .fetch_one(&self.db.read)
@@ -791,18 +795,18 @@ impl Auth {
             SignInMethod::Provider => ("DELETE FROM oidc_links WHERE user_id = ?", "oidc.reset"),
         };
         let mut tx = self.db.write.begin().await?;
-        let removed = sqlx::query(delete).bind(user_id).execute(&mut *tx).await?;
+        let removed = db::query(delete).bind(user_id).execute(&mut *tx).await?;
         if removed.rows_affected() == 0 {
             return Ok(false);
         }
-        sqlx::query("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
+        db::query("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
             .bind(now_ms())
             .bind(user_id)
             .execute(&mut *tx)
             .await?;
         // One may have been made by whoever is being shut out.
-        sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
-        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        db::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        db::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         audit::record(&self.db, actor, action, Some(user_id), client).await;
         Ok(true)
@@ -822,10 +826,7 @@ impl Auth {
         let mut tx = self.db.write.begin().await?;
         replace_password(&mut tx, user_id, &hash, keep_session).await?;
         if !keep_email {
-            sqlx::query("DELETE FROM account_emails WHERE user_id = ?")
-                .bind(user_id)
-                .execute(&mut *tx)
-                .await?;
+            db::query("DELETE FROM account_emails WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -834,29 +835,34 @@ impl Auth {
 
 /// Stores a new password hash and takes back everything the old one may have given out.
 async fn replace_password(
-    conn: &mut sqlx::SqliteConnection,
+    conn: &mut Conn,
     user_id: &str,
     hash: &str,
     keep_session: Option<&str>,
 ) -> Result<()> {
     let now = now_ms();
-    sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+    db::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
         .bind(hash)
         .bind(now)
         .bind(user_id)
         .execute(&mut *conn)
         .await?;
-    sqlx::query(
-        "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id IS NOT ?",
+    db::query(
+        "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id IS DISTINCT FROM ?",
     )
     .bind(now)
     .bind(user_id)
     .bind(keep_session)
     .execute(&mut *conn)
     .await?;
-    sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
-    sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
+    db::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
+    db::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
     recovery::forget_links(conn, user_id).await
+}
+
+/// Whether two user names differ at most in case.
+fn same_name(stored: &str, typed: &str) -> bool {
+    stored.to_lowercase() == typed.to_lowercase()
 }
 
 pub fn check_username(raw: &str) -> Result<&str> {

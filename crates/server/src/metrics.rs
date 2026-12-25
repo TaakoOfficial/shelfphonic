@@ -1,6 +1,7 @@
 //! Numbers for Prometheus: how much the server does and how large it is. Nothing names a
 //! person, a book or an address, and no label takes a value that a client chooses.
 
+use crate::db;
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -235,7 +236,7 @@ async fn render(app: &App) -> Result<String> {
     let _ = writeln!(out, "shelfphonic_sign_ins_total{{result=\"succeeded\"}} {succeeded}");
     let _ = writeln!(out, "shelfphonic_sign_ins_total{{result=\"refused\"}} {refused}");
 
-    let (accounts, libraries, books, offline, sessions): (i64, i64, i64, i64, i64) = sqlx::query_as(
+    let (accounts, libraries, books, offline, sessions): (i64, i64, i64, i64, i64) = db::query_as(
         "SELECT (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM libraries),
                 (SELECT COUNT(*) FROM works),
                 (SELECT COUNT(*) FROM storage_locations WHERE status = 'offline'),
@@ -255,7 +256,7 @@ async fn render(app: &App) -> Result<String> {
     }
 
     let waiting: Vec<(String, i64)> =
-        sqlx::query_as("SELECT state, COUNT(*) FROM jobs GROUP BY state").fetch_all(&app.db.read).await?;
+        db::query_as("SELECT state, COUNT(*) FROM jobs GROUP BY state").fetch_all(&app.db.read).await?;
     family(&mut out, "shelfphonic_scans", "gauge", "Unfinished scans.");
     for state in ["queued", "running", "paused"] {
         let count = waiting.iter().find(|(s, _)| s == state).map_or(0, |(_, n)| *n);
@@ -280,8 +281,8 @@ async fn render(app: &App) -> Result<String> {
         &mut out,
         "shelfphonic_database_bytes",
         "gauge",
-        "Size of the database file.",
-        tokio::fs::metadata(app.config.database_path()).await?.len(),
+        "Size of the database.",
+        app.db.size(&app.config.database_path()).await.map_err(crate::error::AppError::internal)?,
     );
     Ok(out)
 }

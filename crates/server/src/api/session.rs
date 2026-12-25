@@ -1,3 +1,4 @@
+use crate::db;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -259,7 +260,7 @@ pub struct Session {
 /// Devices signed in to your account
 #[utoipa::path(get, path = "/auth/sessions", tag = "session", responses((status = 200, body = [Session])))]
 pub async fn list_sessions(State(app): State<Shared>, viewer: Viewer) -> Result<Private<Vec<Session>>> {
-    let sessions = sqlx::query_as(
+    let sessions = db::query_as(
         "SELECT id, client_name, ip, created_at, last_used_at, id = ?1 AS current FROM sessions
          WHERE user_id = ?2 AND revoked_at IS NULL AND expires_at > ?3
          ORDER BY current DESC, last_used_at DESC",

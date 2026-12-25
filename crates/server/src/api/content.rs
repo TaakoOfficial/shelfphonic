@@ -1,5 +1,6 @@
 //! Sources of free books, and adding from them.
 
+use crate::db;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -161,7 +162,7 @@ pub async fn add(
     Body(body): Body<NewDownload>,
 ) -> Result<Private<Queued>> {
     adder(&viewer)?;
-    let visible: bool = sqlx::query_scalar(
+    let visible: bool = db::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM libraries WHERE id = ?1
            AND (?2 OR id IN (SELECT library_id FROM user_libraries WHERE user_id = ?3)))",
     )

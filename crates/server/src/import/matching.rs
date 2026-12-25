@@ -5,11 +5,13 @@
 //! leaves a choice, the way that fits most of the folder's books wins. Books that moved are
 //! looked for by identifier or title, and then their length must agree too.
 
+use crate::db;
+use crate::db::Conn;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use shelfphonic_media::text::{asin, isbn, name_key};
-use sqlx::{FromRow, SqliteConnection};
+use sqlx::FromRow;
 
 use super::source::{Item, millis};
 use crate::error::Result;
@@ -72,8 +74,8 @@ fn lengths_agree(a: i64, b: i64) -> bool {
     a.abs_diff(b) <= (a.max(b).unsigned_abs() / 200).max(2000)
 }
 
-pub async fn find(conn: &mut SqliteConnection, items: &[Item]) -> Result<Matches> {
-    let editions: Vec<Edition> = sqlx::query_as(
+pub async fn find(conn: &mut Conn, items: &[Item]) -> Result<Matches> {
+    let editions: Vec<Edition> = db::query_as(
         "SELECT e.id, e.work_id, w.library_id, l.name AS library, e.location_id, e.root_path, w.title,
                 e.duration_ms, e.isbn, e.asin, e.status = 'present' AS present
          FROM editions e JOIN works w ON w.id = e.work_id JOIN libraries l ON l.id = w.library_id
@@ -82,7 +84,7 @@ pub async fn find(conn: &mut SqliteConnection, items: &[Item]) -> Result<Matches
     .fetch_all(&mut *conn)
     .await?;
     let mut authors: HashMap<String, HashSet<String>> = HashMap::new();
-    for (work, name) in sqlx::query_as::<_, (String, String)>(
+    for (work, name) in db::query_as::<(String, String)>(
         "SELECT a.work_id, p.name FROM work_authors a JOIN people p ON p.id = a.person_id",
     )
     .fetch_all(conn)

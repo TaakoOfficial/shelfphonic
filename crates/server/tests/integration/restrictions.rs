@@ -1,6 +1,7 @@
 //! What an administrator may hold an account to: a last day, a number of things played at
 //! once, and an age rating. Mostly attempts to get around them.
 
+use shelfphonic_server::db;
 use std::io::Write as _;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -303,7 +304,7 @@ async fn ratings_are_read_from_the_files_and_hand_edits_are_kept() {
     assert_eq!(rating(&shelf.child.work).await, 16);
     let split = format!("/editions/{}/split", shelf.text.edition);
     server.post(&split, json!({})).await.ok();
-    let editions: Option<i64> = sqlx::query_scalar(
+    let editions: Option<i64> = db::query_scalar(
         "SELECT w.age_rating FROM works w JOIN editions e ON e.work_id = w.id WHERE e.id = ?",
     )
     .bind(&shelf.text.edition)

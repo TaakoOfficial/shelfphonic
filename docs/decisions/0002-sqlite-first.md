@@ -1,5 +1,8 @@
 # 0002. SQLite first, PostgreSQL when it has full parity
 
+**Since.** PostgreSQL was added with parity; see [ADR 0045](0045-postgresql.md). SQLite is still
+the default.
+
 **Decision.** Phase 1 supports SQLite only. No PostgreSQL option is present or
 advertised.
 

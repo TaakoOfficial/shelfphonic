@@ -1,5 +1,6 @@
 //! Audiobook tools, with real FFmpeg.
 
+use shelfphonic_server::db;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -291,7 +292,7 @@ async fn combines_tracks_into_one_book_and_leaves_the_originals() {
     assert_eq!(std::fs::read(&file).unwrap(), kept);
 
     // A tampered record cannot make the server send anything outside the output folder.
-    sqlx::query("UPDATE audio_jobs SET outputs = ? WHERE id = ?")
+    db::query("UPDATE audio_jobs SET outputs = ? WHERE id = ?")
         .bind(r#"[{"name":"x.m4b","size":1,"path":"../signing.key"}]"#)
         .bind(job["id"].as_str().unwrap())
         .execute(&server.inner.db.write)

@@ -1,6 +1,7 @@
 //! Works out how KOReader would identify each ebook here, so that what it reports can be
 //! matched to a book. Only while somebody has a KOReader password.
 
+use crate::db;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -87,7 +88,7 @@ async fn read(app: &App, file: &Wanting) -> Option<String> {
 /// can't be read now is tried again later.
 async fn pass(app: &Arc<App>, resting: &mut Resting) -> Result<()> {
     let wanted: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM app_passwords WHERE purpose = 'koreader')")
+        db::query_scalar("SELECT EXISTS (SELECT 1 FROM app_passwords WHERE purpose = 'koreader')")
             .fetch_one(&app.db.read)
             .await?;
     if !wanted {
@@ -97,7 +98,7 @@ async fn pass(app: &Arc<App>, resting: &mut Resting) -> Result<()> {
     // Storage that hangs is left for the rest of the pass, so that it holds up no other.
     let mut stalled = HashSet::new();
     loop {
-        let batch: Vec<Wanting> = sqlx::query_as(
+        let batch: Vec<Wanting> = db::query_as(
             "SELECT f.id, f.size, f.modified_ms, f.path, l.id AS location_id, l.provider, l.path AS root
              FROM media_files f
              JOIN editions e ON e.id = f.edition_id
@@ -132,9 +133,11 @@ async fn pass(app: &Arc<App>, resting: &mut Resting) -> Result<()> {
             resting.remove(&version);
             let name = md5_hex(file.path.rsplit('/').next().unwrap_or_default().as_bytes());
             // The file may have been removed meanwhile.
-            sqlx::query(
-                "INSERT OR REPLACE INTO koreader_files (file_id, size, modified_ms, content, name)
-                 SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM media_files WHERE id = ?1)",
+            db::query(
+                "INSERT INTO koreader_files (file_id, size, modified_ms, content, name)
+                 SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM media_files WHERE id = ?1)
+                 ON CONFLICT (file_id) DO UPDATE SET size = excluded.size,
+                   modified_ms = excluded.modified_ms, content = excluded.content, name = excluded.name",
             )
             .bind(&file.id)
             .bind(file.size)

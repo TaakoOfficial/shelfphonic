@@ -1,7 +1,9 @@
 //! What the OPDS catalogue reads beyond the ordinary book lists. Only books with an ebook
 //! in storage appear there, and as everywhere, only those the viewer may see.
 
-use sqlx::{FromRow, SqlitePool};
+use crate::db;
+use crate::db::Pool;
+use sqlx::FromRow;
 
 use super::{Builder, FileLocation, WorkSummary, push_library_scope, push_scope};
 use crate::auth::Viewer;
@@ -54,7 +56,7 @@ fn push_group(query: &mut Builder, viewer: &Viewer, group: Group, library: Optio
 
 /// One page of authors or series, and how many there are.
 pub async fn groups(
-    pool: &SqlitePool,
+    pool: &Pool,
     viewer: &Viewer,
     group: Group,
     library: Option<&str>,
@@ -72,7 +74,7 @@ pub async fn groups(
 }
 
 /// The name of an author or series that has something here for the viewer.
-pub async fn group_name(pool: &SqlitePool, viewer: &Viewer, group: Group, id: &str) -> Result<String> {
+pub async fn group_name(pool: &Pool, viewer: &Viewer, group: Group, id: &str) -> Result<String> {
     let mut query = Builder::new("SELECT g.name");
     push_group(&mut query, viewer, group, None);
     query.push(" AND g.id = ").push_bind(id.to_owned()).push(" LIMIT 1");
@@ -84,7 +86,7 @@ pub async fn group_name(pool: &SqlitePool, viewer: &Viewer, group: Group, id: &s
 }
 
 /// The libraries the viewer may see, as ids and names.
-pub async fn libraries(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<(String, String)>> {
+pub async fn libraries(pool: &Pool, viewer: &Viewer) -> Result<Vec<(String, String)>> {
     let mut query = Builder::new("SELECT l.id, l.name FROM libraries l WHERE 1 = 1");
     push_library_scope(&mut query, viewer, "l.id");
     query.push(" ORDER BY l.name, l.id");
@@ -111,12 +113,12 @@ pub struct Download {
 
 /// What a catalogue entry says beyond a summary. `works` must already be the viewer's.
 pub async fn details(
-    pool: &SqlitePool,
+    pool: &Pool,
     works: &[WorkSummary],
 ) -> Result<(Vec<Work>, Vec<Download>, Vec<(String, String)>)> {
     let ids: Vec<&str> = works.iter().map(|w| w.id.as_str()).collect();
     let ids = serde_json::to_string(&ids).map_err(AppError::internal)?;
-    let rows = sqlx::query_as(
+    let rows = db::query_as(
         "SELECT id, description, updated_at FROM works WHERE id IN (SELECT value FROM json_each(?))",
     )
     .bind(&ids)
@@ -130,7 +132,7 @@ pub async fn details(
     query.push_bind(ids.clone()).push(")) AND ").push(READABLE);
     query.push(" ORDER BY e.work_id, f.format, e.root_path, f.position");
     let downloads = query.build_query_as().fetch_all(pool).await?;
-    let genres = sqlx::query_as(
+    let genres = db::query_as(
         "SELECT x.work_id, g.name FROM work_genres x JOIN genres g ON g.id = x.genre_id
          WHERE x.work_id IN (SELECT value FROM json_each(?)) ORDER BY x.work_id, g.name",
     )
@@ -141,7 +143,7 @@ pub async fn details(
 }
 
 /// Where an ebook file is stored, if the viewer may see it. Audio is not offered here.
-pub async fn ebook_location(pool: &SqlitePool, viewer: &Viewer, file_id: &str) -> Result<FileLocation> {
+pub async fn ebook_location(pool: &Pool, viewer: &Viewer, file_id: &str) -> Result<FileLocation> {
     let mut query = Builder::new(
         "SELECT l.id AS location_id, l.provider, l.path AS root, f.path, f.format
          FROM media_files f JOIN storage_locations l ON l.id = f.location_id

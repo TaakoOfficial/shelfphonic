@@ -2,6 +2,7 @@
 //! hidden folder of the output folder and then moved, all at once, to a folder that did not
 //! exist, so that nothing is ever written over.
 
+use crate::db;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -112,37 +113,37 @@ struct Details {
 async fn details(app: &App, book: &Loaded) -> Result<Details, Failure> {
     let pool = &app.db.read;
     let (title, description, year, cover): (String, Option<String>, Option<i64>, Option<String>) =
-        sqlx::query_as("SELECT title, description, published_year, cover_hash FROM works WHERE id = ?")
+        db::query_as("SELECT title, description, published_year, cover_hash FROM works WHERE id = ?")
             .bind(&book.work_id)
             .fetch_one(pool)
             .await?;
     let (publisher, language, edition_year): (Option<String>, Option<String>, Option<i64>) =
-        sqlx::query_as("SELECT publisher, language, published_year FROM editions WHERE id = ?")
+        db::query_as("SELECT publisher, language, published_year FROM editions WHERE id = ?")
             .bind(&book.edition_id)
             .fetch_one(pool)
             .await?;
-    let authors: Vec<String> = sqlx::query_scalar(
+    let authors: Vec<String> = db::query_scalar(
         "SELECT p.name FROM work_authors a JOIN people p ON p.id = a.person_id
          WHERE a.work_id = ? ORDER BY a.position",
     )
     .bind(&book.work_id)
     .fetch_all(pool)
     .await?;
-    let narrators: Vec<String> = sqlx::query_scalar(
+    let narrators: Vec<String> = db::query_scalar(
         "SELECT p.name FROM edition_narrators n JOIN people p ON p.id = n.person_id
          WHERE n.edition_id = ? ORDER BY n.position",
     )
     .bind(&book.edition_id)
     .fetch_all(pool)
     .await?;
-    let series: Option<(String, Option<String>)> = sqlx::query_as(
+    let series: Option<(String, Option<String>)> = db::query_as(
         "SELECT s.name, w.sequence FROM work_series w JOIN series s ON s.id = w.series_id
          WHERE w.work_id = ? ORDER BY s.sort_name LIMIT 1",
     )
     .bind(&book.work_id)
     .fetch_optional(pool)
     .await?;
-    let genres: Vec<String> = sqlx::query_scalar(
+    let genres: Vec<String> = db::query_scalar(
         "SELECT g.name FROM work_genres w JOIN genres g ON g.id = w.genre_id
          WHERE w.work_id = ? ORDER BY g.name",
     )
@@ -600,7 +601,7 @@ async fn check(app: &App, book: &Loaded, progress: &Progress) -> Result<(), Fail
             // Says nothing about the file.
             Err(error) => return Err(fail(format!("{} could not be checked: {error}", file.name))),
         };
-        sqlx::query(
+        db::query(
             "INSERT INTO audio_checks (file_id, edition_id, fingerprint, hash, error, checked_at)
              VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (file_id) DO UPDATE SET edition_id = excluded.edition_id,

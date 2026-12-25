@@ -1,4 +1,5 @@
 use crate::auth::extract::ClientInfo;
+use crate::db;
 use crate::db::{Db, new_id, now_ms};
 
 /// Appends to the audit log. Failure is logged but never blocks the action itself.
@@ -9,7 +10,7 @@ pub async fn record(
     target: Option<&str>,
     client: Option<&ClientInfo>,
 ) {
-    let result = sqlx::query(
+    let result = db::query(
         "INSERT INTO audit_log (id, at, actor_id, actor_name, action, target, ip)
          VALUES (?, ?, ?, ?, ?, ?, ?)",
     )

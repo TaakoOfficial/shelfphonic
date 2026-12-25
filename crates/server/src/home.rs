@@ -3,10 +3,11 @@
 //! server's catalogue, limited to what the viewer may see.
 //! See docs/decisions/0038-home-and-recommendations.md.
 
+use crate::db;
+use crate::db::QueryBuilder;
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
-use sqlx::{QueryBuilder, Sqlite};
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -79,7 +80,7 @@ fn complete(given: impl IntoIterator<Item = Section>) -> Layout {
 }
 
 pub async fn layout(db: &Db, viewer: &Viewer) -> Result<Layout> {
-    let saved: Option<String> = sqlx::query_scalar("SELECT sections FROM home_layouts WHERE user_id = ?")
+    let saved: Option<String> = db::query_scalar("SELECT sections FROM home_layouts WHERE user_id = ?")
         .bind(&viewer.user_id)
         .fetch_optional(&db.read)
         .await?;
@@ -95,7 +96,7 @@ pub async fn save_layout(db: &Db, viewer: &Viewer, wanted: Layout) -> Result<Lay
         return Err(AppError::invalid("invalid_layout", "Each section can be listed once."));
     }
     let saved = complete(wanted.sections);
-    sqlx::query(
+    db::query(
         "INSERT INTO home_layouts (user_id, sections, updated_at) VALUES (?1, ?2, ?3)
          ON CONFLICT (user_id) DO UPDATE SET sections = excluded.sections, updated_at = excluded.updated_at",
     )
@@ -108,10 +109,7 @@ pub async fn save_layout(db: &Db, viewer: &Viewer, wanted: Layout) -> Result<Lay
 }
 
 pub async fn reset_layout(db: &Db, viewer: &Viewer) -> Result<Layout> {
-    sqlx::query("DELETE FROM home_layouts WHERE user_id = ?")
-        .bind(&viewer.user_id)
-        .execute(&db.write)
-        .await?;
+    db::query("DELETE FROM home_layouts WHERE user_id = ?").bind(&viewer.user_id).execute(&db.write).await?;
     Ok(complete([]))
 }
 
@@ -127,7 +125,7 @@ struct Mine {
 
 /// Your books that you may still see, the latest first.
 async fn mine(db: &Db, viewer: &Viewer) -> Result<Vec<Mine>> {
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT w.id, w.title, x.edition_id, x.finished FROM (
            SELECT edition_id, finished, updated_at FROM progress
            WHERE (position_ms > 0 OR finished) AND user_id = ",
@@ -201,13 +199,13 @@ async fn traits(db: &Db, kind: Trait, ids: &[&str]) -> Result<Vec<(String, Strin
         }
     };
     let ids = serde_json::to_string(ids).map_err(AppError::internal)?;
-    Ok(sqlx::query_as(sql).bind(ids).fetch_all(&db.read).await?)
+    Ok(db::query_as(sql).bind(ids).fetch_all(&db.read).await?)
 }
 
 /// Which books that you may see and can open have one of these traits. Gives the book and the
 /// trait's id, newest book first.
 async fn holders(db: &Db, viewer: &Viewer, kind: Trait, ids: &[&str]) -> Result<Vec<(String, String)>> {
-    let mut query = QueryBuilder::<Sqlite>::new(match kind {
+    let mut query = QueryBuilder::new(match kind {
         Trait::Series => {
             "SELECT w.id, x.series_id FROM work_series x JOIN works w ON w.id = x.work_id
              WHERE x.series_id IN (SELECT value FROM json_each("
@@ -425,7 +423,7 @@ pub async fn next_in_series(db: &Db, viewer: &Viewer) -> Result<Vec<NextInSeries
     }
 
     // Every book of those series that you may see, whether or not it can be opened.
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT x.series_id, w.id, w.title, x.sequence,
                 EXISTS (SELECT 1 FROM editions e WHERE e.work_id = w.id AND e.status = 'present')
          FROM work_series x JOIN works w ON w.id = x.work_id
@@ -434,7 +432,7 @@ pub async fn next_in_series(db: &Db, viewer: &Viewer) -> Result<Vec<NextInSeries
     let ids: Vec<&str> = series.keys().map(String::as_str).collect();
     query.push_bind(serde_json::to_string(&ids).map_err(AppError::internal)?).push("))");
     push_scope(&mut query, viewer);
-    query.push(" ORDER BY x.sequence_sort, w.sort_title, w.id");
+    query.push(" ORDER BY x.sequence_sort NULLS FIRST, w.sort_title, w.id");
     type Row = (String, String, String, Option<String>, bool);
     let rows: Vec<Row> = query.build_query_as().fetch_all(&db.read).await?;
     let mut members: HashMap<&str, Vec<&Row>> = HashMap::new();
@@ -560,7 +558,7 @@ pub async fn favourites(db: &Db, viewer: &Viewer) -> Result<Favourites> {
 /// Episodes published lately that you have not started, newest first.
 pub async fn new_episodes(db: &Db, viewer: &Viewer) -> Result<Vec<EpisodeDetail>> {
     let now = now_ms();
-    let ids: Vec<String> = sqlx::query_scalar(
+    let ids: Vec<String> = db::query_scalar(
         "SELECT e.id FROM episodes e
          WHERE e.published_at BETWEEN ?2 AND ?3 AND NOT EXISTS (
            SELECT 1 FROM episode_progress p WHERE p.episode_id = e.id AND p.user_id = ?1

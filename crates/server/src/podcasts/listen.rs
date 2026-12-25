@@ -1,9 +1,11 @@
 //! Each person's place in an episode, and their listening to podcasts. The rules are those
 //! of audiobooks: the newest report wins (docs/decisions/0006-progress.md).
 
+use crate::db;
+use crate::db::Conn;
 use serde::Deserialize;
 use serde_json::Value;
-use sqlx::{FromRow, SqliteConnection};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use super::no_episode;
@@ -37,15 +39,15 @@ impl EpisodeReport {
 }
 
 async fn length(db: &Db, id: &str) -> Result<Option<i64>> {
-    sqlx::query_scalar("SELECT duration_ms FROM episodes WHERE id = ?")
+    db::query_scalar("SELECT duration_ms FROM episodes WHERE id = ?")
         .bind(id)
         .fetch_optional(&db.read)
         .await?
         .ok_or_else(no_episode)
 }
 
-async fn load(conn: &mut SqliteConnection, viewer: &Viewer, id: &str) -> sqlx::Result<Option<Progress>> {
-    sqlx::query_as(
+async fn load(conn: &mut Conn, viewer: &Viewer, id: &str) -> sqlx::Result<Option<Progress>> {
+    db::query_as(
         "SELECT position_ms, finished, updated_at FROM episode_progress WHERE user_id = ? AND episode_id = ?",
     )
     .bind(&viewer.user_id)
@@ -68,7 +70,7 @@ pub async fn report(db: &Db, viewer: &Viewer, id: &str, report: EpisodeReport) -
     let measured = report.duration_ms.filter(|d| (1..=14 * DAY_MS).contains(d));
     let at = now_ms().saturating_sub(report.age_ms);
     let mut tx = db.write.begin().await?;
-    let measured_before: Option<i64> = sqlx::query_scalar::<_, Option<i64>>(
+    let measured_before: Option<i64> = db::query_scalar::<Option<i64>>(
         "SELECT duration_ms FROM episode_progress WHERE user_id = ? AND episode_id = ?",
     )
     .bind(&viewer.user_id)
@@ -81,7 +83,7 @@ pub async fn report(db: &Db, viewer: &Viewer, id: &str, report: EpisodeReport) -
     // Only a measured length may cut a position short: the feed's is often wrong.
     let position = measured.map_or(report.position_ms, |d| report.position_ms.min(d));
     let finished = report.finished.unwrap_or_else(|| is_end(position, duration));
-    sqlx::query(
+    db::query(
         "INSERT INTO episode_progress (user_id, episode_id, position_ms, finished, updated_at, started_at,
                 finished_at, duration_ms)
          VALUES (?1, ?2, ?3, ?4, ?5, ?5, CASE WHEN ?4 THEN ?5 END, ?6)
@@ -106,7 +108,7 @@ pub async fn report(db: &Db, viewer: &Viewer, id: &str, report: EpisodeReport) -
 
 pub async fn forget(db: &Db, viewer: &Viewer, id: &str) -> Result<()> {
     length(db, id).await?;
-    sqlx::query("DELETE FROM episode_progress WHERE user_id = ? AND episode_id = ?")
+    db::query("DELETE FROM episode_progress WHERE user_id = ? AND episode_id = ?")
         .bind(&viewer.user_id)
         .bind(id)
         .execute(&db.write)
@@ -140,7 +142,7 @@ pub async fn keep(db: &Db, viewer: &Viewer, heard: &Heard<'_>) -> Result<()> {
     } else {
         utc_day(updated_at)
     };
-    sqlx::query(
+    db::query(
         "INSERT INTO episode_sessions (id, user_id, episode_id, device, day, start_ms, position_ms,
                 listened_ms, started_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
@@ -175,7 +177,7 @@ pub struct Listened {
     pub id: String,
     pub edition_id: Option<String>,
     pub episode_id: Option<String>,
-    #[sqlx(json)]
+    #[sqlx(try_from = "db::Json<Value>")]
     pub device: Value,
     pub day: String,
     pub listened_ms: i64,
@@ -185,7 +187,7 @@ pub struct Listened {
 /// Books and episodes together, newest first, and how many entries there are.
 pub async fn history(db: &Db, viewer: &Viewer, limit: i64, offset: i64) -> Result<(Vec<Listened>, i64)> {
     Ok(tokio::try_join!(
-        sqlx::query_as(
+        db::query_as(
             "SELECT id, edition_id, NULL AS episode_id, device, day, listened_ms, updated_at
              FROM listening_sessions WHERE user_id = ?1 AND listened_ms > 0
              UNION ALL
@@ -197,7 +199,7 @@ pub async fn history(db: &Db, viewer: &Viewer, limit: i64, offset: i64) -> Resul
         .bind(limit)
         .bind(offset)
         .fetch_all(&db.read),
-        sqlx::query_scalar(
+        db::query_scalar(
             "SELECT (SELECT COUNT(*) FROM listening_sessions WHERE user_id = ?1 AND listened_ms > 0)
                   + (SELECT COUNT(*) FROM episode_sessions WHERE user_id = ?1 AND listened_ms > 0)",
         )
@@ -208,8 +210,8 @@ pub async fn history(db: &Db, viewer: &Viewer, limit: i64, offset: i64) -> Resul
 
 /// Milliseconds listened to books and podcasts on each calendar day, oldest first.
 pub async fn days(db: &Db, viewer: &Viewer) -> Result<Vec<(String, i64)>> {
-    Ok(sqlx::query_as(
-        "SELECT day, SUM(listened_ms) FROM (
+    Ok(db::query_as(
+        "SELECT day, CAST(SUM(listened_ms) AS BIGINT) FROM (
              SELECT day, listened_ms FROM listening_sessions WHERE user_id = ?1 AND listened_ms > 0
              UNION ALL
              SELECT day, listened_ms FROM episode_sessions WHERE user_id = ?1 AND listened_ms > 0

@@ -585,7 +585,7 @@ Administrators also have **Activity, Server**, which updates every few seconds:
 - **Bandwidth sent** now and at its peak, and the **machine**: uptime, processor, memory and disks.
 - **Storage**: whether each library folder, bucket or WebDAV server answers and how quickly, asked
   at most once a minute while the page is open, and the cache of remote files.
-- **Background work**, **database** speed and size, **stream errors** and **failed requests**.
+- **Background work**, **database** engine, speed and size, **stream errors** and **failed requests**.
 
 Only what was measured is shown. "Not measured" means the system gave no answer. In a container,
 processor and memory are those of the whole host. A bandwidth peak is the fastest five seconds.

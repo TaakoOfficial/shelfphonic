@@ -1,5 +1,6 @@
 //! The mail server's settings, how sending goes wrong, and notifications.
 
+use shelfphonic_server::db;
 use std::time::{Duration, Instant, SystemTime};
 
 use axum::http::{Method, StatusCode};
@@ -42,7 +43,7 @@ async fn only_an_administrator_sets_it_up_and_the_password_stays_hidden() {
     assert_eq!(shown["settings"]["has_password"], true);
     assert_eq!(shown["public_url"], "https://books.example.com");
     assert!(!shown.to_string().contains("smtp-secret-word"));
-    let sealed: Vec<u8> = sqlx::query_scalar("SELECT password FROM email_settings")
+    let sealed: Vec<u8> = db::query_scalar("SELECT password FROM email_settings")
         .fetch_one(&server.inner.db.read)
         .await
         .unwrap();

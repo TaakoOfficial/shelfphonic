@@ -1,10 +1,10 @@
+use crate::db::QueryBuilder;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use shelfphonic_media::cover::CoverSize;
-use sqlx::QueryBuilder;
 use utoipa::{IntoParams, ToSchema};
 
 use super::files::SizeParam;

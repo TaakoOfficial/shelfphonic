@@ -1,3 +1,4 @@
+use shelfphonic_server::db;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -454,10 +455,7 @@ async fn a_download_cut_off_by_a_restart_starts_again() {
     let id = subscribe(&server, &host.url("/feed"), json!({})).await;
     let episode = episodes(&server, &id).await[0]["id"].as_str().unwrap().to_owned();
     // As the database and the disk are left when the server dies partway.
-    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(server.data().join("shelfphonic.db"));
-    let database = sqlx::SqlitePool::connect_with(options).await.unwrap();
-    sqlx::query("UPDATE episodes SET download = 'downloading'").execute(&database).await.unwrap();
-    database.close().await;
+    db::query("UPDATE episodes SET download = 'downloading'").execute(&server.inner.db.write).await.unwrap();
     let folder = server.data().join("podcasts").join(&id);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join(format!("{episode}.part")), "half").unwrap();

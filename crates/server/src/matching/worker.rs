@@ -1,6 +1,7 @@
 //! One book at a time, behind everyone who is looking something up themselves. Each step is
 //! safe to do again, so a restart in the middle of one repeats it.
 
+use crate::db;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -33,7 +34,7 @@ struct Next {
 /// An accepted cover comes before the next lookup.
 async fn next(app: &App) -> Result<Option<Next>> {
     let now = now_ms();
-    let cover: Option<(String, String, String, i64, bool)> = sqlx::query_as(
+    let cover: Option<(String, String, String, i64, bool)> = db::query_as(
         "SELECT r.id, r.user_id, i.work_id, i.cover_id, i.cover_replace
          FROM match_items i JOIN match_runs r ON r.id = i.run_id
          WHERE i.cover_id IS NOT NULL AND r.not_before <= ?
@@ -45,7 +46,7 @@ async fn next(app: &App) -> Result<Option<Next>> {
     if let Some((run, user, work, id, replace)) = cover {
         return Ok(Some(Next { run, user, work, apply_confident: false, cover: Some((id, replace)) }));
     }
-    let item: Option<(String, String, String, bool)> = sqlx::query_as(
+    let item: Option<(String, String, String, bool)> = db::query_as(
         "SELECT r.id, r.user_id, i.work_id, r.apply_confident
          FROM match_runs r JOIN match_items i ON i.run_id = r.id
          WHERE r.state = 'looking' AND i.state = 'waiting' AND r.not_before <= ?
@@ -60,14 +61,14 @@ async fn next(app: &App) -> Result<Option<Next>> {
 /// Runs whose books are all dealt with, or were deleted, are done. Ones whose owner may no
 /// longer edit are stopped at once, even while they wait out a limit.
 async fn settle(app: &App) -> Result<()> {
-    sqlx::query(
+    db::query(
         "UPDATE match_runs SET state = 'cancelled', note = NULL WHERE state = 'looking' AND user_id IN
            (SELECT id FROM users WHERE id NOT IN (SELECT id FROM usable_accounts)
-              OR (can_edit = 0 AND role <> 'admin'))",
+              OR (NOT can_edit AND role <> 'admin'))",
     )
     .execute(&app.db.write)
     .await?;
-    sqlx::query(
+    db::query(
         "UPDATE match_runs SET state = 'done', note = NULL WHERE state = 'looking' AND NOT EXISTS
            (SELECT 1 FROM match_items i WHERE i.run_id = match_runs.id AND i.state = 'waiting')",
     )
@@ -77,7 +78,7 @@ async fn settle(app: &App) -> Result<()> {
 }
 
 async fn finish(app: &App, next: &Next, state: &str, note: Option<&str>) -> Result<()> {
-    sqlx::query(
+    db::query(
         "UPDATE match_items SET state = ?, note = ? WHERE run_id = ? AND work_id = ? AND state = 'waiting'",
     )
     .bind(state)
@@ -90,7 +91,7 @@ async fn finish(app: &App, next: &Next, state: &str, note: Option<&str>) -> Resu
 }
 
 async fn drop_cover(app: &App, next: &Next, note: Option<&str>) -> Result<()> {
-    sqlx::query("UPDATE match_items SET cover_id = NULL, note = ? WHERE run_id = ? AND work_id = ?")
+    db::query("UPDATE match_items SET cover_id = NULL, note = ? WHERE run_id = ? AND work_id = ?")
         .bind(note)
         .bind(&next.run)
         .bind(&next.work)
@@ -101,7 +102,7 @@ async fn drop_cover(app: &App, next: &Next, note: Option<&str>) -> Result<()> {
 
 /// Open Library answered, so nothing needs to wait.
 async fn answered(app: &App, run: &str) -> Result<()> {
-    sqlx::query("UPDATE match_runs SET note = NULL, attempts = 0, not_before = 0 WHERE id = ?")
+    db::query("UPDATE match_runs SET note = NULL, attempts = 0, not_before = 0 WHERE id = ?")
         .bind(run)
         .execute(&app.db.write)
         .await?;
@@ -110,7 +111,7 @@ async fn answered(app: &App, run: &str) -> Result<()> {
 
 /// Waits before asking again, or gives up on this book.
 async fn hold(app: &App, next: &Next, error: &AppError) -> Result<()> {
-    let attempts: i64 = sqlx::query_scalar("SELECT attempts FROM match_runs WHERE id = ?")
+    let attempts: i64 = db::query_scalar("SELECT attempts FROM match_runs WHERE id = ?")
         .bind(&next.run)
         .fetch_optional(&app.db.read)
         .await?
@@ -127,7 +128,7 @@ async fn hold(app: &App, next: &Next, error: &AppError) -> Result<()> {
     }
     let wait = if limited { LIMITED } else { (15_000_i64 << attempts.min(6)).min(LIMITED) };
     if limited {
-        sqlx::query(
+        db::query(
             "INSERT INTO match_pause (id, until) VALUES (1, ?)
              ON CONFLICT (id) DO UPDATE SET until = excluded.until",
         )
@@ -135,7 +136,7 @@ async fn hold(app: &App, next: &Next, error: &AppError) -> Result<()> {
         .execute(&app.db.write)
         .await?;
     }
-    sqlx::query("UPDATE match_runs SET note = ?, attempts = ?, not_before = ? WHERE id = ?")
+    db::query("UPDATE match_runs SET note = ?, attempts = ?, not_before = ? WHERE id = ?")
         .bind(error.to_string())
         .bind(if unreachable { attempts + 1 } else { attempts })
         .bind(now_ms() + wait)
@@ -158,7 +159,7 @@ async fn fetch_cover(app: &App, viewer: &Viewer, next: &Next, id: u64, replace: 
         return drop_cover(app, next, Some("The cover isn't a picture that can be used.")).await;
     };
     let _applying = app.matching.applying.lock().await;
-    let still: bool = sqlx::query_scalar(
+    let still: bool = db::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM match_items WHERE run_id = ? AND work_id = ? AND cover_id IS NOT NULL)",
     )
     .bind(&next.run)
@@ -214,7 +215,7 @@ async fn look_up(app: &App, viewer: &Viewer, next: &Next) -> Result<()> {
 
     let _applying = app.matching.applying.lock().await;
     // Stopped or discarded while the answer was on its way.
-    let still: bool = sqlx::query_scalar(
+    let still: bool = db::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM match_runs r JOIN match_items i ON i.run_id = r.id
          WHERE r.id = ? AND r.state = 'looking' AND i.work_id = ? AND i.state = 'waiting')",
     )
@@ -232,7 +233,7 @@ async fn look_up(app: &App, viewer: &Viewer, next: &Next) -> Result<()> {
     }
     let authors: Vec<String> = work.summary.authors.iter().map(|a| a.name.clone()).collect();
     let confident = confidence::certain(&known(&work, &authors), &matches) == Some(best);
-    sqlx::query("UPDATE match_items SET proposal = ?, confident = ? WHERE run_id = ? AND work_id = ?")
+    db::query("UPDATE match_items SET proposal = ?, confident = ? WHERE run_id = ? AND work_id = ?")
         .bind(serde_json::to_string(&proposal).map_err(AppError::internal)?)
         .bind(confident)
         .bind(&next.run)
@@ -257,7 +258,7 @@ async fn step(app: &App) -> Result<bool> {
         return Ok(false);
     }
     settle(app).await?;
-    let paused: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM match_pause WHERE until > ?)")
+    let paused: bool = db::query_scalar("SELECT EXISTS (SELECT 1 FROM match_pause WHERE until > ?)")
         .bind(now_ms())
         .fetch_one(&app.db.read)
         .await?;
@@ -265,7 +266,7 @@ async fn step(app: &App) -> Result<bool> {
         return Ok(false);
     }
     let Some(next) = next(app).await? else { return Ok(false) };
-    sqlx::query("UPDATE match_runs SET served_at = ? WHERE id = ?")
+    db::query("UPDATE match_runs SET served_at = ? WHERE id = ?")
         .bind(now_ms())
         .bind(&next.run)
         .execute(&app.db.write)
@@ -274,7 +275,7 @@ async fn step(app: &App) -> Result<bool> {
     let viewer = app.auth.viewer(&next.user).await?.filter(Viewer::can_edit);
     // A cover can still be queued after the run has stopped.
     let Some(viewer) = viewer else {
-        sqlx::query("UPDATE match_items SET cover_id = NULL WHERE run_id = ?")
+        db::query("UPDATE match_items SET cover_id = NULL WHERE run_id = ?")
             .bind(&next.run)
             .execute(&app.db.write)
             .await?;
@@ -304,7 +305,7 @@ async fn step(app: &App) -> Result<bool> {
         }
     }
     if tried {
-        sqlx::query(
+        db::query(
             "INSERT INTO match_tried (work_id, at) SELECT id, ? FROM works WHERE id = ?
              ON CONFLICT (work_id) DO UPDATE SET at = excluded.at",
         )

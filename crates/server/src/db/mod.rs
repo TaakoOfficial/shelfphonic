@@ -1,6 +1,10 @@
-//! Connections, migrations, backup and restore.
+//! Connections, migrations, backup and restore, on SQLite or PostgreSQL.
 
-use std::path::Path;
+mod copy;
+mod postgres;
+mod query;
+
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail, ensure};
@@ -9,14 +13,21 @@ use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
 };
 
+pub use postgres::restore as restore_postgres;
+pub use query::{
+    Conn, Executor, Json, Pool, QueryBuilder, Row, Transaction, either, query, query_as, query_scalar,
+};
+
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 #[derive(Clone)]
 pub struct Db {
     /// Read-only connections.
-    pub read: SqlitePool,
-    /// Exactly one connection, so writers queue here instead of failing with "busy".
-    pub write: SqlitePool,
+    pub read: Pool,
+    /// One writer at a time: SQLite's single connection, or on PostgreSQL the writer lock.
+    pub write: Pool,
+    /// The data folder, for copies of a PostgreSQL database.
+    data: Option<PathBuf>,
 }
 
 fn options(path: &Path) -> SqliteConnectOptions {
@@ -29,7 +40,15 @@ fn options(path: &Path) -> SqliteConnectOptions {
 }
 
 impl Db {
-    /// Opens the database, creating and migrating it as needed. An existing database is
+    /// Opens the database that `config` names.
+    pub async fn connect(config: &crate::config::Config) -> anyhow::Result<Self> {
+        match config.database_url.as_deref() {
+            Some(url) => postgres::open(url, &config.data_dir).await,
+            None => Self::open(&config.database_path()).await,
+        }
+    }
+
+    /// Opens the SQLite database, creating and migrating it as needed. An existing database is
     /// copied aside before any migration changes it.
     pub async fn open(path: &Path) -> anyhow::Result<Self> {
         let existed = path.exists();
@@ -40,12 +59,8 @@ impl Db {
             .with_context(|| format!("cannot open the database at {}", path.display()))?;
         if existed {
             let applied = applied_migrations(&write).await?;
-            let latest = MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0);
-            ensure!(
-                applied <= latest,
-                "this database was written by a newer version of Shelfphonic; \
-                 upgrade the server or restore an older backup"
-            );
+            let latest = latest();
+            ensure!(applied <= latest, NEWER);
             if applied > 0 && applied < latest {
                 let copy = path.with_extension(format!("before-migration-{latest}.db"));
                 if !copy.exists() {
@@ -60,22 +75,60 @@ impl Db {
             .max_connections(8)
             .connect_with(options(path).read_only(true).pragma("cache_size", "-4000"))
             .await?;
-        Ok(Self { read, write })
+        Ok(Self { read: Pool::Sqlite(read), write: Pool::Sqlite(write), data: None })
     }
 
+    pub fn is_postgres(&self) -> bool {
+        self.write.is_postgres()
+    }
+
+    /// Writes a verified SQLite copy of the database, whichever kind it is.
     pub async fn backup(&self, target: &Path) -> anyhow::Result<()> {
-        backup_from(&self.read, target).await
+        match &self.read {
+            Pool::Sqlite(pool) => backup_from(pool, target).await,
+            Pool::Postgres(_) | Pool::PostgresWriter(_) => postgres::backup(&self.read, target).await,
+        }
+    }
+
+    /// Looks for damage in a PostgreSQL database, which has nothing like SQLite's integrity
+    /// check: copies every row out, which reads them all, and checks the copy.
+    pub async fn check_live(&self) -> anyhow::Result<()> {
+        let data = self.data.as_deref().context("only a PostgreSQL database is checked this way")?;
+        let dir = tempfile::tempdir_in(data)?;
+        self.backup(&dir.path().join("check.db")).await
+    }
+
+    /// How many bytes the database takes: SQLite's file at `path`, or what PostgreSQL says.
+    pub async fn size(&self, path: &Path) -> anyhow::Result<u64> {
+        if !self.is_postgres() {
+            return Ok(tokio::fs::metadata(path).await?.len());
+        }
+        let bytes: i64 =
+            query_scalar("SELECT pg_database_size(current_database())").fetch_one(&self.read).await?;
+        Ok(u64::try_from(bytes)?)
     }
 
     /// Refreshes planner statistics; cheap when little has changed.
     pub async fn optimize(&self) -> sqlx::Result<()> {
-        sqlx::query("PRAGMA optimize").execute(&self.write).await.map(drop)
+        // PostgreSQL does this by itself.
+        if self.is_postgres() {
+            return Ok(());
+        }
+        query("PRAGMA optimize").execute(&self.write).await.map(drop)
     }
 
     pub async fn close(&self) {
         self.read.close().await;
         self.write.close().await;
     }
+}
+
+const NEWER: &str = "this database was written by a newer version of Shelfphonic; \
+                     upgrade the server or restore an older backup";
+
+/// The schema version this server works with.
+fn latest() -> i64 {
+    MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0)
 }
 
 async fn applied_migrations(pool: &SqlitePool) -> sqlx::Result<i64> {
@@ -90,6 +143,20 @@ async fn applied_migrations(pool: &SqlitePool) -> sqlx::Result<i64> {
 }
 
 async fn backup_from(pool: &SqlitePool, target: &Path) -> anyhow::Result<()> {
+    publish(target, async |pending: PathBuf| {
+        let name = pending.to_str().context("the backup path is not valid UTF-8")?;
+        // VACUUM INTO takes a consistent snapshot while the server keeps running.
+        sqlx::query("VACUUM INTO ?").bind(name).execute(pool).await?;
+        Ok(())
+    })
+    .await
+}
+
+/// Lets `write` fill an empty file, checks it, and only then gives it its name.
+async fn publish(
+    target: &Path,
+    write: impl AsyncFnOnce(PathBuf) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
     ensure!(!tokio::fs::try_exists(target).await?, "{} already exists", target.display());
     // Write beside the destination, so an interrupted copy never takes the final name.
     let parent = target.parent().context("expected a backup file name")?.to_owned();
@@ -98,9 +165,7 @@ async fn backup_from(pool: &SqlitePool, target: &Path) -> anyhow::Result<()> {
     })
     .await??
     .into_temp_path();
-    let name = pending.to_str().context("the backup path is not valid UTF-8")?;
-    // VACUUM INTO takes a consistent snapshot while the server keeps running.
-    sqlx::query("VACUUM INTO ?").bind(name).execute(pool).await?;
+    write(pending.to_path_buf()).await?;
     check(&pending).await.context("backup verification failed")?;
     let target = target.to_owned();
     tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
@@ -133,8 +198,7 @@ async fn check_pool(pool: &SqlitePool) -> anyhow::Result<()> {
     ensure!(broken.is_empty(), "{} rows point at records that do not exist", broken.len());
     let applied = applied_migrations(pool).await?;
     ensure!(applied > 0, "this is not a Shelfphonic database");
-    let latest = MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0);
-    ensure!(applied <= latest, "this database was written by a newer version of Shelfphonic");
+    ensure!(applied <= latest(), "this database was written by a newer version of Shelfphonic");
     Ok(())
 }
 
@@ -210,11 +274,12 @@ mod tests {
 
         let db = Db::open(&path).await?;
         let row: (String, f64, i64, Option<String>) =
-            sqlx::query_as("SELECT location, fraction, updated_at, app_location FROM reading")
+            query_as("SELECT location, fraction, updated_at, app_location FROM reading")
                 .fetch_one(&db.read)
                 .await?;
         assert_eq!(row, ("7".to_owned(), 0.35, 123, None));
-        let version = applied_migrations(&db.read).await?;
+        let Pool::Sqlite(read) = &db.read else { bail!("opened from a file") };
+        let version = applied_migrations(read).await?;
         db.close().await;
 
         let backup = path.with_extension(format!("before-migration-{version}.db"));

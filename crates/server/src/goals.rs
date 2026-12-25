@@ -1,6 +1,7 @@
 //! What a person wants to read or hear. Only the targets live here: how far they have got
 //! comes from their statistics, which hold nothing but what was recorded.
 
+use crate::db;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use utoipa::ToSchema;
@@ -21,7 +22,7 @@ pub struct Goals {
 }
 
 pub async fn get(db: &Db, viewer: &Viewer) -> Result<Goals> {
-    Ok(sqlx::query_as("SELECT books_per_year, minutes_per_day FROM goals WHERE user_id = ?")
+    Ok(db::query_as("SELECT books_per_year, minutes_per_day FROM goals WHERE user_id = ?")
         .bind(&viewer.user_id)
         .fetch_optional(&db.read)
         .await?
@@ -37,7 +38,7 @@ pub async fn set(db: &Db, viewer: &Viewer, goals: Goals) -> Result<Goals> {
             "A goal is 1 to 1,000 books a year, or 1 to 1,440 minutes a day.",
         ));
     }
-    sqlx::query(
+    db::query(
         "INSERT INTO goals (user_id, books_per_year, minutes_per_day) VALUES (?1, ?2, ?3)
          ON CONFLICT (user_id) DO UPDATE SET books_per_year = ?2, minutes_per_day = ?3",
     )

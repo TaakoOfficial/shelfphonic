@@ -1,6 +1,8 @@
 //! Passkeys (WebAuthn): adding, naming and removing them, and signing in with one instead
 //! of a username and password. The checks are webauthn-rs's. See ADR 0016.
 
+use crate::db;
+use crate::db::Conn;
 use serde::Serialize;
 use sqlx::FromRow;
 use url::{Host, Url};
@@ -91,7 +93,7 @@ impl Auth {
     }
 
     pub async fn passkeys(&self, user_id: &str) -> Result<Vec<PasskeyInfo>> {
-        Ok(sqlx::query_as(
+        Ok(db::query_as(
             "SELECT id, name, created_at, last_used_at FROM passkeys WHERE user_id = ?
              ORDER BY created_at, id",
         )
@@ -111,11 +113,10 @@ impl Auth {
     ) -> Result<(String, serde_json::Value)> {
         let webauthn = self.webauthn()?;
         self.prove(viewer, password, code, client).await?;
-        let existing: Vec<Vec<u8>> =
-            sqlx::query_scalar("SELECT credential_id FROM passkeys WHERE user_id = ?")
-                .bind(&viewer.user_id)
-                .fetch_all(&self.db.read)
-                .await?;
+        let existing: Vec<Vec<u8>> = db::query_scalar("SELECT credential_id FROM passkeys WHERE user_id = ?")
+            .bind(&viewer.user_id)
+            .fetch_all(&self.db.read)
+            .await?;
         if existing.len() as i64 >= PER_USER {
             return Err(too_many());
         }
@@ -165,7 +166,7 @@ impl Auth {
             )
         })?;
         let (id, now) = (new_id(), now_ms());
-        let added = sqlx::query(
+        let added = db::query(
             "INSERT INTO passkeys (id, user_id, name, credential_id, credential, created_at)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6
              WHERE (SELECT COUNT(*) FROM passkeys WHERE user_id = ?2) < ?7",
@@ -194,7 +195,7 @@ impl Auth {
     }
 
     pub async fn rename_passkey(&self, viewer: &Viewer, id: &str, name: &str) -> Result<()> {
-        let done = sqlx::query("UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?")
+        let done = db::query("UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?")
             .bind(check_name(name)?)
             .bind(id)
             .bind(&viewer.user_id)
@@ -206,7 +207,7 @@ impl Auth {
     /// Removes one of the caller's passkeys, unless that would leave no way to sign in.
     pub async fn remove_passkey(&self, viewer: &Viewer, id: &str, client: &ClientInfo) -> Result<()> {
         let mut tx = self.db.write.begin().await?;
-        let done = sqlx::query("DELETE FROM passkeys WHERE id = ? AND user_id = ?")
+        let done = db::query("DELETE FROM passkeys WHERE id = ? AND user_id = ?")
             .bind(id)
             .bind(&viewer.user_id)
             .execute(&mut *tx)
@@ -217,7 +218,7 @@ impl Auth {
         self.require_a_way_in(&mut tx, &viewer.user_id).await?;
         self.end_sessions_from(&mut tx, viewer, &format!("passkey:{id}")).await?;
         // A key made while signed in with it would outlive it.
-        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
+        db::query("DELETE FROM api_keys WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "passkey.removed", Some(id), Some(client)).await;
@@ -226,12 +227,8 @@ impl Auth {
 
     /// Refuses, before it is committed, a change after which the account could not be
     /// signed in to.
-    pub(super) async fn require_a_way_in(
-        &self,
-        conn: &mut sqlx::SqliteConnection,
-        user_id: &str,
-    ) -> Result<()> {
-        let remains: bool = sqlx::query_scalar(
+    pub(super) async fn require_a_way_in(&self, conn: &mut Conn, user_id: &str) -> Result<()> {
+        let remains: bool = db::query_scalar(
             "SELECT password_hash <> ?2
                  OR (?3 AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?1))
                  OR EXISTS (SELECT 1 FROM oidc_links l JOIN oidc_provider p
@@ -287,7 +284,7 @@ impl Auth {
         let Ok((user, credential_id)) = webauthn.identify_discoverable_authentication(credential) else {
             return Err(self.refuse_client(client, refused()).await);
         };
-        let row: Option<Row> = sqlx::query_as(
+        let row: Option<Row> = db::query_as(
             "SELECT p.id, p.user_id, u.username,
                     EXISTS (SELECT 1 FROM usable_accounts a WHERE a.id = u.id) AS is_active, p.credential
              FROM passkeys p JOIN users u ON u.id = p.user_id
@@ -316,15 +313,14 @@ impl Auth {
         }
         passkey.update_credential(&result);
         // Only if nothing else used it meanwhile, so that its counter can't go backwards.
-        let saved = sqlx::query(
-            "UPDATE passkeys SET credential = ?, last_used_at = ? WHERE id = ? AND credential = ?",
-        )
-        .bind(serde_json::to_string(&passkey).map_err(AppError::internal)?)
-        .bind(now_ms())
-        .bind(&row.id)
-        .bind(&row.credential)
-        .execute(&self.db.write)
-        .await?;
+        let saved =
+            db::query("UPDATE passkeys SET credential = ?, last_used_at = ? WHERE id = ? AND credential = ?")
+                .bind(serde_json::to_string(&passkey).map_err(AppError::internal)?)
+                .bind(now_ms())
+                .bind(&row.id)
+                .bind(&row.credential)
+                .execute(&self.db.write)
+                .await?;
         if saved.rows_affected() == 0 {
             return Err(refused());
         }

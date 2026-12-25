@@ -1,7 +1,9 @@
 //! Where each person is in each audiobook. See docs/decisions/0006-progress.md.
 
+use crate::db;
+use crate::db::{Conn, QueryBuilder};
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, QueryBuilder, SqliteConnection};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -74,12 +76,8 @@ pub async fn entries(db: &Db, viewer: &Viewer, edition_id: Option<&str>) -> Resu
     Ok(query.build_query_as().fetch_all(&db.read).await?)
 }
 
-async fn load(
-    conn: &mut SqliteConnection,
-    viewer: &Viewer,
-    edition_id: &str,
-) -> sqlx::Result<Option<Progress>> {
-    sqlx::query_as(
+async fn load(conn: &mut Conn, viewer: &Viewer, edition_id: &str) -> sqlx::Result<Option<Progress>> {
+    db::query_as(
         "SELECT position_ms, finished, updated_at FROM progress WHERE user_id = ? AND edition_id = ?",
     )
     .bind(&viewer.user_id)
@@ -121,7 +119,7 @@ pub async fn record(db: &Db, viewer: &Viewer, edition_id: &str, moment: Moment) 
     let position = moment.position_ms.or(known.map(|k| k.position_ms)).unwrap_or(0).max(0);
     let position = if duration > 0 { position.min(duration) } else { position };
     let finished = moment.finished.unwrap_or_else(|| is_end(position, duration));
-    sqlx::query(
+    db::query(
         "INSERT INTO progress (user_id, edition_id, position_ms, finished, updated_at, started_at, finished_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?5, CASE WHEN ?4 THEN ?5 END)
          ON CONFLICT (user_id, edition_id) DO UPDATE SET position_ms = excluded.position_ms,
@@ -163,8 +161,8 @@ pub enum Brought {
 
 /// Stores a position from another server. The newest wins, as for any other, except that a
 /// position at the very start gives way: opening a book for a moment saves one.
-pub async fn bring(conn: &mut SqliteConnection, user_id: &str, past: &Past<'_>) -> Result<Brought> {
-    let done = sqlx::query(
+pub async fn bring(conn: &mut Conn, user_id: &str, past: &Past<'_>) -> Result<Brought> {
+    let done = db::query(
         "INSERT INTO progress (user_id, edition_id, position_ms, finished, updated_at, started_at, finished_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (user_id, edition_id) DO UPDATE SET position_ms = excluded.position_ms,
@@ -186,18 +184,17 @@ pub async fn bring(conn: &mut SqliteConnection, user_id: &str, past: &Past<'_>) 
     if done.rows_affected() == 1 {
         return Ok(Brought::Saved);
     }
-    let here: i64 =
-        sqlx::query_scalar("SELECT updated_at FROM progress WHERE user_id = ? AND edition_id = ?")
-            .bind(user_id)
-            .bind(past.edition_id)
-            .fetch_one(conn)
-            .await?;
+    let here: i64 = db::query_scalar("SELECT updated_at FROM progress WHERE user_id = ? AND edition_id = ?")
+        .bind(user_id)
+        .bind(past.edition_id)
+        .fetch_one(conn)
+        .await?;
     Ok(if here == past.at { Brought::AlreadyHere } else { Brought::NewerHere })
 }
 
 pub async fn forget(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<()> {
     catalog::edition_length(&db.read, viewer, edition_id).await?;
-    sqlx::query("DELETE FROM progress WHERE user_id = ? AND edition_id = ?")
+    db::query("DELETE FROM progress WHERE user_id = ? AND edition_id = ?")
         .bind(&viewer.user_id)
         .bind(edition_id)
         .execute(&db.write)

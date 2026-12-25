@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::Method;
 use serde_json::{Value, json};
-use sqlx::{QueryBuilder, Sqlite};
+use shelfphonic_server::db::{self, QueryBuilder};
 
 use super::support::{Server, audio, epub};
 
@@ -109,7 +109,7 @@ fn word(mut n: u64) -> String {
 /// Writes books straight into the database; scanning 100,000 files is not what is timed.
 async fn fill(server: &Server, library: &str, books: u64) {
     let db = &server.inner.db.write;
-    let location: String = sqlx::query_scalar("SELECT id FROM storage_locations WHERE library_id = ?")
+    let location: String = db::query_scalar("SELECT id FROM storage_locations WHERE library_id = ?")
         .bind(library)
         .fetch_one(db)
         .await
@@ -124,7 +124,7 @@ async fn fill(server: &Server, library: &str, books: u64) {
         };
         let author = |n: u64| format!("{} {}", word(40_000 + n % 5_000), word(90_000 + n % 5_000));
 
-        let mut works = QueryBuilder::<Sqlite>::new(
+        let mut works = QueryBuilder::new(
             "INSERT INTO works (seq, id, library_id, title, sort_title, author_sort, created_at, updated_at) ",
         );
         works.push_values(batch, |mut row, &n| {
@@ -139,7 +139,7 @@ async fn fill(server: &Server, library: &str, books: u64) {
         });
         works.build().execute(&mut *tx).await.unwrap();
 
-        let mut editions = QueryBuilder::<Sqlite>::new(
+        let mut editions = QueryBuilder::new(
             "INSERT INTO editions (id, work_id, location_id, root_path, kind, size, fingerprint, created_at, updated_at) ",
         );
         editions.push_values(batch, |mut row, &n| {
@@ -155,16 +155,31 @@ async fn fill(server: &Server, library: &str, books: u64) {
         });
         editions.build().execute(&mut *tx).await.unwrap();
 
-        let mut index =
-            QueryBuilder::<Sqlite>::new("INSERT INTO works_fts (rowid, title, people, series, other) ");
-        index.push_values(batch, |mut row, &n| {
-            row.push_bind(n as i64 + 1)
-                .push_bind(title(n))
-                .push_bind(author(n))
-                .push_bind("")
-                .push_bind(format!("{}", 9_780_000_000_000_u64 + n));
-        });
-        index.build().execute(&mut *tx).await.unwrap();
+        let isbn = |n: u64| format!("{}", 9_780_000_000_000_u64 + n);
+        if server.inner.db.is_postgres() {
+            // These words are plain letters and digits, which PostgreSQL splits as the server does.
+            let mut index = QueryBuilder::new("INSERT INTO works_fts (rowid, doc) VALUES ");
+            for (i, &n) in batch.iter().enumerate() {
+                index.push(if i == 0 { "(" } else { ", (" }).push_bind(n as i64 + 1);
+                for (text, weight) in [(title(n), "A"), (author(n), "B"), (isbn(n), "D")] {
+                    index.push(if weight == "A" { ", " } else { " || " });
+                    index.push("setweight(to_tsvector('simple', ").push_bind(text);
+                    index.push(format!("), '{weight}')"));
+                }
+                index.push(")");
+            }
+            index.build().execute(&mut *tx).await.unwrap();
+        } else {
+            let mut index = QueryBuilder::new("INSERT INTO works_fts (rowid, title, people, series, other) ");
+            index.push_values(batch, |mut row, &n| {
+                row.push_bind(n as i64 + 1)
+                    .push_bind(title(n))
+                    .push_bind(author(n))
+                    .push_bind("")
+                    .push_bind(isbn(n));
+            });
+            index.build().execute(&mut *tx).await.unwrap();
+        }
     }
     tx.commit().await.unwrap();
 }

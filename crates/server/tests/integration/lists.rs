@@ -1,5 +1,6 @@
 use axum::http::Method;
 use serde_json::{Value, json};
+use shelfphonic_server::db;
 
 use super::support::{PASSWORD, Server, audio, epub};
 
@@ -101,10 +102,8 @@ async fn a_playlist_is_its_owners_alone() {
     // It goes with its library.
     assert!(server.delete(&format!("/libraries/{library}")).await.status.is_success());
     assert_eq!(server.send(Method::GET, "/lists", &reader, None).await.ok(), json!([]));
-    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM list_items")
-        .fetch_one(&server.inner.db.write)
-        .await
-        .unwrap();
+    let left: i64 =
+        db::query_scalar("SELECT COUNT(*) FROM list_items").fetch_one(&server.inner.db.write).await.unwrap();
     assert_eq!(left, 0);
 }
 

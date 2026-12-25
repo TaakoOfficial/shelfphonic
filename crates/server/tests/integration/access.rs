@@ -1,7 +1,7 @@
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use serde_json::json;
-use shelfphonic_server::db::now_ms;
+use shelfphonic_server::db::{self, now_ms};
 
 use crate::support::{PASSWORD, Server, epub};
 
@@ -40,6 +40,16 @@ async fn guessing_passwords_is_limited() {
 }
 
 #[tokio::test]
+async fn a_look_alike_name_reaches_no_account() {
+    let server = Server::new().await;
+    // A soft hyphen, and a fullwidth letter: PostgreSQL's collation reads both as "admin".
+    for name in ["ad\u{ad}min", "\u{ff41}dmin"] {
+        server.login(name, PASSWORD).await.fails(401, "bad_credentials");
+    }
+    server.login("AdMin", PASSWORD).await.ok();
+}
+
+#[tokio::test]
 async fn refresh_tokens_rotate_and_replay_ends_the_session() {
     let server = Server::new().await;
     let refresh = |token: String| {
@@ -57,7 +67,7 @@ async fn refresh_tokens_rotate_and_replay_ends_the_session() {
     assert_eq!(server.send(Method::GET, "/auth/me", &access, None).await.ok()["username"], "admin");
 
     // Later, the same thing means the token was stolen.
-    sqlx::query("UPDATE sessions SET rotated_at = ?")
+    db::query("UPDATE sessions SET rotated_at = ?")
         .bind(now_ms() - 60_000)
         .execute(&server.inner.db.write)
         .await

@@ -1,8 +1,10 @@
 //! Stretches of listening: what an app is playing now, and what was played and reported
 //! afterwards, by apps that were offline and by the web player.
 
+use crate::db;
+use crate::db::{Conn, QueryBuilder};
 use serde_json::{Value, json};
-use sqlx::{FromRow, QueryBuilder, SqliteConnection};
+use sqlx::FromRow;
 
 use crate::auth::{Auth, Viewer};
 use crate::catalog::{self, EditionKind, FileLocation};
@@ -18,7 +20,7 @@ pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 pub struct Session {
     pub id: String,
     pub edition_id: String,
-    #[sqlx(json)]
+    #[sqlx(try_from = "db::Json<Value>")]
     pub device: Value,
     pub player: String,
     pub day: String,
@@ -108,7 +110,7 @@ pub async fn start(
     let position =
         progress::get(db, viewer, edition_id).await?.filter(|p| !p.finished).map_or(0, |p| p.position_ms);
     let now = now_ms();
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    Ok(db::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO listening_sessions (id, user_id, edition_id, auth_session_id, device, player,
             day, start_ms, position_ms, listened_ms, started_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, 0, ?9, ?9) RETURNING {COLUMNS}"
@@ -128,7 +130,7 @@ pub async fn start(
 
 /// One of the viewer's open sessions.
 pub async fn get(db: &Db, viewer: &Viewer, id: &str) -> Result<Session> {
-    let session: Session = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let session: Session = db::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM listening_sessions
          WHERE id = ? AND user_id = ? AND closed_at IS NULL AND auth_session_id IS NOT NULL"
     )))
@@ -146,7 +148,7 @@ pub async fn get(db: &Db, viewer: &Viewer, id: &str) -> Result<Session> {
 pub async fn sync(db: &Db, viewer: &Viewer, id: &str, position_ms: i64, listened_ms: i64) -> Result<String> {
     let session = get(db, viewer, id).await?;
     let now = now_ms();
-    sqlx::query(
+    db::query(
         "UPDATE listening_sessions
          SET position_ms = ?2, listened_ms = listened_ms + ?3, updated_at = ?4 WHERE id = ?1",
     )
@@ -163,7 +165,7 @@ pub async fn sync(db: &Db, viewer: &Viewer, id: &str, position_ms: i64, listened
 
 /// Ends a session. Its address stops working.
 pub async fn close(db: &Db, viewer: &Viewer, id: &str) -> Result<()> {
-    sqlx::query(
+    db::query(
         "UPDATE listening_sessions SET closed_at = ? WHERE id = ? AND user_id = ? AND closed_at IS NULL",
     )
     .bind(now_ms())
@@ -211,7 +213,7 @@ pub async fn keep(db: &Db, viewer: &Viewer, offline: &Offline<'_>) -> Result<()>
     let day = offline.day.filter(|d| is_day(d)).map_or_else(|| utc_day(updated_at), str::to_owned);
     // The WHERE keeps one person's id from touching another's row, and an old copy of a
     // session from replacing a newer one.
-    sqlx::query(
+    db::query(
         "INSERT INTO listening_sessions (id, user_id, edition_id, device, player, day, start_ms,
             position_ms, listened_ms, started_at, updated_at, closed_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
@@ -254,7 +256,7 @@ pub async fn import(db: &Db, viewer: &Viewer, offline: Offline<'_>) -> Result<bo
 
 /// Adds finished sessions from another server; at most 1,000. Ones already here are left
 /// alone. Returns how many were added.
-pub async fn bring(conn: &mut SqliteConnection, user_id: &str, sessions: &[Offline<'_>]) -> Result<u64> {
+pub async fn bring(conn: &mut Conn, user_id: &str, sessions: &[Offline<'_>]) -> Result<u64> {
     if sessions.is_empty() {
         return Ok(0);
     }
@@ -282,7 +284,7 @@ pub async fn bring(conn: &mut SqliteConnection, user_id: &str, sessions: &[Offli
 
 /// Who is behind an open session that may stream, and what it plays.
 async fn streaming(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String)> {
-    let row: Option<(String, String)> = sqlx::query_as(
+    let row: Option<(String, String)> = db::query_as(
         "SELECT auth_session_id, edition_id FROM listening_sessions
          WHERE id = ? AND auth_session_id IS NOT NULL AND closed_at IS NULL AND updated_at > ?",
     )
@@ -298,7 +300,7 @@ async fn streaming(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String)> {
 pub async fn recording(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String, Vec<(String, i64)>)> {
     let (viewer, edition_id) = streaming(db, auth, id).await?;
     catalog::edition_length(&db.read, &viewer, &edition_id).await?;
-    let files = sqlx::query_as(
+    let files = db::query_as(
         "SELECT id, COALESCE(duration_ms, 0) FROM media_files WHERE edition_id = ? ORDER BY position",
     )
     .bind(&edition_id)
@@ -309,7 +311,7 @@ pub async fn recording(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String
 
 /// Sessions of the viewer's, open or not.
 pub async fn by_ids(db: &Db, viewer: &Viewer, ids: &[&str]) -> Result<Vec<Session>> {
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    Ok(db::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM listening_sessions
          WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))"
     )))
@@ -324,7 +326,7 @@ pub async fn by_ids(db: &Db, viewer: &Viewer, ids: &[&str]) -> Result<Vec<Sessio
 /// it is still good and may still see the book.
 pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<(Viewer, String, FileLocation)> {
     let (viewer, edition_id) = streaming(db, auth, id).await?;
-    let file: Option<String> = sqlx::query_scalar(
+    let file: Option<String> = db::query_scalar(
         "SELECT id FROM media_files WHERE edition_id = ? ORDER BY position LIMIT 1 OFFSET ?",
     )
     .bind(&edition_id)
@@ -342,8 +344,8 @@ pub struct Totals {
 
 /// Milliseconds listened on each calendar day, oldest first.
 pub async fn days(db: &Db, viewer: &Viewer) -> Result<Vec<(String, i64)>> {
-    Ok(sqlx::query_as(
-        "SELECT day, SUM(listened_ms) FROM listening_sessions
+    Ok(db::query_as(
+        "SELECT day, CAST(SUM(listened_ms) AS BIGINT) FROM listening_sessions
          WHERE user_id = ? AND listened_ms > 0 GROUP BY day ORDER BY day",
     )
     .bind(&viewer.user_id)
@@ -353,8 +355,8 @@ pub async fn days(db: &Db, viewer: &Viewer) -> Result<Vec<(String, i64)>> {
 
 /// What the viewer has listened to.
 pub async fn totals(db: &Db, viewer: &Viewer) -> Result<Totals> {
-    let editions = sqlx::query_as(
-        "SELECT edition_id, SUM(listened_ms) AS total FROM listening_sessions
+    let editions = db::query_as(
+        "SELECT edition_id, CAST(SUM(listened_ms) AS BIGINT) AS total FROM listening_sessions
          WHERE user_id = ? AND listened_ms > 0 GROUP BY edition_id ORDER BY total DESC",
     )
     .bind(&viewer.user_id)

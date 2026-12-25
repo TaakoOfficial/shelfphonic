@@ -1,6 +1,8 @@
 //! Two-step sign-in: an authenticator app, with single-use recovery codes for when it is
 //! lost. See docs/decisions/0012-two-factor.md.
 
+use crate::db;
+use crate::db::Conn;
 use qrcode::{Color, QrCode};
 use sqlx::FromRow;
 
@@ -122,7 +124,7 @@ impl Refusal {
 
 impl Auth {
     pub async fn two_factor_enabled(&self, user_id: &str) -> Result<bool> {
-        Ok(sqlx::query_scalar(
+        Ok(db::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM totp WHERE user_id = ? AND confirmed_at IS NOT NULL)",
         )
         .bind(user_id)
@@ -131,7 +133,7 @@ impl Auth {
     }
 
     pub async fn recovery_codes_left(&self, user_id: &str) -> Result<i64> {
-        Ok(sqlx::query_scalar("SELECT COUNT(*) FROM recovery_codes WHERE user_id = ?")
+        Ok(db::query_scalar("SELECT COUNT(*) FROM recovery_codes WHERE user_id = ?")
             .bind(user_id)
             .fetch_one(&self.db.read)
             .await?)
@@ -148,9 +150,9 @@ impl Auth {
         let mut secret = [0u8; 20];
         getrandom::fill(&mut secret).map_err(AppError::internal)?;
         let sealed = self.secrets.seal(&secret, &owner(&viewer.user_id)).map_err(AppError::internal)?;
-        let saved = sqlx::query(
+        let saved = db::query(
             "INSERT INTO totp (user_id, secret, created_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (user_id) DO UPDATE SET secret = ?2, created_at = ?3 WHERE confirmed_at IS NULL",
+             ON CONFLICT (user_id) DO UPDATE SET secret = ?2, created_at = ?3 WHERE totp.confirmed_at IS NULL",
         )
         .bind(&viewer.user_id)
         .bind(sealed)
@@ -182,7 +184,7 @@ impl Auth {
         };
         let mut tx = self.db.write.begin().await?;
         let pending: Option<(Vec<u8>, Option<i64>, i64)> =
-            sqlx::query_as("SELECT secret, confirmed_at, created_at FROM totp WHERE user_id = ?")
+            db::query_as("SELECT secret, confirmed_at, created_at FROM totp WHERE user_id = ?")
                 .bind(&viewer.user_id)
                 .fetch_optional(&mut *tx)
                 .await?;
@@ -201,7 +203,7 @@ impl Auth {
                 "That code isn't right. Check that your device's clock is correct, then type the newest code.",
             ));
         };
-        sqlx::query("UPDATE totp SET confirmed_at = ?, last_step = ? WHERE user_id = ?")
+        db::query("UPDATE totp SET confirmed_at = ?, last_step = ? WHERE user_id = ?")
             .bind(now)
             .bind(step)
             .bind(&viewer.user_id)
@@ -209,22 +211,20 @@ impl Auth {
             .await?;
         let codes = replace_recovery_codes(&mut tx, &viewer.user_id).await?;
         // They were signed in with a password alone.
-        sqlx::query(
-            "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id <> ?",
-        )
-        .bind(now)
-        .bind(&viewer.user_id)
-        .bind(&viewer.session_id)
-        .execute(&mut *tx)
-        .await?;
+        db::query("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id <> ?")
+            .bind(now)
+            .bind(&viewer.user_id)
+            .bind(&viewer.session_id)
+            .execute(&mut *tx)
+            .await?;
         // These need no second step either, so none made before this may stay.
-        sqlx::query("DELETE FROM app_passwords WHERE user_id = ?")
+        db::query("DELETE FROM app_passwords WHERE user_id = ?")
             .bind(&viewer.user_id)
             .execute(&mut *tx)
             .await?;
         // Nor may a passkey made with the password alone. An account with no password has
         // nothing else it could have been made with, and may have no other way in.
-        sqlx::query(
+        db::query(
             "DELETE FROM passkeys WHERE user_id = ?1
              AND (SELECT password_hash FROM users WHERE id = ?1) <> ?2",
         )
@@ -232,7 +232,7 @@ impl Auth {
         .bind(NO_PASSWORD)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
+        db::query("DELETE FROM api_keys WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "two_factor.enabled", None, Some(client)).await;
@@ -265,10 +265,7 @@ impl Auth {
         client: &ClientInfo,
     ) -> Result<()> {
         self.reauthenticate(viewer, password, code, client).await?;
-        sqlx::query("DELETE FROM totp WHERE user_id = ?")
-            .bind(&viewer.user_id)
-            .execute(&self.db.write)
-            .await?;
+        db::query("DELETE FROM totp WHERE user_id = ?").bind(&viewer.user_id).execute(&self.db.write).await?;
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "two_factor.disabled", None, Some(client)).await;
         Ok(())
@@ -284,7 +281,7 @@ impl Auth {
     ) -> Result<bool> {
         let mut tx = self.db.write.begin().await?;
         let removed: Option<Option<i64>> =
-            sqlx::query_scalar("DELETE FROM totp WHERE user_id = ? RETURNING confirmed_at")
+            db::query_scalar("DELETE FROM totp WHERE user_id = ? RETURNING confirmed_at")
                 .bind(user_id)
                 .fetch_optional(&mut *tx)
                 .await?;
@@ -292,14 +289,14 @@ impl Auth {
             tx.commit().await?;
             return Ok(false);
         }
-        sqlx::query("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
+        db::query("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
             .bind(now_ms())
             .bind(user_id)
             .execute(&mut *tx)
             .await?;
         // One may have been made by whoever is being shut out.
-        sqlx::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
-        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        db::query("DELETE FROM app_passwords WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        db::query("DELETE FROM api_keys WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         audit::record(&self.db, actor, "two_factor.reset", Some(user_id), client).await;
         Ok(true)
@@ -334,7 +331,7 @@ impl Auth {
     ) -> Result<std::result::Result<Factor, Refusal>> {
         let code = normalise(code);
         let mut tx = self.db.write.begin().await?;
-        let stored: Option<Stored> = sqlx::query_as(
+        let stored: Option<Stored> = db::query_as(
             "SELECT secret, last_step, failed_codes, locked_until FROM totp
              WHERE user_id = ? AND confirmed_at IS NOT NULL",
         )
@@ -354,7 +351,7 @@ impl Auth {
             let Some(step) = totp::matching_step(&secret, &code, now / 1000, stored.last_step) else {
                 let failures = stored.failed_codes + 1;
                 let locked = if failures % TRIES == 0 { now + lock_ms(failures) } else { 0 };
-                sqlx::query("UPDATE totp SET failed_codes = ?, locked_until = ? WHERE user_id = ?")
+                db::query("UPDATE totp SET failed_codes = ?, locked_until = ? WHERE user_id = ?")
                     .bind(failures)
                     .bind(locked)
                     .bind(user_id)
@@ -366,7 +363,7 @@ impl Auth {
             (Factor::Authenticator, step)
         } else {
             // Too long to guess, so these keep working while authenticator codes are locked.
-            let used = sqlx::query("DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ?")
+            let used = db::query("DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ?")
                 .bind(user_id)
                 .bind(recovery_hash(&code))
                 .execute(&mut *tx)
@@ -376,7 +373,7 @@ impl Auth {
             }
             (Factor::RecoveryCode, stored.last_step)
         };
-        sqlx::query("UPDATE totp SET last_step = ?, failed_codes = 0, locked_until = 0 WHERE user_id = ?")
+        db::query("UPDATE totp SET last_step = ?, failed_codes = 0, locked_until = 0 WHERE user_id = ?")
             .bind(step)
             .bind(user_id)
             .execute(&mut *tx)
@@ -386,12 +383,12 @@ impl Auth {
     }
 }
 
-async fn replace_recovery_codes(conn: &mut sqlx::SqliteConnection, user_id: &str) -> Result<Vec<String>> {
-    sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
+async fn replace_recovery_codes(conn: &mut Conn, user_id: &str) -> Result<Vec<String>> {
+    db::query("DELETE FROM recovery_codes WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
     let mut codes = Vec::with_capacity(RECOVERY_CODES);
     for _ in 0..RECOVERY_CODES {
         let code = recovery_code()?;
-        sqlx::query("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)")
+        db::query("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)")
             .bind(user_id)
             .bind(recovery_hash(&code))
             .execute(&mut *conn)

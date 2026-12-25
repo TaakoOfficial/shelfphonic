@@ -1,3 +1,4 @@
+use crate::db;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Serialize;
@@ -11,9 +12,9 @@ use crate::jobs::Job;
 
 /// Answers 200 once the database can be read and written.
 pub async fn ready(State(app): State<Shared>) -> (StatusCode, &'static str) {
-    let read = sqlx::query("SELECT 1 FROM users LIMIT 1").execute(&app.db.read).await;
+    let read = db::query("SELECT 1 FROM users LIMIT 1").execute(&app.db.read).await;
     // Takes and releases the write lock without changing anything.
-    let write = sqlx::query("DELETE FROM jobs WHERE 0").execute(&app.db.write).await;
+    let write = db::query("DELETE FROM jobs WHERE 1 = 0").execute(&app.db.write).await;
     match (read, write) {
         (Ok(_), Ok(_)) => (StatusCode::OK, "ready"),
         (read, write) => {
@@ -39,7 +40,11 @@ pub async fn info(State(app): State<Shared>, _: Admin) -> Result<Private<SystemI
     Ok(Private(SystemInfo {
         version: env!("CARGO_PKG_VERSION"),
         uptime_seconds: (now_ms() - app.started_at) / 1000,
-        database_bytes: tokio::fs::metadata(app.config.database_path()).await?.len(),
+        database_bytes: app
+            .db
+            .size(&app.config.database_path())
+            .await
+            .map_err(crate::error::AppError::internal)?,
         ffmpeg_available: tools.available().await,
     }))
 }

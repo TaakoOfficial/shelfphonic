@@ -3,6 +3,8 @@
 //!
 //! A feed and everything it names is hostile. All of it is fetched through [`Outbound`].
 
+use crate::db;
+use crate::db::QueryBuilder;
 pub mod apps;
 mod download;
 mod listen;
@@ -16,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use shelfphonic_media::feed;
 use shelfphonic_storage::{Outbound, OutboundError};
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::FromRow;
 use tokio::sync::{Notify, Semaphore};
 use utoipa::ToSchema;
 
@@ -168,7 +170,7 @@ async fn summary(db: &Db, viewer: &Viewer, id: &str) -> Result<Podcast> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Download {
     None,
     Queued,
@@ -242,7 +244,7 @@ impl EpisodeRow {
 }
 
 /// Episodes with the viewer's place in each. The first binding is the viewer's id.
-fn episodes(viewer: &Viewer) -> QueryBuilder<sqlx::Sqlite> {
+fn episodes(viewer: &Viewer) -> QueryBuilder {
     let mut query = QueryBuilder::new(
         "SELECT e.id, e.podcast_id, e.title, e.published_at,
                 COALESCE(p.duration_ms, e.duration_ms) AS duration_ms, e.season, e.number, e.audio_type,
@@ -281,7 +283,7 @@ struct Settings {
 
 pub async fn detail(db: &Db, viewer: &Viewer, id: &str, page: i64) -> Result<PodcastDetail> {
     let podcast = summary(db, viewer, id).await?;
-    let settings: Settings = sqlx::query_as(
+    let settings: Settings = db::query_as(
         "SELECT description, site_url, feed_url, auto_download, keep FROM podcasts WHERE id = ?",
     )
     .bind(id)
@@ -328,7 +330,7 @@ pub async fn episode(db: &Db, viewer: &Viewer, id: &str) -> Result<EpisodeDetail
     query.push(" WHERE e.id = ").push_bind(id.to_owned());
     let row: Option<EpisodeRow> = query.build_query_as().fetch_optional(&db.read).await?;
     let episode = row.ok_or_else(no_episode)?.shown(viewer);
-    let around: Around = sqlx::query_as(
+    let around: Around = db::query_as(
         "SELECT e.notes, p.title, p.cover_hash, p.cover_width, p.cover_height
          FROM episodes e JOIN podcasts p ON p.id = e.podcast_id WHERE e.id = ?",
     )
@@ -346,7 +348,7 @@ pub async fn episode(db: &Db, viewer: &Viewer, id: &str) -> Result<EpisodeDetail
 
 /// Episodes the viewer has begun and not finished, the one heard last first.
 pub async fn started(db: &Db, viewer: &Viewer) -> Result<Vec<EpisodeDetail>> {
-    let ids: Vec<String> = sqlx::query_scalar(
+    let ids: Vec<String> = db::query_scalar(
         "SELECT episode_id FROM episode_progress WHERE user_id = ? AND position_ms > 0 AND NOT finished
          ORDER BY updated_at DESC LIMIT 12",
     )
@@ -388,7 +390,7 @@ fn check_keep(keep: i64) -> Result<i64> {
 }
 
 async fn room_for(db: &Db) -> Result<i64> {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podcasts").fetch_one(&db.write).await?;
+    let count: i64 = db::query_scalar("SELECT COUNT(*) FROM podcasts").fetch_one(&db.write).await?;
     if count >= MAX_PODCASTS {
         return Err(AppError::conflict("too_many_podcasts", "Remove a podcast before adding another."));
     }
@@ -416,7 +418,7 @@ pub async fn add(app: &App, viewer: &Viewer, new: NewPodcast) -> Result<Podcast>
     let keep = check_keep(new.keep)?;
     let url = app.podcasts.outbound.check_resource(new.feed_url.trim()).map_err(address)?;
     room_for(&app.db).await?;
-    let known: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM podcasts WHERE feed_url = ?)")
+    let known: bool = db::query_scalar("SELECT EXISTS (SELECT 1 FROM podcasts WHERE feed_url = ?)")
         .bind(url.as_str())
         .fetch_one(&app.db.read)
         .await?;
@@ -428,7 +430,7 @@ pub async fn add(app: &App, viewer: &Viewer, new: NewPodcast) -> Result<Podcast>
         .map_err(|why| AppError::invalid("feed_unreadable", why))?
         .ok_or_else(|| AppError::invalid("feed_unreadable", "The feed gave no content."))?;
     let id = new_id();
-    sqlx::query(
+    db::query(
         "INSERT INTO podcasts (id, feed_url, title, auto_download, keep, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
@@ -457,12 +459,12 @@ pub struct PodcastPatch {
 pub async fn update(app: &App, id: &str, patch: PodcastPatch) -> Result<()> {
     let keep = patch.keep.map(check_keep).transpose()?;
     let mut tx = app.db.write.begin().await?;
-    let before: bool = sqlx::query_scalar("SELECT auto_download FROM podcasts WHERE id = ?")
+    let before: bool = db::query_scalar("SELECT auto_download FROM podcasts WHERE id = ?")
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(not_found)?;
-    sqlx::query(
+    db::query(
         "UPDATE podcasts SET auto_download = COALESCE(?2, auto_download), keep = COALESCE(?3, keep) WHERE id = ?1",
     )
     .bind(id)
@@ -473,7 +475,7 @@ pub async fn update(app: &App, id: &str, patch: PodcastPatch) -> Result<()> {
     tx.commit().await?;
     // Turned on just now: begin with the newest episode, not the whole back catalogue.
     if !before && patch.auto_download == Some(true) {
-        let newest: Option<String> = sqlx::query_scalar(
+        let newest: Option<String> = db::query_scalar(
             "SELECT id FROM episodes WHERE podcast_id = ? ORDER BY published_at DESC, id LIMIT 1",
         )
         .bind(id)
@@ -493,7 +495,7 @@ fn folder(config: &Config, podcast_id: &str) -> PathBuf {
 
 /// Unsubscribes. Episodes, places, history and downloaded copies go with it.
 pub async fn remove(app: &App, id: &str) -> Result<()> {
-    let done = sqlx::query("DELETE FROM podcasts WHERE id = ?").bind(id).execute(&app.db.write).await?;
+    let done = db::query("DELETE FROM podcasts WHERE id = ?").bind(id).execute(&app.db.write).await?;
     if done.rows_affected() == 0 {
         return Err(not_found());
     }
@@ -538,7 +540,7 @@ pub async fn import_opml(app: &App, opml: &str) -> Result<Imported> {
         }
         let title =
             if outline.title.is_empty() { url.host_str().unwrap_or("Podcast") } else { &outline.title };
-        let inserted = sqlx::query(
+        let inserted = db::query(
             "INSERT INTO podcasts (id, feed_url, title, created_at) VALUES (?, ?, ?, ?)
              ON CONFLICT (feed_url) DO NOTHING",
         )
@@ -562,7 +564,7 @@ pub async fn import_opml(app: &App, opml: &str) -> Result<Imported> {
 
 pub async fn export_opml(db: &Db) -> Result<String> {
     let rows: Vec<(String, String)> =
-        sqlx::query_as("SELECT title, feed_url FROM podcasts ORDER BY title COLLATE NOCASE, id")
+        db::query_as("SELECT title, feed_url FROM podcasts ORDER BY title COLLATE NOCASE, id")
             .fetch_all(&db.read)
             .await?;
     Ok(feed::write_opml(rows.iter().map(|(title, url)| (title.as_str(), url.as_str()))))
@@ -570,7 +572,7 @@ pub async fn export_opml(db: &Db) -> Result<String> {
 
 /// The hash of a podcast's artwork.
 pub async fn cover_hash(db: &Db, id: &str) -> Result<String> {
-    let found: Option<Option<String>> = sqlx::query_scalar("SELECT cover_hash FROM podcasts WHERE id = ?")
+    let found: Option<Option<String>> = db::query_scalar("SELECT cover_hash FROM podcasts WHERE id = ?")
         .bind(id)
         .fetch_optional(&db.read)
         .await?;

@@ -1,11 +1,13 @@
 //! Collections, which everyone with the library sees and editors change, and playlists,
 //! which only their owner sees. Entries are editions, in order.
 
+use crate::db;
+use crate::db::{Conn, QueryBuilder};
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::to_string;
-use sqlx::{FromRow, QueryBuilder, SqliteConnection};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -162,7 +164,7 @@ fn may_change(viewer: &Viewer, kind: ListKind) -> Result<()> {
 /// The editions to store for the ones asked for, without repeats. An ebook that belongs to
 /// an audiobook stands for that audiobook, so that there is one entry per thing to play.
 async fn entries(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     viewer: Option<&Viewer>,
     library_id: &str,
     wanted: &[String],
@@ -199,14 +201,14 @@ async fn entries(
 
 /// Whether the list holds nothing at all.
 pub async fn is_empty(db: &Db, id: &str) -> Result<bool> {
-    Ok(sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM list_items WHERE list_id = ?)")
+    Ok(db::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM list_items WHERE list_id = ?)")
         .bind(id)
         .fetch_one(&db.read)
         .await?)
 }
 
 /// Which of these editions the viewer may see.
-async fn seen(conn: &mut SqliteConnection, viewer: &Viewer, editions: &[String]) -> Result<HashSet<String>> {
+async fn seen(conn: &mut Conn, viewer: &Viewer, editions: &[String]) -> Result<HashSet<String>> {
     let mut query = QueryBuilder::new(
         "SELECT e.id FROM editions e JOIN works w ON w.id = e.work_id WHERE e.id IN (SELECT value FROM json_each(",
     );
@@ -216,8 +218,8 @@ async fn seen(conn: &mut SqliteConnection, viewer: &Viewer, editions: &[String])
 }
 
 /// Puts entries at the end. Ones already there stay where they are.
-async fn append(conn: &mut SqliteConnection, list_id: &str, editions: &[String]) -> Result<u64> {
-    let done = sqlx::query(
+async fn append(conn: &mut Conn, list_id: &str, editions: &[String]) -> Result<u64> {
+    let done = db::query(
         "INSERT INTO list_items (list_id, edition_id, position)
          SELECT ?1, value, key + (SELECT COALESCE(MAX(position), 0) + 1 FROM list_items WHERE list_id = ?1)
          FROM json_each(?2) WHERE true
@@ -227,7 +229,7 @@ async fn append(conn: &mut SqliteConnection, list_id: &str, editions: &[String])
     .bind(to_string(editions).map_err(AppError::internal)?)
     .execute(&mut *conn)
     .await?;
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM list_items WHERE list_id = ?")
+    let count: i64 = db::query_scalar("SELECT COUNT(*) FROM list_items WHERE list_id = ?")
         .bind(list_id)
         .fetch_one(conn)
         .await?;
@@ -237,8 +239,8 @@ async fn append(conn: &mut SqliteConnection, list_id: &str, editions: &[String])
     Ok(done.rows_affected())
 }
 
-async fn touch(conn: &mut SqliteConnection, id: &str) -> Result<()> {
-    sqlx::query("UPDATE lists SET updated_at = ? WHERE id = ?").bind(now_ms()).bind(id).execute(conn).await?;
+async fn touch(conn: &mut Conn, id: &str) -> Result<()> {
+    db::query("UPDATE lists SET updated_at = ? WHERE id = ?").bind(now_ms()).bind(id).execute(conn).await?;
     Ok(())
 }
 
@@ -253,17 +255,19 @@ pub async fn create(db: &Db, viewer: &Viewer, new: NewList) -> Result<List> {
         return Err(AppError::not_found("library_not_found", "That library does not exist."));
     }
     let owner = (new.kind == ListKind::Playlist).then_some(viewer.user_id.as_str());
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM lists WHERE library_id = ? AND owner_id IS ?")
-        .bind(&new.library_id)
-        .bind(owner)
-        .fetch_one(&mut *tx)
-        .await?;
+    let count: i64 = db::query_scalar(
+        "SELECT COUNT(*) FROM lists WHERE library_id = ? AND owner_id IS NOT DISTINCT FROM ?",
+    )
+    .bind(&new.library_id)
+    .bind(owner)
+    .fetch_one(&mut *tx)
+    .await?;
     if count >= MAX_LISTS {
         return Err(AppError::invalid("too_many_lists", "There are already 1,000. Delete one first."));
     }
     let editions = entries(&mut tx, Some(viewer), &new.library_id, &new.edition_ids).await?;
     let id = new_id();
-    sqlx::query(
+    db::query(
         "INSERT INTO lists (id, library_id, owner_id, name, description, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
     )
@@ -285,10 +289,10 @@ pub async fn change(db: &Db, viewer: &Viewer, id: &str, change: Change) -> Resul
     let name = change.name.as_deref().map(tidy_name).transpose()?;
     let mut tx = db.write.begin().await?;
     if let Some(name) = name {
-        sqlx::query("UPDATE lists SET name = ? WHERE id = ?").bind(name).bind(id).execute(&mut *tx).await?;
+        db::query("UPDATE lists SET name = ? WHERE id = ?").bind(name).bind(id).execute(&mut *tx).await?;
     }
     if let Some(description) = change.description {
-        sqlx::query("UPDATE lists SET description = ? WHERE id = ?")
+        db::query("UPDATE lists SET description = ? WHERE id = ?")
             .bind(tidy_description(Some(&description)))
             .bind(id)
             .execute(&mut *tx)
@@ -298,13 +302,13 @@ pub async fn change(db: &Db, viewer: &Viewer, id: &str, change: Change) -> Resul
         let mut editions = entries(&mut tx, Some(viewer), &list.library_id, &wanted).await?;
         // Replacing what one can see must not throw away what one can't: it stays, at the end.
         let all: Vec<String> =
-            sqlx::query_scalar("SELECT edition_id FROM list_items WHERE list_id = ? ORDER BY position")
+            db::query_scalar("SELECT edition_id FROM list_items WHERE list_id = ? ORDER BY position")
                 .bind(id)
                 .fetch_all(&mut *tx)
                 .await?;
         let seen = seen(&mut tx, viewer, &all).await?;
         editions.extend(all.into_iter().filter(|e| !seen.contains(e)));
-        sqlx::query("DELETE FROM list_items WHERE list_id = ?").bind(id).execute(&mut *tx).await?;
+        db::query("DELETE FROM list_items WHERE list_id = ?").bind(id).execute(&mut *tx).await?;
         append(&mut tx, id, &editions).await?;
     }
     touch(&mut tx, id).await?;
@@ -329,7 +333,7 @@ pub async fn remove(db: &Db, viewer: &Viewer, id: &str, editions: &[String]) -> 
     editable(db, viewer, id).await?;
     let mut tx = db.write.begin().await?;
     let editions: Vec<String> = seen(&mut tx, viewer, editions).await?.into_iter().collect();
-    let done = sqlx::query(
+    let done = db::query(
         "DELETE FROM list_items WHERE list_id = ? AND edition_id IN (SELECT value FROM json_each(?))",
     )
     .bind(id)
@@ -346,7 +350,7 @@ pub async fn remove(db: &Db, viewer: &Viewer, id: &str, editions: &[String]) -> 
 /// Returns the list as it was.
 pub async fn delete(db: &Db, viewer: &Viewer, id: &str) -> Result<List> {
     let list = editable(db, viewer, id).await?;
-    sqlx::query("DELETE FROM lists WHERE id = ?").bind(id).execute(&db.write).await?;
+    db::query("DELETE FROM lists WHERE id = ?").bind(id).execute(&db.write).await?;
     Ok(list)
 }
 
@@ -364,8 +368,8 @@ pub struct Brought<'a> {
 
 /// Stores a list from another server, or adds what is missing to the one made last time.
 /// Returns whether anything changed; None if none of its books are here.
-pub async fn bring(conn: &mut SqliteConnection, list: &Brought<'_>) -> Result<Option<bool>> {
-    let libraries: Vec<(String, String)> = sqlx::query_as(
+pub async fn bring(conn: &mut Conn, list: &Brought<'_>) -> Result<Option<bool>> {
+    let libraries: Vec<(String, String)> = db::query_as(
         "SELECT e.id, w.library_id FROM editions e JOIN works w ON w.id = e.work_id
          WHERE e.id IN (SELECT value FROM json_each(?))",
     )
@@ -373,7 +377,7 @@ pub async fn bring(conn: &mut SqliteConnection, list: &Brought<'_>) -> Result<Op
     .fetch_all(&mut *conn)
     .await?;
     let libraries: HashMap<String, String> = libraries.into_iter().collect();
-    let existing: Option<String> = sqlx::query_scalar("SELECT library_id FROM lists WHERE id = ?")
+    let existing: Option<String> = db::query_scalar("SELECT library_id FROM lists WHERE id = ?")
         .bind(list.id)
         .fetch_optional(&mut *conn)
         .await?;
@@ -399,7 +403,7 @@ pub async fn bring(conn: &mut SqliteConnection, list: &Brought<'_>) -> Result<Op
     let new = existing.is_none();
     if new {
         let name: String = list.name.trim().chars().take(200).collect();
-        sqlx::query(
+        db::query(
             "INSERT INTO lists (id, library_id, owner_id, name, description, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
         )

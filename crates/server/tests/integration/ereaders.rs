@@ -1,5 +1,6 @@
 //! Sending books to e-readers by email.
 
+use shelfphonic_server::db;
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
@@ -110,7 +111,7 @@ async fn permission_taken_away_while_it_waits_stops_it() {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    sqlx::query("UPDATE users SET can_download = 0 WHERE username = 'ada'")
+    db::query("UPDATE users SET can_download = FALSE WHERE username = 'ada'")
         .execute(&server.inner.db.write)
         .await
         .unwrap();
@@ -178,7 +179,7 @@ async fn only_so_many_in_an_hour_and_interrupted_ones_say_so() {
         assert_eq!(send(&server, &ada, &mine, &child).await.status, StatusCode::ACCEPTED);
         if n % 3 == 0 {
             send(&server, &ada, &mine, &child).await.fails(429, "too_many_sendings");
-            sqlx::query("UPDATE ereader_sends SET state = 'accepted'")
+            db::query("UPDATE ereader_sends SET state = 'accepted'")
                 .execute(&server.inner.db.write)
                 .await
                 .unwrap();

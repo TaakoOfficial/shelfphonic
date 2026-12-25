@@ -5,6 +5,7 @@
 //! Every source is off until an administrator turns it on. Everything a source sends is
 //! hostile. All of it is fetched through [`Outbound`].
 
+use crate::db;
 mod download;
 mod gutenberg;
 mod librivox;
@@ -416,7 +417,7 @@ pub struct ContentProviderInfo {
 }
 
 async fn enabled_ids(db: &Db) -> sqlx::Result<Vec<String>> {
-    sqlx::query_scalar("SELECT id FROM content_providers WHERE enabled = 1").fetch_all(&db.read).await
+    db::query_scalar("SELECT id FROM content_providers WHERE enabled").fetch_all(&db.read).await
 }
 
 fn info(about: &About, enabled: bool, plugin: bool) -> ContentProviderInfo {
@@ -452,7 +453,7 @@ pub async fn set_enabled(content: &Content, db: &Db, id: &str, enabled: bool) ->
     if content.built_in(id).is_none() {
         return Err(AppError::not_found("source_not_found", "There is no such source."));
     }
-    sqlx::query(
+    db::query(
         "INSERT INTO content_providers (id, enabled) VALUES (?, ?)
          ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled",
     )

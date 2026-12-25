@@ -1,10 +1,11 @@
 //! Stores what was read. One transaction per book, so a scan can stop anywhere.
 
+use crate::db;
+use crate::db::Conn;
 use std::collections::{HashMap, HashSet};
 
 use shelfphonic_media::cover::StoredCover;
 use shelfphonic_media::{BookTags, text};
-use sqlx::{Row, SqliteConnection};
 
 use super::Known;
 use super::group::{self, FoundBook, FoundEdition};
@@ -101,7 +102,7 @@ pub async fn store_book(
         let (id, locks) =
             store_edition(&mut tx, location_id, &work_id, &found.root, found.kind, edition, *existing)
                 .await?;
-        sqlx::query("UPDATE editions SET sidecar = ? WHERE id = ?")
+        db::query("UPDATE editions SET sidecar = ? WHERE id = ?")
             .bind(&sidecar)
             .bind(&id)
             .execute(&mut *tx)
@@ -130,28 +131,25 @@ pub async fn store_book(
     Ok(outcome)
 }
 
-async fn current_work(conn: &mut SqliteConnection, id: &str) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar("SELECT id FROM works WHERE id = ?").bind(id).fetch_optional(conn).await
+async fn current_work(conn: &mut Conn, id: &str) -> sqlx::Result<Option<String>> {
+    db::query_scalar("SELECT id FROM works WHERE id = ?").bind(id).fetch_optional(conn).await
 }
 
 /// Asks the database rather than trusting the snapshot taken when the scan began:
 /// someone may have merged or split books since.
-async fn edition_work(conn: &mut SqliteConnection, edition_id: &str) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar("SELECT work_id FROM editions WHERE id = ?")
-        .bind(edition_id)
-        .fetch_optional(conn)
-        .await
+async fn edition_work(conn: &mut Conn, edition_id: &str) -> sqlx::Result<Option<String>> {
+    db::query_scalar("SELECT work_id FROM editions WHERE id = ?").bind(edition_id).fetch_optional(conn).await
 }
 
 async fn create_work(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     library_id: &str,
     tags: &BookTags,
     name_path: &str,
 ) -> sqlx::Result<String> {
     let id = new_id();
     let title = tags.title.as_deref().unwrap_or(name_path);
-    sqlx::query(
+    db::query(
         "INSERT INTO works (id, library_id, title, sort_title, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
     )
@@ -166,7 +164,7 @@ async fn create_work(
 }
 
 async fn store_edition(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     location_id: &str,
     work_id: &str,
     root: &str,
@@ -178,7 +176,7 @@ async fn store_edition(
     let size: i64 = read.files.iter().map(|f| f.meta.size as i64).sum();
     let duration: i64 = read.files.iter().filter_map(|f| f.audio.as_ref()).map(|a| a.duration_ms).sum();
     let id = existing.map_or_else(new_id, |k| k.id.clone());
-    let locks: String = sqlx::query_scalar(
+    let locks: String = db::query_scalar(
         "INSERT INTO editions (id, work_id, location_id, root_path, kind, duration_ms, size,
                                fingerprint, created_at, updated_at, page_count)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)
@@ -204,7 +202,7 @@ async fn store_edition(
     let locks = parse_locks(&locks);
     let locked = |field: &str| locks.iter().any(|l| l == field);
     let tags = &read.tags;
-    sqlx::query(
+    db::query(
         "UPDATE editions SET
            publisher      = CASE WHEN ?2 THEN publisher ELSE ?3 END,
            published_year = CASE WHEN ?4 THEN published_year ELSE ?5 END,
@@ -233,7 +231,7 @@ async fn store_edition(
 }
 
 async fn store_files(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     location_id: &str,
     edition_id: &str,
     read: &ReadEdition,
@@ -241,7 +239,7 @@ async fn store_files(
 ) -> sqlx::Result<()> {
     let locked = |field: &str| locks.iter().any(|l| l == field);
     // Files keep their ids across renames, so links to them keep working.
-    let mut old: Vec<(String, String, String, i64, i64)> = sqlx::query_as(
+    let mut old: Vec<(String, String, String, i64, i64)> = db::query_as(
         "SELECT id, path, fingerprint, created_at, position FROM media_files WHERE edition_id = ?",
     )
     .bind(edition_id)
@@ -258,7 +256,7 @@ async fn store_files(
                 .map_or(i64::MAX, |o| o.4)
         });
     }
-    sqlx::query("DELETE FROM media_files WHERE edition_id = ?").bind(edition_id).execute(&mut *conn).await?;
+    db::query("DELETE FROM media_files WHERE edition_id = ?").bind(edition_id).execute(&mut *conn).await?;
 
     for (position, file) in files.iter().enumerate() {
         let path = file.meta.key.as_str();
@@ -275,7 +273,7 @@ async fn store_files(
             None => (new_id(), now_ms()),
         };
         let audio = file.audio.as_ref();
-        sqlx::query(
+        db::query(
             "INSERT INTO media_files (id, edition_id, location_id, path, position, format, size,
                modified_ms, fingerprint, duration_ms, bitrate, codec, channels, sample_rate, error, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -311,9 +309,9 @@ async fn store_files(
     } else {
         &read.chapters
     };
-    sqlx::query("DELETE FROM chapters WHERE edition_id = ?").bind(edition_id).execute(&mut *conn).await?;
+    db::query("DELETE FROM chapters WHERE edition_id = ?").bind(edition_id).execute(&mut *conn).await?;
     for (position, (start, end, title)) in chapters.iter().enumerate() {
-        sqlx::query(
+        db::query(
             "INSERT INTO chapters (edition_id, position, start_ms, end_ms, title) VALUES (?, ?, ?, ?, ?)",
         )
         .bind(edition_id)
@@ -329,15 +327,15 @@ async fn store_files(
 
 /// Takes a path away from another edition, which happens when files are regrouped. An
 /// edition left with no files at all was only ever the old grouping, so it goes too.
-async fn release_path(conn: &mut SqliteConnection, location_id: &str, path: &str) -> sqlx::Result<()> {
-    let row = sqlx::query("DELETE FROM media_files WHERE location_id = ? AND path = ? RETURNING edition_id")
+async fn release_path(conn: &mut Conn, location_id: &str, path: &str) -> sqlx::Result<()> {
+    let row = db::query("DELETE FROM media_files WHERE location_id = ? AND path = ? RETURNING edition_id")
         .bind(location_id)
         .bind(path)
         .fetch_optional(&mut *conn)
         .await?;
     let Some(row) = row else { return Ok(()) };
     let edition: String = row.try_get(0)?;
-    let work: Option<String> = sqlx::query_scalar(
+    let work: Option<String> = db::query_scalar(
         "DELETE FROM editions WHERE id = ?1
            AND NOT EXISTS (SELECT 1 FROM media_files WHERE edition_id = ?1) RETURNING work_id",
     )
@@ -359,20 +357,20 @@ enum Others<'a> {
 }
 
 async fn decides(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     work_id: &str,
     location_id: &str,
     others: Others<'_>,
 ) -> sqlx::Result<bool> {
     let query = match others {
         Others::Editions(id) => {
-            sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM editions WHERE work_id = ?1 AND id <> ?2)")
+            db::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM editions WHERE work_id = ?1 AND id <> ?2)")
                 .bind(work_id)
                 .bind(id)
         }
         Others::Records(ids, found) => {
             let roots: Vec<&str> = found.iter().map(|e| e.root.as_str()).collect();
-            sqlx::query_scalar(
+            db::query_scalar(
                 "SELECT NOT EXISTS (SELECT 1 FROM editions WHERE work_id = ?1 AND sidecar IS NOT NULL
                    AND id NOT IN (SELECT value FROM json_each(?2))
                    AND NOT (location_id = ?3 AND root_path IN (SELECT value FROM json_each(?4))))",
@@ -389,13 +387,13 @@ async fn decides(
 /// The only source of a work's details decides them. Further ones just fill gaps.
 /// Locked fields are never touched.
 async fn update_work(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     library_id: &str,
     work_id: &str,
     only: bool,
     tags: &BookTags,
 ) -> sqlx::Result<()> {
-    let (locks, has_authors, has_series, has_genres): (String, bool, bool, bool) = sqlx::query_as(
+    let (locks, has_authors, has_series, has_genres): (String, bool, bool, bool) = db::query_as(
         "SELECT locked_fields,
                EXISTS (SELECT 1 FROM work_authors WHERE work_id = ?1),
                EXISTS (SELECT 1 FROM work_series WHERE work_id = ?1),
@@ -412,7 +410,7 @@ async fn update_work(
         && open("title")
         && let Some(title) = &tags.title
     {
-        sqlx::query("UPDATE works SET title = ?, sort_title = ? WHERE id = ?")
+        db::query("UPDATE works SET title = ?, sort_title = ? WHERE id = ?")
             .bind(title)
             .bind(text::sort_title(title))
             .bind(work_id)
@@ -420,7 +418,7 @@ async fn update_work(
             .await?;
     }
     // For each field: may it change, and may it be replaced or only filled in?
-    sqlx::query(
+    db::query(
         "UPDATE works SET updated_at = ?2,
            subtitle       = CASE WHEN ?4 AND ?3 THEN ?5 WHEN ?4 THEN COALESCE(subtitle, ?5) ELSE subtitle END,
            description    = CASE WHEN ?6 AND ?3 THEN ?7 WHEN ?6 THEN COALESCE(description, ?7) ELSE description END,
@@ -441,7 +439,7 @@ async fn update_work(
     .bind(open("published_year"))
     .bind(tags.published_year)
     .bind(open("age_rating"))
-    .bind(tags.age_rating)
+    .bind(tags.age_rating.map(i64::from))
     .execute(&mut *conn)
     .await?;
 
@@ -459,13 +457,8 @@ async fn update_work(
 }
 
 /// `replace`: the cover belongs to the book as a whole, not to one of its files.
-async fn set_cover(
-    conn: &mut SqliteConnection,
-    work_id: &str,
-    cover: &StoredCover,
-    replace: bool,
-) -> sqlx::Result<()> {
-    sqlx::query(
+async fn set_cover(conn: &mut Conn, work_id: &str, cover: &StoredCover, replace: bool) -> sqlx::Result<()> {
+    db::query(
         "UPDATE works SET cover_hash = ?2, cover_width = ?3, cover_height = ?4
          WHERE id = ?1 AND instr(locked_fields, '\"cover\"') = 0 AND (cover_hash IS NULL OR ?5
            OR (SELECT COUNT(*) FROM editions WHERE work_id = ?1) = 1)",

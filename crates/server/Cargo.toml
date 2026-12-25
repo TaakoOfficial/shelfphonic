@@ -38,7 +38,11 @@ mime_guess = "2"
 rust-embed = "8.14"
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "derive", "json"] }
+# TLS for a PostgreSQL server on another machine, checked against the system's certificates.
+sqlx = { version = "0.9.1", default-features = false, features = [
+    "runtime-tokio", "sqlite", "postgres", "tls-rustls-aws-lc-rs-native-roots", "migrate", "macros",
+    "derive", "json",
+] }
 subtle = "2"
 # CPU, memory and disk readings for the dashboard, which std can't take without unsafe code.
 sysinfo = { version = "0.38", default-features = false, features = ["system", "disk"] }

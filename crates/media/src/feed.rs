@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::MediaError;
 use crate::epub::attribute;
-use crate::text::clean;
+use crate::text::{MAX_KEY, clean, cut};
 
 /// The newest episodes of a feed that are kept.
 pub const MAX_EPISODES: usize = 2000;
@@ -39,6 +39,8 @@ pub struct Feed {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct FeedEpisode {
     pub guid: String,
+    /// The identifier before it was shortened, where it was.
+    pub uncut_guid: Option<String>,
     pub title: String,
     pub notes: Vec<Block>,
     pub audio: String,
@@ -366,6 +368,11 @@ fn episode(item: Item) -> Option<(FeedEpisode, String)> {
     let audio = address(&item.audio)?;
     let audio_type = media_type(&item.kind, &audio)?;
     let guid = if item.guid.is_empty() { audio.clone() } else { item.guid.chars().take(1000).collect() };
+    // It is indexed, and so kept within what either database indexes. The whole of it finds
+    // an episode stored before it was cut.
+    let whole = guid;
+    let guid = cut(whole.clone(), 2 * MAX_KEY);
+    let uncut_guid = (guid != whole).then_some(whole);
     let body = [item.content, item.description, item.summary]
         .into_iter()
         .find(|text| !text.trim().is_empty())
@@ -373,6 +380,7 @@ fn episode(item: Item) -> Option<(FeedEpisode, String)> {
     let title = short(&item.title, 500);
     let episode = FeedEpisode {
         guid,
+        uncut_guid,
         title: if title.is_empty() { "Untitled episode".into() } else { title },
         notes: Vec::new(),
         audio,

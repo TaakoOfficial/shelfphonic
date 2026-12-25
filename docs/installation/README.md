@@ -16,6 +16,66 @@ of your own, that user must own the folder.
 **Where to keep the data.** Use a local disk. SQLite is not safe on NFS or SMB shares. Your
 books can be on a network share.
 
+## PostgreSQL
+
+The database is a file in the data folder unless you choose
+[PostgreSQL](../configuration/README.md#postgresql). The data folder is still needed for covers,
+keys, podcasts and backups.
+
+### A new installation
+
+Put these lines in the `.env` file beside `docker-compose.yml`, then run
+`docker compose up --detach`. On Windows, separate the two files with `;` instead of `:`.
+
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.postgres.yml
+POSTGRES_PASSWORD=<a long random value of letters and digits>
+```
+
+The password is set when the database is first made. Changing it later means changing it in
+PostgreSQL too. Without Docker, or with a PostgreSQL server you already have, make an empty
+database and set `SHELFPHONIC_DATABASE_URL` instead.
+
+### Moving from SQLite
+
+Accounts, books, places and everything else in the database move. Covers, keys and podcasts stay in
+the data folder where they are.
+
+1. With the server as it is now, take a backup. It must be the last thing that happens on it.
+
+   ```sh
+   docker compose exec shelfphonic shelfphonic backup /data/move.db
+   docker compose stop
+   ```
+
+2. Add the two lines above to `.env`.
+3. Load the backup into the new database, and start.
+
+   ```sh
+   docker compose run --rm shelfphonic restore /data/move.db
+   docker compose up --detach
+   ```
+
+Sign in as before. The old `shelfphonic.db` is left in the data folder untouched, and `move.db`
+can be deleted once you are content. If you start the server before restoring, it offers to create
+a first account; restore anyway, after stopping it.
+
+Moving back works the same way: back up, remove the two lines, `docker compose stop`, restore.
+What changed on PostgreSQL is in that backup.
+
+### Backups with PostgreSQL
+
+Everything under [Backups](#backups) works as with SQLite: scheduled snapshots, encrypted copies,
+`backup`, `restore` and `check`. A backup is a SQLite file holding everything, from one moment, so
+it restores into either database. `restore` replaces what the database holds, in one transaction,
+after writing it to the data folder as `shelfphonic.replaced-N.db`. The server must be stopped.
+
+The rows pass through Shelfphonic, so a backup takes longer the more there is. For a large
+installation you can also use `pg_dump` or PostgreSQL's physical backups.
+
+For a new major version of PostgreSQL, take a backup, start the new version with an empty volume
+and restore it, or follow PostgreSQL's own upgrade instructions.
+
 ## From source
 
 You need Rust, Node.js 22 or newer with pnpm, and FFmpeg.
@@ -295,5 +355,5 @@ docker compose up --detach --build
 ```
 
 If the database needs to change, Shelfphonic saves a copy named `…before-migration-N.db` in the
-data folder first. An older version refuses to open a newer database, so to go back, restore
-that copy.
+data folder first, with either database. An older version refuses to open a newer database, so to
+go back, restore that copy.

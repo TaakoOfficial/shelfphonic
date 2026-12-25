@@ -7,6 +7,7 @@ the browser.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SHELFPHONIC_DATA_DIR` | `data` (`/data` in the container) | Holds the database, covers, keys and cached files. An uploaded backup is kept in it while you import. |
+| `SHELFPHONIC_DATABASE_URL` | none | A `postgres://` address, to keep the database [in PostgreSQL](#postgresql) instead of a file in the data folder. It holds a password and is never logged. |
 | `SHELFPHONIC_BACKUP_INTERVAL_HOURS` | `0` | Hours between [verified database snapshots](../installation/README.md#scheduled-backups), 1 to 8760. Zero disables the schedule. |
 | `SHELFPHONIC_BACKUP_KEEP` | `7` | Number of scheduled snapshots to keep, 1 to 365. Older copies are removed after the next successful backup. |
 | `SHELFPHONIC_BACKUP_COPY_DIR` | none | An existing folder that gets an [encrypted copy](../installation/README.md#encrypted-copies-in-a-second-folder) of each scheduled snapshot. |
@@ -52,6 +53,32 @@ the browser.
 | `SHELFPHONIC_LOG_FORMAT` | `text` | `text` or `json` |
 
 `docker-compose.yml` also reads `SHELFPHONIC_PORT`, the port on your computer. The default is 8484.
+With `docker-compose.postgres.yml` it reads `POSTGRES_PASSWORD`, which makes the address above.
+
+## PostgreSQL
+
+SQLite is the default and needs no setting up. PostgreSQL is for larger installations that want
+the database on a database server, with its monitoring, replication and backups. Every feature
+works on both. [Installation](../installation/README.md#postgresql) covers setting it up and moving
+an existing installation.
+
+- PostgreSQL 16 or later, built with ICU, as the official images are.
+- A database for Shelfphonic alone, in UTF-8, with a user that owns it. No superuser or extension
+  is needed.
+- `postgres://user:password@host:5432/database`. Characters such as `@`, `/`, `#` or `%` in a
+  password are written as `%40`, `%2F`, `%23` and `%25`.
+- To require TLS to a database across a network, add `?sslmode=verify-full`; `sslrootcert=` names a
+  private certificate authority. Without `sslmode`, TLS is used if the server offers it and its
+  certificate is not checked.
+- One server for each database. A second one on the same database is not supported.
+
+What differs from SQLite:
+
+- Books that match a search equally well, or nearly, may come in a different order.
+- Usernames, library names and sorting ignore the case of every letter, not only A to Z: `Émile`
+  and `émile` are one username.
+- The character NUL, which PostgreSQL can't store, is kept as `\u{FFFD}`.
+- Changes are written one after another, as with SQLite, so it does not make writing faster.
 
 ## Output folder
 
@@ -70,7 +97,7 @@ scan to add the new files as books.
 | Command | Purpose |
 | --- | --- |
 | `shelfphonic` | Run the server |
-| `shelfphonic backup FILE` | Copy the database. Safe while the server runs. |
+| `shelfphonic backup FILE` | Copy the database, to a SQLite file whichever database is used. Safe while the server runs. |
 | `shelfphonic restore FILE` | Replace the database. Stop the server first. |
 | `shelfphonic check [FILE]` | Look for damage |
 | `shelfphonic reset-password USERNAME` | Set a new password, typed or piped in |

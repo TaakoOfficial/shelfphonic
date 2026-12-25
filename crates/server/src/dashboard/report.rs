@@ -1,5 +1,6 @@
 //! Puts the dashboard together from what the server knows now.
 
+use crate::db;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -139,15 +140,23 @@ pub struct Work {
     pub lookups: i64,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum DatabaseEngine {
+    Sqlite,
+    Postgresql,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DatabaseHealth {
+    pub engine: DatabaseEngine,
     /// None if it could not be read, or written to.
     pub read_ms: Option<f64>,
     pub write_ms: Option<f64>,
     pub bytes: Option<u64>,
     /// Changes not yet folded into the database file.
     pub wal_bytes: Option<u64>,
-    /// Space inside the file that is free to be used again.
+    /// Space inside the file that is free to be used again. SQLite only.
     pub free_bytes: Option<i64>,
     pub backup_interval_hours: u32,
     pub last_backup_at: Option<i64>,
@@ -213,7 +222,7 @@ async fn playing(app: &App) -> Result<Vec<ActivePlayback>> {
 
 /// What an app said about itself and its device when it began playing.
 async fn app_said(app: &App, key: &Key) -> Result<(Option<String>, Option<String>)> {
-    let said: Option<String> = sqlx::query_scalar(
+    let said: Option<String> = db::query_scalar(
         "SELECT device FROM (
              SELECT device, updated_at FROM listening_sessions WHERE auth_session_id = ?1 AND edition_id = ?2
              UNION ALL
@@ -239,7 +248,7 @@ async fn describe(app: &App, key: Key, playback: Playback) -> Result<ActivePlayb
     let client = match app_client {
         Some(client) => Some(client),
         None => {
-            sqlx::query_scalar("SELECT client_name FROM sessions WHERE id = ?")
+            db::query_scalar("SELECT client_name FROM sessions WHERE id = ?")
                 .bind(&key.device)
                 .fetch_optional(&app.db.read)
                 .await?
@@ -250,7 +259,7 @@ async fn describe(app: &App, key: Key, playback: Playback) -> Result<ActivePlayb
     if let Some(media) = &playback.media {
         let (kind, library) = match &media.source {
             Source::Library { location_id, path } => {
-                file_bitrate = sqlx::query_scalar::<_, Option<i64>>(
+                file_bitrate = db::query_scalar::<Option<i64>>(
                     "SELECT bitrate FROM media_files WHERE location_id = ? AND path = ?",
                 )
                 .bind(location_id)
@@ -258,7 +267,7 @@ async fn describe(app: &App, key: Key, playback: Playback) -> Result<ActivePlayb
                 .fetch_optional(&app.db.read)
                 .await?
                 .flatten();
-                let found: Option<(String, String)> = sqlx::query_as(
+                let found: Option<(String, String)> = db::query_as(
                     "SELECT s.provider, l.name FROM storage_locations s
                      JOIN libraries l ON l.id = s.library_id WHERE s.id = ?",
                 )
@@ -291,7 +300,7 @@ async fn describe(app: &App, key: Key, playback: Playback) -> Result<ActivePlayb
 
 /// The folders on this machine that the server uses.
 async fn folders(app: &App) -> Result<Vec<(String, PathBuf)>> {
-    let libraries: Vec<(String, String)> = sqlx::query_as(
+    let libraries: Vec<(String, String)> = db::query_as(
         "SELECT l.name, s.path FROM storage_locations s JOIN libraries l ON l.id = s.library_id
          WHERE s.provider = 'local' ORDER BY l.name, s.path",
     )
@@ -335,7 +344,7 @@ async fn probe(app: &App, id: String, library: String, kind: String, path: Strin
 
 async fn storage(app: &App) -> Result<Vec<StorageHealth>> {
     let mut last = app.dashboard.probes.0.lock().await;
-    let locations: Vec<(String, String, String, String)> = sqlx::query_as(
+    let locations: Vec<(String, String, String, String)> = db::query_as(
         "SELECT s.id, l.name, s.provider, s.path FROM storage_locations s
          JOIN libraries l ON l.id = s.library_id ORDER BY l.name, s.path",
     )
@@ -360,7 +369,7 @@ async fn storage(app: &App) -> Result<Vec<StorageHealth>> {
 
 /// Waiting and failed rows of a queue, by the names of its states.
 async fn queue(app: &App, statement: &'static str) -> Result<Waiting> {
-    let (waiting, failed): (i64, i64) = sqlx::query_as(statement).fetch_one(&app.db.read).await?;
+    let (waiting, failed): (i64, i64) = db::query_as(statement).fetch_one(&app.db.read).await?;
     Ok(Waiting { waiting, failed })
 }
 
@@ -368,7 +377,7 @@ async fn work(app: &App) -> Result<Work> {
     let mut scans = app.jobs.list().await?;
     let failed_scans = scans.extract_if(.., |job| job.state == JobState::Failed).take(5).collect();
     scans.retain(|job| matches!(job.state, JobState::Queued | JobState::Running | JobState::Paused));
-    let lookups = sqlx::query_scalar("SELECT COUNT(*) FROM match_runs WHERE state = 'looking'")
+    let lookups = db::query_scalar("SELECT COUNT(*) FROM match_runs WHERE state = 'looking'")
         .fetch_one(&app.db.read)
         .await?;
     Ok(Work {
@@ -397,26 +406,35 @@ async fn work(app: &App) -> Result<Work> {
 async fn database(app: &App) -> DatabaseHealth {
     let started = Instant::now();
     let read_ms =
-        sqlx::query("SELECT 1 FROM users LIMIT 1").execute(&app.db.read).await.ok().map(|_| millis(started));
+        db::query("SELECT 1 FROM users LIMIT 1").execute(&app.db.read).await.ok().map(|_| millis(started));
     let started = Instant::now();
     // Takes and releases the write lock without changing anything.
     let write_ms =
-        sqlx::query("DELETE FROM jobs WHERE 0").execute(&app.db.write).await.ok().map(|_| millis(started));
+        db::query("DELETE FROM jobs WHERE 1 = 0").execute(&app.db.write).await.ok().map(|_| millis(started));
+    // PostgreSQL manages its own files, and says only how large the database is.
     let path = app.config.database_path();
-    let size = |path: PathBuf| async move { tokio::fs::metadata(path).await.ok().map(|m| m.len()) };
-    let mut wal = path.clone().into_os_string();
-    wal.push("-wal");
-    let free_bytes =
-        sqlx::query_scalar("SELECT freelist_count * page_size FROM pragma_freelist_count, pragma_page_size")
-            .fetch_one(&app.db.read)
-            .await
-            .ok();
+    let bytes = app.db.size(&path).await.ok();
+    let (wal_bytes, free_bytes) = if app.db.is_postgres() {
+        (None, None)
+    } else {
+        let size = |path: PathBuf| async move { tokio::fs::metadata(path).await.ok().map(|m| m.len()) };
+        let mut wal = path.clone().into_os_string();
+        wal.push("-wal");
+        let free = db::query_scalar(
+            "SELECT freelist_count * page_size FROM pragma_freelist_count, pragma_page_size",
+        )
+        .fetch_one(&app.db.read)
+        .await
+        .ok();
+        (size(wal.into()).await, free)
+    };
     let last_backup = app.backups.latest_ms.load(Ordering::Relaxed);
     DatabaseHealth {
+        engine: if app.db.is_postgres() { DatabaseEngine::Postgresql } else { DatabaseEngine::Sqlite },
         read_ms,
         write_ms,
-        bytes: size(path).await,
-        wal_bytes: size(wal.into()).await,
+        bytes,
+        wal_bytes,
         free_bytes,
         backup_interval_hours: app.config.backup_interval_hours,
         last_backup_at: Some(last_backup).filter(|&at| at > 0),

@@ -1,6 +1,8 @@
 //! Opens the storage a library's folder lives in. For storage elsewhere that also means its
 //! settings, its encrypted keys and the local copies of its files.
 
+use crate::db;
+use crate::db::Pool;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -9,7 +11,7 @@ use shelfphonic_storage::{
     Breaker, Cache, Cached, Guarded, LocalStorage, Outbound, Resting, S3Config, S3Error, S3Storage,
     StorageError, StorageProvider, WebDavConfig, WebDavError, WebDavStorage,
 };
-use sqlx::{FromRow, SqlitePool};
+use sqlx::FromRow;
 use tokio::sync::Mutex;
 
 use crate::config::Config;
@@ -79,12 +81,8 @@ impl Remotes {
     }
 
     /// The saved settings of a bucket. The keys are empty if they can't be read.
-    pub async fn settings(
-        &self,
-        pool: &SqlitePool,
-        location_id: &str,
-    ) -> Result<Option<S3Config>, sqlx::Error> {
-        let row: Option<Row> = sqlx::query_as(
+    pub async fn settings(&self, pool: &Pool, location_id: &str) -> Result<Option<S3Config>, sqlx::Error> {
+        let row: Option<Row> = db::query_as(
             "SELECT endpoint, region, bucket, prefix, credentials FROM s3_locations WHERE location_id = ?",
         )
         .bind(location_id)
@@ -121,11 +119,11 @@ impl Remotes {
     /// The saved settings of a WebDAV folder, and whether its sign-in can still be read.
     pub async fn webdav_settings(
         &self,
-        pool: &SqlitePool,
+        pool: &Pool,
         location_id: &str,
     ) -> Result<Option<(WebDavConfig, bool)>, sqlx::Error> {
         let row: Option<(String, Vec<u8>)> =
-            sqlx::query_as("SELECT address, credentials FROM webdav_locations WHERE location_id = ?")
+            db::query_as("SELECT address, credentials FROM webdav_locations WHERE location_id = ?")
                 .bind(location_id)
                 .fetch_optional(pool)
                 .await?;
@@ -143,7 +141,7 @@ impl Remotes {
 
     pub async fn open(
         &self,
-        pool: &SqlitePool,
+        pool: &Pool,
         location_id: &str,
         provider: &str,
         path: &str,

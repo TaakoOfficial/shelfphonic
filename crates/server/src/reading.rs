@@ -2,8 +2,10 @@
 //! between devices: the newest action wins. See docs/decisions/0006-progress.md and
 //! docs/decisions/0010-reading.md.
 
+use crate::db;
+use crate::db::{Conn, QueryBuilder};
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, QueryBuilder, SqliteConnection};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -49,12 +51,8 @@ async fn check(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<()> {
     Ok(())
 }
 
-async fn load(
-    conn: &mut SqliteConnection,
-    viewer: &Viewer,
-    edition_id: &str,
-) -> sqlx::Result<Option<ReadingProgress>> {
-    sqlx::query_as(
+async fn load(conn: &mut Conn, viewer: &Viewer, edition_id: &str) -> sqlx::Result<Option<ReadingProgress>> {
+    db::query_as(
         "SELECT location, fraction, finished, updated_at FROM reading WHERE user_id = ? AND edition_id = ?",
     )
     .bind(&viewer.user_id)
@@ -123,10 +121,10 @@ pub(crate) async fn store(
 ) -> Result<(ReadingProgress, bool)> {
     check(db, viewer, edition_id).await?;
     let mut tx = db.write.begin().await?;
-    let result = sqlx::query(
+    let result = db::query(
         "INSERT INTO reading (user_id, edition_id, location, fraction, finished, updated_at, started_at,
                               finished_at, app_location)
-         VALUES (?1, ?2, ?3, ?4, COALESCE(?5, 0), ?6, ?6, CASE WHEN ?5 THEN ?6 END, ?7)
+         VALUES (?1, ?2, ?3, ?4, COALESCE(?5, FALSE), ?6, ?6, CASE WHEN ?5 THEN ?6 END, ?7)
          ON CONFLICT (user_id, edition_id) DO UPDATE SET location = excluded.location,
            app_location = excluded.app_location,
            fraction = excluded.fraction, finished = COALESCE(?5, reading.finished), updated_at = excluded.updated_at,
@@ -153,7 +151,7 @@ pub(crate) async fn store(
 
 pub async fn forget(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<()> {
     check(db, viewer, edition_id).await?;
-    sqlx::query("DELETE FROM reading WHERE user_id = ? AND edition_id = ?")
+    db::query("DELETE FROM reading WHERE user_id = ? AND edition_id = ?")
         .bind(&viewer.user_id)
         .bind(edition_id)
         .execute(&db.write)

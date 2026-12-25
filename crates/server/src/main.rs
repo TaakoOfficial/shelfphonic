@@ -79,19 +79,39 @@ async fn shelfphonic() -> anyhow::Result<()> {
     match command.unwrap_or(Command::Serve) {
         Command::Serve => serve(config).await,
         Command::Backup { file } => {
-            let database = config.database_path();
-            anyhow::ensure!(database.exists(), "no database at {}", database.display());
-            db::Db::open(&database).await?.backup(&file).await?;
+            open(config).await?.backup(&file).await?;
             println!("Backed up to {} and verified.", file.display());
             Ok(())
         }
         Command::Restore { file } => {
-            db::restore(&file, &config.database_path()).await?;
-            println!("Restored from {}. The previous database was kept beside it.", file.display());
+            config.validate()?;
+            match config.database_url.as_deref() {
+                Some(url) => {
+                    db::restore_postgres(&file, url, &config.data_dir).await?;
+                    println!(
+                        "Restored from {}. What the database held was kept in the data folder.",
+                        file.display()
+                    );
+                }
+                None => {
+                    db::restore(&file, &config.database_path()).await?;
+                    println!("Restored from {}. The previous database was kept beside it.", file.display());
+                }
+            }
             Ok(())
         }
         Command::Check { file } => {
-            db::check(&file.unwrap_or_else(|| config.database_path())).await?;
+            match file {
+                Some(file) => db::check(&file).await?,
+                None => {
+                    config.validate()?;
+                    if config.database_url.is_some() {
+                        open(config).await?.check_live().await?;
+                    } else {
+                        db::check(&config.database_path()).await?;
+                    }
+                }
+            }
             println!("No problems found.");
             Ok(())
         }
@@ -153,9 +173,17 @@ async fn shutdown_signal() {
     let _ = interrupt.await;
 }
 
+/// The database the server would use, which for SQLite must already be there.
+async fn open(mut config: Config) -> anyhow::Result<db::Db> {
+    config.validate()?;
+    if config.database_url.is_none() {
+        let database = config.database_path();
+        anyhow::ensure!(database.exists(), "no database at {}", database.display());
+    }
+    db::Db::connect(&config).await
+}
+
 async fn reset_password(config: Config, username: &str) -> anyhow::Result<()> {
-    let database = config.database_path();
-    anyhow::ensure!(database.exists(), "no database at {}", database.display());
     eprintln!("Type the new password and press Enter:");
     let mut password = String::new();
     std::io::stdin().read_line(&mut password)?;
@@ -197,10 +225,8 @@ async fn reset_sign_in_methods(config: Config, username: &str) -> anyhow::Result
 
 /// For commands that act on one account.
 async fn account(config: &Config, username: &str) -> anyhow::Result<(db::Db, Auth, String)> {
-    let database = config.database_path();
-    anyhow::ensure!(database.exists(), "no database at {}", database.display());
-    let db = db::Db::open(&database).await?;
-    let id: String = sqlx::query_scalar("SELECT id FROM users WHERE username = ?")
+    let db = open(config.clone()).await?;
+    let id: String = db::query_scalar("SELECT id FROM users WHERE username = ?")
         .bind(username)
         .fetch_optional(&db.read)
         .await?

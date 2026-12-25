@@ -2,6 +2,7 @@
 //! The shapes come from the public API documentation and from what open-source apps parse;
 //! no real app has been tried against them.
 
+use shelfphonic_server::db;
 use std::io::Write;
 use std::path::Path;
 
@@ -211,7 +212,7 @@ async fn an_episode_plays_and_keeps_its_place() {
     assert_eq!(me["mediaProgress"], json!([]));
 
     // Listened to offline, and sent twice.
-    let now: i64 = sqlx::query_scalar("SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER)")
+    let now: i64 = db::query_scalar("SELECT CAST(unixepoch('subsec') * 1000 AS BIGINT)")
         .fetch_one(&server.inner.db.read)
         .await
         .unwrap();
@@ -441,7 +442,7 @@ async fn reading_places_reach_apps() {
     };
     let (both, comic) = (of("Both"), of("Comic"));
     let ebook_of = async |item: &str| {
-        let work: String = sqlx::query_scalar("SELECT work_id FROM editions WHERE id = ?")
+        let work: String = db::query_scalar("SELECT work_id FROM editions WHERE id = ?")
             .bind(item)
             .fetch_one(&server.inner.db.read)
             .await

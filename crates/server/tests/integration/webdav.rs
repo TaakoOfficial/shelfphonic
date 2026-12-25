@@ -230,9 +230,8 @@ async fn a_library_can_live_on_a_webdav_server() {
     assert_eq!(dav.0.lock().unwrap().whole_reads, ["Bo/Reeds.epub"]);
 
     // The database holds the password in no readable form.
-    for file in ["shelfphonic.db", "shelfphonic.db-wal"] {
-        let bytes = std::fs::read(server.data().join(file)).unwrap_or_default();
-        assert!(!bytes.windows(11).any(|part| part == b"very-secret"), "{file}");
+    for bytes in server.stored().await {
+        assert!(!bytes.windows(11).any(|part| part == b"very-secret"));
     }
 
     let id = made["id"].as_str().unwrap();

@@ -1,5 +1,6 @@
 //! KOReader progress sync, as its published client speaks it. No device has been tried.
 
+use shelfphonic_server::db;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -124,7 +125,7 @@ async fn web_reads(server: &Server, edition: &str, location: &str, fraction: f64
 /// Books are identified in the background once somebody has a KOReader password.
 async fn identified(server: &Server, files: i64) {
     for _ in 0..1200 {
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM koreader_files")
+        let count: i64 = db::query_scalar("SELECT COUNT(*) FROM koreader_files")
             .fetch_one(&server.inner.db.read)
             .await
             .unwrap();
@@ -288,7 +289,7 @@ async fn people_only_reach_books_and_places_that_are_theirs() {
     // Outside their libraries it is just a document: kept for their devices, linked to nothing.
     theirs.push(&pictures.digest, "3", 0.75).await.ok();
     assert_eq!(theirs.pull(&pictures.digest).await["progress"], "3");
-    let linked: i64 = sqlx::query_scalar(
+    let linked: i64 = db::query_scalar(
         "SELECT COUNT(*) FROM reading r JOIN users u ON u.id = r.user_id WHERE u.username = 'outsider'",
     )
     .fetch_one(&server.inner.db.read)

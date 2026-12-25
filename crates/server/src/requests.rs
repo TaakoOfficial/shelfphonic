@@ -5,9 +5,11 @@
 //! one person can store is bounded: the number open at once, and the length of each field.
 //! Answered ones accumulate no faster than administrators answer.
 
+use crate::db;
+use crate::db::QueryBuilder;
 use serde::{Deserialize, Serialize};
 use shelfphonic_media::text::clean;
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -27,7 +29,7 @@ const SUGGESTIONS: i64 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum RequestState {
     Open,
     Declined,
@@ -192,14 +194,14 @@ async fn get(db: &Db, viewer: &Viewer, id: &str) -> Result<BookRequest> {
 
 /// How many requests are waiting for an answer.
 pub async fn waiting(db: &Db) -> Result<i64> {
-    Ok(sqlx::query_scalar("SELECT COUNT(*) FROM book_requests WHERE state = 'open'")
+    Ok(db::query_scalar("SELECT COUNT(*) FROM book_requests WHERE state = 'open'")
         .fetch_one(&db.read)
         .await?)
 }
 
 /// How many of the viewer's own requests have an answer they haven't been shown.
 pub async fn unread(db: &Db, viewer: &Viewer) -> Result<i64> {
-    Ok(sqlx::query_scalar(
+    Ok(db::query_scalar(
         "SELECT COUNT(*) FROM book_requests WHERE user_id = ? AND state <> 'open' AND seen_at IS NULL",
     )
     .bind(&viewer.user_id)
@@ -234,7 +236,7 @@ pub async fn create(db: &Db, viewer: &Viewer, new: NewRequest) -> Result<BookReq
     let note = passage(new.note.as_deref().unwrap_or_default(), MAX_NOTE, "note")?;
     let id = new_id();
     // Counted and inserted in one statement, so that requests sent at once cannot pass the bound.
-    let added = sqlx::query(
+    let added = db::query(
         "INSERT INTO book_requests (id, user_id, title, author, kind, note, created_at)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
          WHERE (SELECT COUNT(*) FROM book_requests WHERE user_id = ?2 AND state = 'open') < ?8",
@@ -266,7 +268,7 @@ pub async fn create(db: &Db, viewer: &Viewer, new: NewRequest) -> Result<BookReq
 
 /// Withdraws one of the viewer's own requests, or clears an answered one. Nobody else's.
 pub async fn remove(db: &Db, viewer: &Viewer, id: &str) -> Result<()> {
-    let gone = sqlx::query("DELETE FROM book_requests WHERE id = ? AND user_id = ?")
+    let gone = db::query("DELETE FROM book_requests WHERE id = ? AND user_id = ?")
         .bind(id)
         .bind(&viewer.user_id)
         .execute(&db.write)
@@ -283,7 +285,7 @@ async fn close(
     reason: Option<&str>,
     work_id: Option<&str>,
 ) -> Result<BookRequest> {
-    let done = sqlx::query(
+    let done = db::query(
         // Who answers their own request has seen the answer.
         "UPDATE book_requests SET state = ?2, reason = ?3, work_id = ?4, closed_at = ?5,
                 seen_at = CASE WHEN user_id = ?6 THEN ?5 END
@@ -315,7 +317,7 @@ pub async fn decline(db: &Db, viewer: &Viewer, id: &str, reason: &str) -> Result
 
 /// Who asked, and for which format.
 async fn asked(db: &Db, id: &str) -> Result<(String, EditionKind)> {
-    sqlx::query_as("SELECT user_id, kind FROM book_requests WHERE id = ?")
+    db::query_as("SELECT user_id, kind FROM book_requests WHERE id = ?")
         .bind(id)
         .fetch_optional(&db.read)
         .await?

@@ -2,11 +2,13 @@
 //! found only by the issuer and subject it was linked to by its own owner, never by a
 //! username or an email address. See ADR 0016.
 
+use crate::db;
+use crate::db::Conn;
 mod provider;
 
 use serde::{Deserialize, Serialize};
 use shelfphonic_storage::Outbound;
-use sqlx::{FromRow, SqliteConnection};
+use sqlx::FromRow;
 use url::Url;
 use utoipa::ToSchema;
 
@@ -180,7 +182,7 @@ impl Auth {
     }
 
     pub async fn provider_settings(&self) -> Result<Option<ProviderSettings>> {
-        Ok(sqlx::query_as(
+        Ok(db::query_as(
             "SELECT enabled, issuer, client_id, client_secret IS NOT NULL AS has_client_secret, label,
                     create_accounts, new_accounts_all_libraries
              FROM oidc_provider WHERE id = 1",
@@ -194,7 +196,7 @@ impl Auth {
         if self.public_url.is_none() {
             return Ok(None);
         }
-        Ok(sqlx::query_scalar("SELECT label FROM oidc_provider WHERE id = 1 AND enabled")
+        Ok(db::query_scalar("SELECT label FROM oidc_provider WHERE id = 1 AND enabled")
             .fetch_optional(&self.db.read)
             .await?)
     }
@@ -229,7 +231,7 @@ impl Auth {
             return Err(AppError::invalid("invalid_label", "Give the button a name of up to 60 characters."));
         }
         let saved: Option<(String, Option<Vec<u8>>)> =
-            sqlx::query_as("SELECT issuer, client_secret FROM oidc_provider WHERE id = 1")
+            db::query_as("SELECT issuer, client_secret FROM oidc_provider WHERE id = 1")
                 .fetch_optional(&self.db.read)
                 .await?;
         let secret = match input.client_secret.as_deref().map(str::trim) {
@@ -267,7 +269,7 @@ impl Auth {
                 )
             })?;
         }
-        sqlx::query(
+        db::query(
             "INSERT INTO oidc_provider (id, enabled, issuer, client_id, client_secret, label,
                                         create_accounts, new_accounts_all_libraries)
              VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -290,7 +292,7 @@ impl Auth {
 
     /// Forgets the provider. Links stay, unused, in case the same issuer is set up again.
     pub async fn remove_provider(&self, admin: &Viewer, client: &ClientInfo) -> Result<()> {
-        sqlx::query("DELETE FROM oidc_provider").execute(&self.db.write).await?;
+        db::query("DELETE FROM oidc_provider").execute(&self.db.write).await?;
         let actor = Some((admin.user_id.as_str(), admin.username.as_str()));
         audit::record(&self.db, actor, "oidc.provider_removed", None, Some(client)).await;
         Ok(())
@@ -299,7 +301,7 @@ impl Auth {
     /// The enabled provider with its secret opened.
     async fn registered(&self) -> Result<Registered> {
         let redirect = self.redirect_uri().ok_or_else(off)?;
-        let row: Option<(String, String, Option<Vec<u8>>)> = sqlx::query_as(
+        let row: Option<(String, String, Option<Vec<u8>>)> = db::query_as(
             "SELECT issuer, client_id, client_secret FROM oidc_provider WHERE id = 1 AND enabled",
         )
         .fetch_optional(&self.db.read)
@@ -417,7 +419,7 @@ impl Auth {
         };
         let mut tx = self.db.write.begin().await?;
         let holder: Option<String> =
-            sqlx::query_scalar("SELECT user_id FROM oidc_links WHERE issuer = ? AND subject = ?")
+            db::query_scalar("SELECT user_id FROM oidc_links WHERE issuer = ? AND subject = ?")
                 .bind(issuer)
                 .bind(&identity.subject)
                 .fetch_optional(&mut *tx)
@@ -453,7 +455,7 @@ impl Auth {
                         AS two_factor
              FROM oidc_links l JOIN users u ON u.id = l.user_id WHERE l.issuer = ? AND l.subject = ?";
         let mut account: Option<Account> =
-            sqlx::query_as(find).bind(issuer).bind(&identity.subject).fetch_optional(&self.db.read).await?;
+            db::query_as(find).bind(issuer).bind(&identity.subject).fetch_optional(&self.db.read).await?;
         if account.is_none() {
             match self.create_account(issuer, &identity, client).await {
                 Ok(true) => {}
@@ -464,7 +466,7 @@ impl Auth {
                 Err(error) if error.code() == "user_limit" => return refused(Problem::Full),
                 Err(error) => return Err(error),
             }
-            account = sqlx::query_as(find)
+            account = db::query_as(find)
                 .bind(issuer)
                 .bind(&identity.subject)
                 .fetch_optional(&self.db.write)
@@ -537,7 +539,7 @@ impl Auth {
         let mut tx = self.db.write.begin().await?;
         // Another tab may have made it a moment ago.
         let exists: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM oidc_links WHERE issuer = ? AND subject = ?)")
+            db::query_scalar("SELECT EXISTS (SELECT 1 FROM oidc_links WHERE issuer = ? AND subject = ?)")
                 .bind(issuer)
                 .bind(&identity.subject)
                 .fetch_one(&mut *tx)
@@ -548,10 +550,10 @@ impl Auth {
         let mut name = None;
         for n in 1..100 {
             let candidate = if n == 1 { base.clone() } else { format!("{base} {n}") };
-            let added = sqlx::query(
+            let added = db::query(
                 "INSERT INTO users (id, username, password_hash, role, can_download, can_edit,
                                     all_libraries, can_manage_podcasts, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, 'user', 1, 0, ?4, 0, ?5, ?5)
+                 VALUES (?1, ?2, ?3, 'user', TRUE, FALSE, ?4, FALSE, ?5, ?5)
                  ON CONFLICT (username) DO NOTHING",
             )
             .bind(&id)
@@ -577,7 +579,7 @@ impl Auth {
 
     /// The linked identity's name, for the account page. Only for the provider in use.
     pub async fn provider_link(&self, user_id: &str) -> Result<Option<String>> {
-        Ok(sqlx::query_scalar(
+        Ok(db::query_scalar(
             "SELECT l.shown_as FROM oidc_links l JOIN oidc_provider p ON p.issuer = l.issuer
              WHERE l.user_id = ?",
         )
@@ -596,14 +598,11 @@ impl Auth {
     ) -> Result<()> {
         self.prove(viewer, password, code, client).await?;
         let mut tx = self.db.write.begin().await?;
-        sqlx::query("DELETE FROM oidc_links WHERE user_id = ?")
-            .bind(&viewer.user_id)
-            .execute(&mut *tx)
-            .await?;
+        db::query("DELETE FROM oidc_links WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
         self.require_a_way_in(&mut tx, &viewer.user_id).await?;
         self.end_sessions_from(&mut tx, viewer, "provider").await?;
         // A key made while signed in through the provider would outlive the link.
-        sqlx::query("DELETE FROM api_keys WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
+        db::query("DELETE FROM api_keys WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
         tx.commit().await?;
         let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
         audit::record(&self.db, actor, "oidc.unlinked", None, Some(client)).await;
@@ -612,12 +611,7 @@ impl Auth {
 }
 
 /// Replaces any link the account had.
-async fn insert_link(
-    conn: &mut SqliteConnection,
-    user_id: &str,
-    issuer: &str,
-    identity: &Identity,
-) -> Result<()> {
+async fn insert_link(conn: &mut Conn, user_id: &str, issuer: &str, identity: &Identity) -> Result<()> {
     let shown: String = identity
         .email
         .as_deref()
@@ -627,7 +621,7 @@ async fn insert_link(
         .filter(|c| !c.is_control())
         .take(200)
         .collect();
-    sqlx::query(
+    db::query(
         "INSERT INTO oidc_links (user_id, issuer, subject, shown_as, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (user_id) DO UPDATE SET issuer = ?2, subject = ?3, shown_as = ?4, created_at = ?5",

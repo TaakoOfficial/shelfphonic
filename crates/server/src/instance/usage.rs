@@ -1,5 +1,6 @@
 //! How much of each limit is in use. Everything is counted from the database or the disk.
 
+use crate::db;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -29,7 +30,7 @@ pub struct Usage {
 }
 
 async fn count(app: &App, query: &'static str) -> Result<u64> {
-    let found: i64 = sqlx::query_scalar(query).fetch_one(&app.db.write).await?;
+    let found: i64 = db::query_scalar(query).fetch_one(&app.db.write).await?;
     Ok(u64::try_from(found).unwrap_or(0))
 }
 
@@ -49,7 +50,7 @@ impl Stored {
 async fn stored(app: &App) -> Result<Stored> {
     let library = count(
         app,
-        "SELECT COALESCE(SUM(size), 0) FROM (
+        "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM (
            SELECT DISTINCT l.provider, l.path AS root, f.path, f.size
            FROM media_files f
            JOIN editions e ON e.id = f.edition_id
@@ -57,15 +58,18 @@ async fn stored(app: &App) -> Result<Stored> {
            WHERE e.status = 'present')",
     )
     .await?;
-    let podcasts =
-        count(app, "SELECT COALESCE(SUM(file_size), 0) FROM episodes WHERE download = 'done'").await?;
-    let fonts = count(app, "SELECT COALESCE(SUM(size), 0) FROM fonts").await?;
+    let podcasts = count(
+        app,
+        "SELECT CAST(COALESCE(SUM(file_size), 0) AS BIGINT) FROM episodes WHERE download = 'done'",
+    )
+    .await?;
+    let fonts = count(app, "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM fonts").await?;
     let libraries: Vec<String> =
-        sqlx::query_scalar("SELECT path FROM storage_locations WHERE provider = 'local'")
+        db::query_scalar("SELECT path FROM storage_locations WHERE provider = 'local'")
             .fetch_all(&app.db.write)
             .await?;
     let added: Vec<String> =
-        sqlx::query_scalar("SELECT path FROM added_folders").fetch_all(&app.db.write).await?;
+        db::query_scalar("SELECT path FROM added_folders").fetch_all(&app.db.write).await?;
     let mut written = vec![app.config.output_root()];
     written.extend(added.into_iter().map(PathBuf::from));
     let made = tokio::task::spawn_blocking(move || outside_libraries(&written, &libraries))

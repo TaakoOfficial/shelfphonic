@@ -1,8 +1,10 @@
 //! Tells people by mail about what they asked to be told. Only to an address they confirmed,
 //! and only while their account is usable.
 
+use crate::db;
+use crate::db::QueryBuilder;
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use super::{Letter, message, on, public_address};
@@ -25,17 +27,15 @@ pub struct NotificationPreferences {
 }
 
 pub async fn preferences(db: &Db, user_id: &str) -> Result<NotificationPreferences> {
-    Ok(sqlx::query_as(
-        "SELECT request_answered, new_episodes FROM notification_preferences WHERE user_id = ?",
-    )
-    .bind(user_id)
-    .fetch_optional(&db.read)
-    .await?
-    .unwrap_or_default())
+    Ok(db::query_as("SELECT request_answered, new_episodes FROM notification_preferences WHERE user_id = ?")
+        .bind(user_id)
+        .fetch_optional(&db.read)
+        .await?
+        .unwrap_or_default())
 }
 
 pub async fn set_preferences(db: &Db, user_id: &str, wanted: NotificationPreferences) -> Result<()> {
-    sqlx::query(
+    db::query(
         "INSERT INTO notification_preferences (user_id, request_answered, new_episodes)
          VALUES (?1, ?2, ?3)
          ON CONFLICT (user_id) DO UPDATE SET request_answered = ?2, new_episodes = ?3",
@@ -64,7 +64,7 @@ async fn answered(app: &App, answerer: &str, request_id: &str) -> Result<()> {
     if !on(app).await? {
         return Ok(());
     }
-    let found: Option<(String, String, String, String, Option<String>)> = sqlx::query_as(
+    let found: Option<(String, String, String, String, Option<String>)> = db::query_as(
         "SELECT r.user_id, e.address, r.title, r.state, r.reason
          FROM book_requests r
          JOIN usable_accounts u ON u.id = r.user_id
@@ -111,7 +111,7 @@ async fn episodes(app: &App, podcast_id: &str, ids: &[String]) -> Result<()> {
     if titles.is_empty() {
         return Ok(());
     }
-    let podcast: String = sqlx::query_scalar("SELECT title FROM podcasts WHERE id = ?")
+    let podcast: String = db::query_scalar("SELECT title FROM podcasts WHERE id = ?")
         .bind(podcast_id)
         .fetch_one(&app.db.read)
         .await?;
@@ -126,7 +126,7 @@ async fn episodes(app: &App, podcast_id: &str, ids: &[String]) -> Result<()> {
     if let Some(address) = public_address(app) {
         body.push_str(&format!("\n{address}/podcasts/{podcast_id}\n"));
     }
-    let people: Vec<(String, String)> = sqlx::query_as(
+    let people: Vec<(String, String)> = db::query_as(
         "SELECT u.id, e.address FROM usable_accounts u
          JOIN account_emails e ON e.user_id = u.id AND e.address IS NOT NULL
          JOIN notification_preferences p ON p.user_id = u.id AND p.new_episodes",

@@ -1,6 +1,6 @@
 use axum::http::Method;
 use serde_json::{Value, json};
-use shelfphonic_server::db::now_ms;
+use shelfphonic_server::db::{self, now_ms};
 
 use super::podcasts::{Host, server_with, subscribe};
 use super::support::{Server, audio, epub};
@@ -189,7 +189,7 @@ async fn new_episodes_are_recent_and_not_started() {
     // The feed's dates are long past.
     assert_eq!(server.get("/home/new-episodes").await.ok(), json!([]));
     for (title, ago) in [("Episode one", 40), ("Episode two", 2), ("Episode three", 1)] {
-        sqlx::query("UPDATE episodes SET published_at = ? WHERE id = ?")
+        db::query("UPDATE episodes SET published_at = ? WHERE id = ?")
             .bind(now_ms() - ago * 86_400_000)
             .bind(id(title))
             .execute(&server.inner.db.write)

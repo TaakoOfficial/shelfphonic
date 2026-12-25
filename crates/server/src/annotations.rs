@@ -1,10 +1,12 @@
 //! Highlights, notes and bookmarks in ebooks and comics. Private to whoever made them, and
 //! out of reach once they lose access to the library. See docs/decisions/0034-annotations.md.
 
+use crate::db;
+use crate::db::QueryBuilder;
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -23,7 +25,7 @@ const MAX_EACH: i64 = 2000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum AnnotationKind {
     Highlight,
     Bookmark,
@@ -31,7 +33,7 @@ pub enum AnnotationKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Colour {
     Yellow,
     Green,
@@ -146,7 +148,7 @@ impl From<Row> for Annotation {
 }
 
 /// The viewer's annotations in an edition they may still see.
-fn query(viewer: &Viewer, edition_id: &str) -> QueryBuilder<sqlx::Sqlite> {
+fn query(viewer: &Viewer, edition_id: &str) -> QueryBuilder {
     let mut query = QueryBuilder::new(
         "SELECT a.id, a.edition_id, a.kind, a.page, a.chapter, a.chapter_path, a.start_offset, a.end_offset,
                 a.quote, a.prefix, a.suffix, a.heading, a.colour, a.note, a.created_at, a.updated_at
@@ -162,7 +164,9 @@ fn query(viewer: &Viewer, edition_id: &str) -> QueryBuilder<sqlx::Sqlite> {
 /// In the order of the book. The caller has checked that the viewer may see the edition.
 pub async fn list(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<Vec<Annotation>> {
     let mut query = query(viewer, edition_id);
-    query.push(" ORDER BY COALESCE(a.page, a.chapter), a.start_offset, a.created_at, a.id");
+    query.push(
+        " ORDER BY COALESCE(a.page, a.chapter) NULLS FIRST, a.start_offset NULLS FIRST, a.created_at, a.id",
+    );
     let rows: Vec<Row> = query.build_query_as().fetch_all(&db.read).await?;
     Ok(rows.into_iter().map(Annotation::from).collect())
 }
@@ -233,21 +237,20 @@ pub async fn add(
     let now = now_ms();
     let mut tx = db.write.begin().await?;
     if let Some(page) = new.page {
-        let there: Option<String> = sqlx::query_scalar(
-            "SELECT id FROM annotations WHERE user_id = ? AND edition_id = ? AND page = ?",
-        )
-        .bind(&viewer.user_id)
-        .bind(edition_id)
-        .bind(page)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let there: Option<String> =
+            db::query_scalar("SELECT id FROM annotations WHERE user_id = ? AND edition_id = ? AND page = ?")
+                .bind(&viewer.user_id)
+                .bind(edition_id)
+                .bind(page)
+                .fetch_optional(&mut *tx)
+                .await?;
         if let Some(there) = there {
             tx.rollback().await?;
             return one(db, viewer, edition_id, &there).await;
         }
     }
     let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM annotations WHERE user_id = ? AND edition_id = ?")
+        db::query_scalar("SELECT COUNT(*) FROM annotations WHERE user_id = ? AND edition_id = ?")
             .bind(&viewer.user_id)
             .bind(edition_id)
             .fetch_one(&mut *tx)
@@ -256,7 +259,7 @@ pub async fn add(
         return Err(invalid("This book has as many notes and highlights as it can hold."));
     }
     let anchor = new.anchor.as_ref();
-    sqlx::query(
+    db::query(
         "INSERT INTO annotations (id, user_id, edition_id, kind, page, chapter, chapter_path, start_offset,
              end_offset, quote, prefix, suffix, heading, colour, note, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -296,7 +299,7 @@ pub async fn change(
         return Err(invalid("A highlight has a colour, and a bookmark has none."));
     }
     let note = change.note.as_deref().map(note_of).transpose()?;
-    sqlx::query(
+    db::query(
         "UPDATE annotations SET colour = COALESCE(?, colour), note = COALESCE(?, note), updated_at = ?
          WHERE id = ? AND user_id = ?",
     )
@@ -312,7 +315,7 @@ pub async fn change(
 
 pub async fn remove(db: &Db, viewer: &Viewer, edition_id: &str, id: &str) -> Result<()> {
     one(db, viewer, edition_id, id).await?;
-    sqlx::query("DELETE FROM annotations WHERE id = ? AND user_id = ?")
+    db::query("DELETE FROM annotations WHERE id = ? AND user_id = ?")
         .bind(id)
         .bind(&viewer.user_id)
         .execute(&db.write)

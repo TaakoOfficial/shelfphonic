@@ -1,8 +1,9 @@
 # Database design
 
-SQLite in WAL mode. The authoritative definition is
-[`crates/server/migrations`](../../crates/server/migrations). PostgreSQL is **not
-supported yet**; see [ADR 0002](../decisions/0002-sqlite-first.md).
+SQLite in WAL mode by default, or PostgreSQL; see [ADR 0045](../decisions/0045-postgresql.md).
+The definitions are [`crates/server/migrations`](../../crates/server/migrations) and
+[`migrations-postgres`](../../crates/server/migrations-postgres), which change together: a new
+migration is added to both under the same number.
 
 Conventions: ids are UUIDv7 text, timestamps are integer milliseconds since the Unix
 epoch (UTC), durations are integer milliseconds.
@@ -47,7 +48,8 @@ progress.
 
 **Search.** `works_fts` is an FTS5 table rewritten in the same transaction as the work.
 It ignores diacritics and matches prefixes. `works_terms` is a view of that index's words,
-which search compares a misspelled word with.
+which search compares a misspelled word with. On PostgreSQL `works_fts` holds a `tsvector` for
+each work and `works_terms` is a table that a trigger keeps.
 
 **Smart collections.** `smart_collections` holds rules as JSON. Membership is not stored; see
 [ADR 0014](../decisions/0014-statistics-and-smart-collections.md).

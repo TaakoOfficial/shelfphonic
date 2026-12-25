@@ -7,7 +7,8 @@ and it builds a library you can browse, search and correct from any browser, wit
 changing your files.
 
 It is one program with one data folder. There is no separate database, cache or cloud
-account to run.
+account to run. Larger installations can keep the database in
+[PostgreSQL](docs/installation/README.md#postgresql) instead.
 
 > [!IMPORTANT]
 > This is an early version (0.1.0). It organises a library, and plays audiobooks and opens ebooks
@@ -146,7 +147,6 @@ Before letting other computers reach it, read
 - Looking up details from providers other than Open Library. Looking up many books at once has
   only been tried against stand-ins, not the real service.
 - Age ratings from online sources or from FB2, MOBI and PDF files, and ratings for podcasts
-- PostgreSQL. SQLite is the only database.
 - A sandbox for FFmpeg on Windows and macOS
   ([what they get](docs/decisions/0024-media-tool-launcher.md#what-is-not-covered))
 - Tested offline copies in Safari, Firefox or on real phones, and downloads that carry on after the
@@ -156,7 +156,7 @@ The [backlog](docs/development/backlog.md) says what comes next.
 
 ## Documentation
 
-- [Installation](docs/installation/README.md): Docker, from source, HTTPS, backups, upgrades
+- [Installation](docs/installation/README.md): Docker, from source, PostgreSQL, HTTPS, backups, upgrades
 - [Configuration](docs/configuration/README.md)
 - [Hosting for others](hosting/README.md): one server per customer, limits and WHMCS
 - [User and administrator guide](docs/user-guide.md)

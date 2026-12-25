@@ -2,6 +2,7 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use shelfphonic_server::db;
 
 use crate::support::{PASSWORD, Server};
 use crate::two_factor::{code, enrol, settle};
@@ -52,7 +53,7 @@ async fn a_key_is_shown_once_stored_hashed_and_revocable() {
     assert_eq!(get(&server, &bob, "/auth/api-keys").await.ok(), json!([]));
 
     let stored: String =
-        sqlx::query_scalar("SELECT hash FROM api_keys").fetch_one(&server.inner.db.read).await.unwrap();
+        db::query_scalar("SELECT hash FROM api_keys").fetch_one(&server.inner.db.read).await.unwrap();
     assert!(!secret.contains(&stored) && !stored.contains(&secret[4..]));
 
     let path = format!("/auth/api-keys/{}", made["id"].as_str().unwrap());
@@ -62,7 +63,7 @@ async fn a_key_is_shown_once_stored_hashed_and_revocable() {
     get(&server, "shp_0000", "/auth/me").await.fails(401, "unauthorized");
 
     let actions: Vec<String> =
-        sqlx::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'api_key.%' ORDER BY at, id")
+        db::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'api_key.%' ORDER BY at, id")
             .fetch_all(&server.inner.db.read)
             .await
             .unwrap();
@@ -133,7 +134,7 @@ async fn keys_end_with_expiry_passwords_disabling_and_the_account() {
     let id = user_id(&server, "ada").await;
 
     let expired = key(&server, &ada, json!({ "expires_in_days": 1 })).await;
-    sqlx::query("UPDATE api_keys SET expires_at = 1").execute(&server.inner.db.write).await.unwrap();
+    db::query("UPDATE api_keys SET expires_at = 1").execute(&server.inner.db.write).await.unwrap();
     get(&server, &expired, "/auth/me").await.fails(401, "unauthorized");
 
     let own_change = key(&server, &ada, json!({})).await;
@@ -164,7 +165,7 @@ async fn keys_end_with_expiry_passwords_disabling_and_the_account() {
     assert_eq!(server.delete(&format!("/users/{id}")).await.status, StatusCode::NO_CONTENT);
     get(&server, &with_code, "/auth/me").await.fails(401, "unauthorized");
     let left: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM api_keys").fetch_one(&server.inner.db.read).await.unwrap();
+        db::query_scalar("SELECT COUNT(*) FROM api_keys").fetch_one(&server.inner.db.read).await.unwrap();
     assert_eq!(left, 0);
 }
 
@@ -184,11 +185,12 @@ async fn removing_a_passkey_revokes_keys_that_may_have_come_from_it() {
     let ada = server.user("ada", &[], false).await;
     let made = key(&server, &ada, json!({})).await;
     let id = user_id(&server, "ada").await;
-    sqlx::query(
+    db::query(
         "INSERT INTO passkeys (id, user_id, name, credential_id, credential, created_at)
-         VALUES ('p', ?, 'Phone', x'01', '{}', 1)",
+         VALUES ('p', ?, 'Phone', ?, '{}', 1)",
     )
     .bind(&id)
+    .bind(vec![1_u8])
     .execute(&server.inner.db.write)
     .await
     .unwrap();

@@ -1,3 +1,4 @@
+use shelfphonic_server::db;
 use std::io::Write;
 
 use axum::body::Body;
@@ -350,7 +351,7 @@ async fn an_imported_password_is_replaced_by_a_stronger_hash_at_sign_in() {
     let trial = server.upload(&server.admin, file).await.ok();
     server.apply(&trial, json!({})).await.ok();
     let hash = async || -> String {
-        sqlx::query_scalar("SELECT password_hash FROM users WHERE username = 'ann'")
+        db::query_scalar("SELECT password_hash FROM users WHERE username = 'ann'")
             .fetch_one(&server.inner.db.write)
             .await
             .unwrap()
@@ -384,7 +385,7 @@ async fn refuses_what_is_not_a_backup_and_keeps_none() {
     let mut broken = b"SQLite format 3\0".to_vec();
     broken.resize(8192, 7);
     server.upload(&server.admin, backup_of(&broken)).await.fails(422, "unreadable_backup");
-    let ours = std::fs::read(server.data().join("shelfphonic.db")).unwrap();
+    let ours = server.database_file().await;
     server.upload(&server.admin, backup_of(&ours)).await.fails(422, "unreadable_backup");
     assert_eq!(server.uploads(), 0);
 

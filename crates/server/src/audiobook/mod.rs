@@ -2,6 +2,8 @@
 //! new files made from a book. Originals are only ever read.
 //! See docs/decisions/0042-audiobook-tools.md.
 
+use crate::db;
+use crate::db::{Conn, QueryBuilder};
 pub mod jobs;
 mod produce;
 mod report;
@@ -9,7 +11,7 @@ mod report;
 use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, QueryBuilder, SqliteConnection};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 pub use report::Issue;
@@ -147,7 +149,7 @@ pub(crate) fn require_editor(viewer: &Viewer) -> Result<()> {
 }
 
 /// An audiobook the viewer can see. Books they can't are reported as absent.
-pub(crate) async fn load(conn: &mut SqliteConnection, viewer: Option<&Viewer>, id: &str) -> Result<Loaded> {
+pub(crate) async fn load(conn: &mut Conn, viewer: Option<&Viewer>, id: &str) -> Result<Loaded> {
     let mut query = QueryBuilder::new(
         "SELECT e.id, e.work_id, w.title, e.kind, e.status, e.locked_fields,
                 l.id AS location_id, l.provider, l.path AS root
@@ -164,7 +166,7 @@ pub(crate) async fn load(conn: &mut SqliteConnection, viewer: Option<&Viewer>, i
     if kind != EditionKind::Audiobook {
         return Err(AppError::invalid("not_audiobook", "These tools are for audiobooks."));
     }
-    let mut files: Vec<AudioFile> = sqlx::query_as(
+    let mut files: Vec<AudioFile> = db::query_as(
         "SELECT id, path AS name, format, size, duration_ms, error, path, modified_ms, fingerprint, channels
          FROM media_files WHERE edition_id = ? ORDER BY position",
     )
@@ -175,7 +177,7 @@ pub(crate) async fn load(conn: &mut SqliteConnection, viewer: Option<&Viewer>, i
         file.name = file.path.rsplit('/').next().unwrap_or(&file.path).to_owned();
     }
     let chapters =
-        sqlx::query_as("SELECT title, start_ms, end_ms FROM chapters WHERE edition_id = ? ORDER BY position")
+        db::query_as("SELECT title, start_ms, end_ms FROM chapters WHERE edition_id = ? ORDER BY position")
             .bind(&edition_id)
             .fetch_all(&mut *conn)
             .await?;
@@ -251,13 +253,13 @@ fn check_chapters(input: Vec<ChapterInput>, duration_ms: i64) -> Result<Vec<Chap
 }
 
 pub(crate) async fn write_chapters(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     edition_id: &str,
     chapters: &[ChapterMark],
 ) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM chapters WHERE edition_id = ?").bind(edition_id).execute(&mut *conn).await?;
+    db::query("DELETE FROM chapters WHERE edition_id = ?").bind(edition_id).execute(&mut *conn).await?;
     for (position, chapter) in chapters.iter().enumerate() {
-        sqlx::query(
+        db::query(
             "INSERT INTO chapters (edition_id, position, start_ms, end_ms, title) VALUES (?, ?, ?, ?, ?)",
         )
         .bind(edition_id)
@@ -273,19 +275,19 @@ pub(crate) async fn write_chapters(
 
 /// Adds and removes marks that keep scans away, and notes that the edition changed.
 pub(crate) async fn set_locks(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     edition_id: &str,
     add: &[&str],
     remove: &[&str],
 ) -> sqlx::Result<()> {
-    let current: String = sqlx::query_scalar("SELECT locked_fields FROM editions WHERE id = ?")
+    let current: String = db::query_scalar("SELECT locked_fields FROM editions WHERE id = ?")
         .bind(edition_id)
         .fetch_one(&mut *conn)
         .await?;
     let mut locks: BTreeSet<String> = parse_locks(&current).into_iter().collect();
     locks.retain(|field| !remove.contains(&field.as_str()));
     locks.extend(add.iter().map(|f| (*f).to_owned()));
-    sqlx::query("UPDATE editions SET locked_fields = ?, updated_at = ? WHERE id = ?")
+    db::query("UPDATE editions SET locked_fields = ?, updated_at = ? WHERE id = ?")
         .bind(serde_json::to_string(&locks).unwrap_or_else(|_| "[]".to_owned()))
         .bind(now_ms())
         .bind(edition_id)
@@ -340,13 +342,9 @@ pub(crate) fn follow_files(
     moved
 }
 
-pub(crate) async fn write_order(
-    conn: &mut SqliteConnection,
-    edition_id: &str,
-    order: &[&str],
-) -> sqlx::Result<()> {
+pub(crate) async fn write_order(conn: &mut Conn, edition_id: &str, order: &[&str]) -> sqlx::Result<()> {
     for (position, id) in order.iter().enumerate() {
-        sqlx::query("UPDATE media_files SET position = ? WHERE id = ? AND edition_id = ?")
+        db::query("UPDATE media_files SET position = ? WHERE id = ? AND edition_id = ?")
             .bind(position as i64)
             .bind(id)
             .bind(edition_id)

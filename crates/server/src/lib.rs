@@ -137,7 +137,7 @@ impl App {
                 .with_context(|| format!("cannot write to {}", config.data_dir.display()))?;
         }
         import::clear(&config.imports_dir()).context("cannot remove old uploads")?;
-        let db = Db::open(&config.database_path()).await?;
+        let db = Db::connect(&config).await?;
         let plugins = Arc::new(plugins::Plugins::new(&config, db.clone())?);
         let instance = instance::Instance::load(db.clone()).await?;
         let app = Arc::new(Self {

@@ -3,6 +3,7 @@
 //! An event only says that something happened. The scanner decides what, so a watcher that
 //! misses or invents changes can do no harm beyond a scan too few or too many.
 
+use crate::db;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -252,7 +253,7 @@ pub async fn run(app: Weak<App>) {
 }
 
 async fn folders(app: &App) -> sqlx::Result<Vec<Folder>> {
-    sqlx::query_as("SELECT library_id, path FROM storage_locations WHERE provider = 'local'")
+    db::query_as("SELECT library_id, path FROM storage_locations WHERE provider = 'local'")
         .fetch_all(&app.db.read)
         .await
 }

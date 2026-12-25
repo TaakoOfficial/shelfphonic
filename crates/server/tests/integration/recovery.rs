@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::json;
 use shelfphonic_server::db;
 
-use crate::support::{PASSWORD, Server, epub, m4b};
+use crate::support::{Database, PASSWORD, Server, epub, m4b};
 
 fn scheduled(config: &mut shelfphonic_server::config::Config) {
     config.backup_interval_hours = 24;
@@ -212,7 +212,7 @@ async fn a_failed_backup_never_publishes_or_replaces_a_file() {
     server.inner.db.backup(&existing).await.unwrap();
     assert!(server.inner.db.backup(&existing).await.is_err());
     // Make the snapshot fail the same version check used by restore.
-    sqlx::query("UPDATE _sqlx_migrations SET version = 9999 WHERE version = (SELECT max(version) FROM _sqlx_migrations)")
+    db::query("UPDATE _sqlx_migrations SET version = 9999 WHERE version = (SELECT max(version) FROM _sqlx_migrations)")
         .execute(&server.inner.db.write).await.unwrap();
     let error = server.inner.db.backup(&dir.path().join("bad.db")).await.unwrap_err();
     assert!(error.to_string().contains("verification"), "{error}");
@@ -228,14 +228,25 @@ async fn a_failed_scheduled_check_keeps_the_last_good_backup() {
     let old = dir.join(format!("auto-1000000000000-{}.db", db::new_id()));
     server.inner.db.backup(&old).await.unwrap();
     // A broken reference in the disposable source must fail the snapshot's foreign key check.
-    sqlx::raw_sql(
-        "PRAGMA foreign_keys = OFF;
-         INSERT INTO user_libraries (user_id, library_id) VALUES ('missing', 'missing');
-         PRAGMA foreign_keys = ON;",
-    )
-    .execute(&server.inner.db.write)
-    .await
-    .unwrap();
+    if server.inner.db.is_postgres() {
+        // Constraints are only set aside by a superuser, as the test server's user is.
+        let mut tx = server.inner.db.write.begin().await.unwrap();
+        for statement in [
+            "SET LOCAL session_replication_role = replica",
+            "INSERT INTO user_libraries (user_id, library_id) VALUES ('missing', 'missing')",
+        ] {
+            db::query(statement).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    } else {
+        for statement in [
+            "PRAGMA foreign_keys = OFF",
+            "INSERT INTO user_libraries (user_id, library_id) VALUES ('missing', 'missing')",
+            "PRAGMA foreign_keys = ON",
+        ] {
+            db::query(statement).execute(&server.inner.db.write).await.unwrap();
+        }
+    }
     let server = server.restart(scheduled).await;
     wait_for_metric(&server, "shelfphonic_backup_failures_total ").await;
     assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
@@ -330,7 +341,7 @@ async fn an_interrupted_scan_finishes_after_a_restart() {
     // Simulates a crash: the row still says "running" and no worker remembers it.
     let server = server.restart(|_| {}).await;
     server.inner.jobs.shutdown().await;
-    sqlx::query("UPDATE jobs SET state = 'running', finished_at = NULL")
+    db::query("UPDATE jobs SET state = 'running', finished_at = NULL")
         .execute(&server.inner.db.write)
         .await
         .unwrap();
@@ -374,14 +385,23 @@ async fn a_backup_restores_into_a_working_server() {
     server.inner.db.backup(&copy).await.unwrap();
     db::check(&copy).await.unwrap();
 
-    let database = server.data().join("shelfphonic.db");
-    let busy = db::restore(&copy, &database).await.unwrap_err();
-    assert!(busy.to_string().contains("in use"), "{busy}");
-
     let elsewhere = tempfile::tempdir().unwrap();
-    let target = elsewhere.path().join("shelfphonic.db");
-    db::restore(&copy, &target).await.unwrap();
-    let restored = Server::fresh(|c| c.data_dir = elsewhere.path().to_owned()).await;
+    let restored = if let Some(url) = server.database_url() {
+        let busy = db::restore_postgres(&copy, url, elsewhere.path()).await.unwrap_err();
+        assert!(busy.to_string().contains("in use"), "{busy}");
+
+        let database = Database::create().await.unwrap();
+        db::restore_postgres(&copy, &database.url, elsewhere.path()).await.unwrap();
+        Server::over(database, |c| c.data_dir = elsewhere.path().to_owned()).await
+    } else {
+        let database = server.data().join("shelfphonic.db");
+        let busy = db::restore(&copy, &database).await.unwrap_err();
+        assert!(busy.to_string().contains("in use"), "{busy}");
+
+        let target = elsewhere.path().join("shelfphonic.db");
+        db::restore(&copy, &target).await.unwrap();
+        Server::fresh(|c| c.data_dir = elsewhere.path().to_owned()).await
+    };
     let token = restored.login("admin", PASSWORD).await.ok()["access_token"].as_str().unwrap().to_owned();
     let found = restored.send(axum::http::Method::GET, "/works?q=precious", &token, None).await.ok();
     assert_eq!(found["total"], 1, "search still works after VACUUM renumbered rows");

@@ -3,8 +3,9 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use crate::db::QueryBuilder;
 use serde::Serialize;
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -78,7 +79,7 @@ fn streaks(days: &BTreeSet<i64>, today: i64) -> Streaks {
 
 async fn top(db: &Db, viewer: &Viewer, join: &'static str) -> Result<Vec<Listened>> {
     let mut query = QueryBuilder::new(
-        "SELECT p.id, p.name, SUM(s.listened_ms) AS listened_ms, COUNT(DISTINCT w.id) AS books
+        "SELECT p.id, p.name, CAST(SUM(s.listened_ms) AS BIGINT) AS listened_ms, COUNT(DISTINCT w.id) AS books
          FROM listening_sessions s JOIN editions e ON e.id = s.edition_id JOIN works w ON w.id = e.work_id ",
     );
     query.push(join).push(" JOIN people p ON p.id = c.person_id WHERE s.listened_ms > 0 AND s.user_id = ");
@@ -96,8 +97,12 @@ pub async fn of(db: &Db, viewer: &Viewer, today: Option<&str>) -> Result<Statist
         days.iter().filter(|d| d.1 >= STREAK_MS).filter_map(|d| day_number(&d.0)).collect();
 
     // A book counts once, when it was first finished, however it was finished.
-    let mut query = QueryBuilder::new(
-        "SELECT e.id, MIN(f.at) FROM (
+    let mut query = QueryBuilder::default();
+    // The edition finished first stands for its book. SQLite takes it from the row that
+    // has the minimum.
+    query.push_either("SELECT e.id, MIN(f.at)", "SELECT (ARRAY_AGG(e.id ORDER BY f.at, e.id))[1], MIN(f.at)");
+    query.push(
+        " FROM (
            SELECT edition_id, COALESCE(finished_at, updated_at) AS at FROM progress WHERE finished AND user_id = ",
     );
     query.push_bind(viewer.user_id.clone()).push(

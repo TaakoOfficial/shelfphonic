@@ -1,6 +1,7 @@
 //! A durable queue with one worker. Jobs survive restarts because their state is in the
 //! database and running one again is safe.
 
+use crate::db;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -18,7 +19,7 @@ use crate::webhooks::Event;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum JobState {
     Queued,
     Running,
@@ -105,7 +106,7 @@ impl From<JobRow> for Job {
 macro_rules! select_job {
     ($tail:literal) => {
         concat!(
-            "SELECT j.id, j.library_id, l.name AS library_name, j.state, j.full, j.progress, j.error,
+            "SELECT j.id, j.library_id, l.name AS library_name, j.state, j.\"full\", j.progress, j.error,
                     j.created_at, j.started_at, j.finished_at
              FROM jobs j JOIN libraries l ON l.id = j.library_id ",
             $tail
@@ -143,8 +144,8 @@ impl Jobs {
         requested_by: Option<&str>,
     ) -> Result<Job> {
         let id = new_id();
-        sqlx::query(
-            "INSERT INTO jobs (id, kind, library_id, full, allow_empty, state, requested_by, created_at)
+        db::query(
+            "INSERT INTO jobs (id, kind, library_id, \"full\", allow_empty, state, requested_by, created_at)
              VALUES (?, 'scan', ?, ?, ?, 'queued', ?, ?)
              ON CONFLICT DO NOTHING",
         )
@@ -157,7 +158,7 @@ impl Jobs {
         .execute(&self.db.write)
         .await?;
         self.wake.notify_one();
-        let row: JobRow = sqlx::query_as(select_job!(
+        let row: JobRow = db::query_as(select_job!(
             "WHERE j.library_id = ? AND j.state IN ('queued', 'running', 'paused') OR j.id = ?
              ORDER BY j.created_at DESC LIMIT 1"
         ))
@@ -169,7 +170,7 @@ impl Jobs {
     }
 
     pub async fn list(&self) -> Result<Vec<Job>> {
-        let rows: Vec<JobRow> = sqlx::query_as(select_job!("ORDER BY j.created_at DESC, j.id DESC LIMIT 50"))
+        let rows: Vec<JobRow> = db::query_as(select_job!("ORDER BY j.created_at DESC, j.id DESC LIMIT 50"))
             .fetch_all(&self.db.read)
             .await?;
         Ok(rows.into_iter().map(Job::from).collect())
@@ -177,7 +178,7 @@ impl Jobs {
 
     pub async fn get(&self, id: &str) -> Result<Job> {
         let row: Option<JobRow> =
-            sqlx::query_as(select_job!("WHERE j.id = ?")).bind(id).fetch_optional(&self.db.read).await?;
+            db::query_as(select_job!("WHERE j.id = ?")).bind(id).fetch_optional(&self.db.read).await?;
         row.map(Job::from).ok_or_else(not_found)
     }
 
@@ -198,11 +199,11 @@ impl Jobs {
                 let statement = match stop {
                     Stop::Pause => "UPDATE jobs SET state = 'paused' WHERE id = ? AND state = 'queued'",
                     _ => {
-                        "UPDATE jobs SET state = 'cancelled', finished_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+                        "UPDATE jobs SET state = 'cancelled', finished_at = CAST(unixepoch('subsec') * 1000 AS BIGINT)
                          WHERE id = ? AND state IN ('queued', 'paused')"
                     }
                 };
-                sqlx::query(statement).bind(id).execute(&self.db.write).await?;
+                db::query(statement).bind(id).execute(&self.db.write).await?;
             }
         }
         drop(running);
@@ -210,7 +211,7 @@ impl Jobs {
     }
 
     pub async fn resume(&self, id: &str) -> Result<Job> {
-        sqlx::query("UPDATE jobs SET state = 'queued' WHERE id = ? AND state = 'paused'")
+        db::query("UPDATE jobs SET state = 'queued' WHERE id = ? AND state = 'paused'")
             .bind(id)
             .execute(&self.db.write)
             .await?;
@@ -219,17 +220,15 @@ impl Jobs {
     }
 
     pub async fn is_scanning(&self, library_id: &str) -> Result<bool> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM jobs WHERE library_id = ? AND state = 'running')",
-        )
-        .bind(library_id)
-        .fetch_one(&self.db.write)
-        .await?)
+        Ok(db::query_scalar("SELECT EXISTS (SELECT 1 FROM jobs WHERE library_id = ? AND state = 'running')")
+            .bind(library_id)
+            .fetch_one(&self.db.write)
+            .await?)
     }
 
     /// Whether a scan has begun and not ended. A queued one has not looked at anything yet.
     pub async fn is_unfinished(&self, library_id: &str) -> Result<bool> {
-        Ok(sqlx::query_scalar(
+        Ok(db::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM jobs WHERE library_id = ? AND state IN ('running', 'paused'))",
         )
         .bind(library_id)
@@ -265,7 +264,7 @@ impl Jobs {
 
     /// Puts jobs interrupted by a crash back in the queue.
     pub async fn recover(&self) -> sqlx::Result<u64> {
-        sqlx::query("UPDATE jobs SET state = 'queued' WHERE state = 'running'")
+        db::query("UPDATE jobs SET state = 'queued' WHERE state = 'running'")
             .execute(&self.db.write)
             .await
             .map(|done| done.rows_affected())
@@ -276,10 +275,10 @@ impl Jobs {
         if self.stopping.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        let row: Option<(String, String, bool, bool)> = sqlx::query_as(
+        let row: Option<(String, String, bool, bool)> = db::query_as(
             "UPDATE jobs SET state = 'running', started_at = COALESCE(started_at, ?), error = NULL
              WHERE id = (SELECT id FROM jobs WHERE state = 'queued' ORDER BY created_at, id LIMIT 1)
-             RETURNING id, library_id, full, allow_empty",
+             RETURNING id, library_id, \"full\", allow_empty",
         )
         .bind(now_ms())
         .fetch_optional(&self.db.write)
@@ -306,7 +305,7 @@ impl Jobs {
         tracing::info!(job = id, ?state, error, "scan finished");
         let ended = !matches!(state, JobState::Paused | JobState::Queued);
         let mut running = self.running.lock().await;
-        sqlx::query("UPDATE jobs SET state = ?, error = ?, finished_at = ? WHERE id = ?")
+        db::query("UPDATE jobs SET state = ?, error = ?, finished_at = ? WHERE id = ?")
             .bind(state)
             .bind(error)
             .bind(ended.then(now_ms))
@@ -318,7 +317,7 @@ impl Jobs {
     }
 
     async fn enqueue_due_scans(&self) -> Result<()> {
-        let due: Vec<String> = sqlx::query_scalar(
+        let due: Vec<String> = db::query_scalar(
             "SELECT id FROM libraries l WHERE scan_interval_minutes IS NOT NULL
                AND ?1 - MAX(COALESCE(last_scan_at, created_at),
                      COALESCE((SELECT MAX(created_at) FROM jobs WHERE library_id = l.id), 0))

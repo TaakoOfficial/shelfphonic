@@ -4,6 +4,7 @@
 use axum::body::Body;
 use axum::http::{Method, Request};
 use serde_json::{Value, json};
+use shelfphonic_server::db;
 
 use crate::support::{PASSWORD, Reply, Server, audio, epub, m4b};
 
@@ -117,7 +118,7 @@ async fn a_lost_reply_does_not_sign_a_phone_out() {
     let session = library.sign_in("admin").await;
     let old = text(&session["user"]["refreshToken"]);
     let long_ago = async || {
-        sqlx::query("UPDATE sessions SET rotated_at = rotated_at - 3600000")
+        db::query("UPDATE sessions SET rotated_at = rotated_at - 3600000")
             .execute(&library.server.inner.db.write)
             .await
             .unwrap();
@@ -354,7 +355,7 @@ async fn offline_listening_arrives_once_and_in_order() {
     let library = Library::new().await;
     let item = library.item("First").await;
     let now = library.server.inner.db.clone();
-    let now: i64 = sqlx::query_scalar("SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER)")
+    let now: i64 = db::query_scalar("SELECT CAST(unixepoch('subsec') * 1000 AS BIGINT)")
         .fetch_one(&now.read)
         .await
         .unwrap();
@@ -471,7 +472,7 @@ async fn an_audio_address_dies_with_the_sign_in() {
     library.server.patch(&user, json!({ "library_ids": [library.id] })).await;
     assert_eq!(status(&track).await, 200);
     // Forgotten in a drawer.
-    sqlx::query("UPDATE listening_sessions SET updated_at = updated_at - 90000000")
+    db::query("UPDATE listening_sessions SET updated_at = updated_at - 90000000")
         .execute(&library.server.inner.db.write)
         .await
         .unwrap();

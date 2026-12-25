@@ -164,9 +164,7 @@ async fn a_library_can_live_in_a_bucket() {
     assert_eq!(bucket.0.lock().unwrap().whole_reads, ["audio/Bo/Reeds.epub"]);
 
     // The database holds neither key in the clear.
-    let database = std::fs::read(server.data().join("shelfphonic.db")).unwrap();
-    let log = std::fs::read(server.data().join("shelfphonic.db-wal")).unwrap_or_default();
-    for file in [database, log] {
+    for file in server.stored().await {
         assert!(!file.windows(11).any(|part| part == b"very-secret"));
     }
 

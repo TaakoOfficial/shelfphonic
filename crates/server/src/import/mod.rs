@@ -1,6 +1,8 @@
 //! Brings accounts, listening positions, bookmarks and history over from an Audiobookshelf
 //! backup. See docs/decisions/0008-import.md.
 
+use crate::db;
+use crate::db::Conn;
 mod matching;
 mod source;
 
@@ -12,7 +14,6 @@ use axum::body::Body;
 use futures::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::SqliteConnection;
 use tokio::io::AsyncWriteExt;
 use utoipa::ToSchema;
 
@@ -391,13 +392,13 @@ impl PersonReport {
 
 /// Decides which account receives each person's things, making new ones as needed.
 async fn settle_people(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     backup: &Backup,
     matches: &Matches,
     choices: &ImportChoices,
 ) -> Result<Vec<PersonReport>> {
     let accounts: Vec<(String, String, Role)> =
-        sqlx::query_as("SELECT id, username, role FROM users").fetch_all(&mut *conn).await?;
+        db::query_as("SELECT id, username, role FROM users").fetch_all(&mut *conn).await?;
     let by_id: HashMap<&str, Role> = accounts.iter().map(|(id, _, role)| (id.as_str(), *role)).collect();
     // The database compares usernames the same way.
     let by_name: HashMap<String, &str> =
@@ -474,7 +475,7 @@ async fn settle_people(
 }
 
 async fn create(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     person: &source::Person,
     libraries: Option<&BTreeMap<&str, &str>>,
     notes: &mut Vec<PersonNote>,
@@ -490,7 +491,7 @@ async fn create(
         notes.push(PersonNote::TurnedOff);
     }
     let (id, now) = (new_id(), now_ms());
-    sqlx::query(
+    db::query(
         "INSERT INTO users (id, username, password_hash, role, is_active, can_download, can_edit,
                             all_libraries, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
@@ -507,7 +508,7 @@ async fn create(
     .execute(&mut *conn)
     .await?;
     for library in libraries.into_iter().flat_map(BTreeMap::keys) {
-        sqlx::query("INSERT INTO user_libraries (user_id, library_id) VALUES (?, ?)")
+        db::query("INSERT INTO user_libraries (user_id, library_id) VALUES (?, ?)")
             .bind(&id)
             .bind(library)
             .execute(&mut *conn)
@@ -517,7 +518,7 @@ async fn create(
 }
 
 async fn bring_sessions(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     backup: &Backup,
     matches: &Matches,
     by_media: &HashMap<&str, usize>,
@@ -575,7 +576,7 @@ async fn bring_sessions(
 /// Collections, and the playlists of people who are being brought over. Returns how many
 /// collections changed.
 async fn bring_lists(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     backup: &Backup,
     matches: &Matches,
     by_media: &HashMap<&str, usize>,
@@ -653,12 +654,8 @@ fn problems(backup: &Backup, matches: &Matches, touched: HashSet<usize>) -> Vec<
         .collect()
 }
 
-async fn folders(
-    conn: &mut SqliteConnection,
-    backup: &Backup,
-    matches: &Matches,
-) -> Result<Vec<FolderReport>> {
-    let locations: Vec<(String, String, String)> = sqlx::query_as(
+async fn folders(conn: &mut Conn, backup: &Backup, matches: &Matches) -> Result<Vec<FolderReport>> {
+    let locations: Vec<(String, String, String)> = db::query_as(
         "SELECT s.id, s.path, l.name FROM storage_locations s JOIN libraries l ON l.id = s.library_id
          WHERE s.provider = 'local'",
     )

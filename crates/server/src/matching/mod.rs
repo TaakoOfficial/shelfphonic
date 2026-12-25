@@ -4,11 +4,13 @@
 //! choosing otherwise, and fields edited by hand are never written at all.
 //! See docs/decisions/0023-matching-many-books.md.
 
+use crate::db;
+use crate::db::QueryBuilder;
 mod confidence;
 mod worker;
 
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, QueryBuilder, Sqlite};
+use sqlx::FromRow;
 use tokio::sync::{Mutex, Notify};
 use utoipa::ToSchema;
 
@@ -43,7 +45,7 @@ impl Matching {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum RunState {
     Looking,
     Done,
@@ -52,7 +54,7 @@ pub enum RunState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum ItemState {
     Waiting,
     Proposed,
@@ -203,7 +205,7 @@ fn not_waiting() -> AppError {
 /// The books of `library` that lack something a match could give, those never looked up
 /// first. Fields edited by hand don't count, since nothing would be written to them.
 async fn missing(db: &Db, viewer: &Viewer, library: &str) -> Result<Vec<String>> {
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         r#"SELECT w.id FROM works w LEFT JOIN match_tried t ON t.work_id = w.id
            WHERE EXISTS (SELECT 1 FROM editions e WHERE e.work_id = w.id AND e.status = 'present')
              AND ((w.description IS NULL AND instr(w.locked_fields, '"description"') = 0)
@@ -223,7 +225,7 @@ async fn missing(db: &Db, viewer: &Viewer, library: &str) -> Result<Vec<String>>
 
 /// Those of `ids` that the viewer may see, in the order given.
 async fn visible(db: &Db, viewer: &Viewer, ids: &[String]) -> Result<Vec<String>> {
-    let mut query = QueryBuilder::<Sqlite>::new("SELECT w.id FROM json_each(");
+    let mut query = QueryBuilder::new("SELECT w.id FROM json_each(");
     query.push_bind(serde_json::to_string(ids).map_err(AppError::internal)?);
     query.push(") j JOIN works w ON w.id = j.value WHERE 1 = 1");
     catalog::push_scope(&mut query, viewer);
@@ -259,7 +261,7 @@ pub async fn start(
     }
     let _applying = matching.applying.lock().await;
     let mut tx = db.write.begin().await?;
-    let unfinished: bool = sqlx::query_scalar(
+    let unfinished: bool = db::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM match_runs r WHERE r.user_id = ? AND (r.state = 'looking'
            OR EXISTS (SELECT 1 FROM match_items i WHERE i.run_id = r.id
                       AND (i.state = 'proposed' OR i.cover_id IS NOT NULL))))",
@@ -273,9 +275,9 @@ pub async fn start(
             "Your last lookup still has books to go through. Finish or discard it first.",
         ));
     }
-    sqlx::query("DELETE FROM match_runs WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
+    db::query("DELETE FROM match_runs WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
     let run = new_id();
-    sqlx::query(
+    db::query(
         "INSERT INTO match_runs (id, user_id, state, apply_confident, created_at)
          VALUES (?, ?, 'looking', ?, ?)",
     )
@@ -285,7 +287,7 @@ pub async fn start(
     .bind(now_ms())
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
+    db::query(
         "INSERT INTO match_items (run_id, work_id, position)
          SELECT ?1, j.value, j.key FROM json_each(?2) j WHERE j.value IN (SELECT id FROM works)",
     )
@@ -308,14 +310,13 @@ pub async fn current(db: &Db, viewer: &Viewer) -> Result<Option<MatchRun>> {
         note: Option<String>,
         created_at: i64,
     }
-    let row: Option<Row> = sqlx::query_as(
-        "SELECT id, state, apply_confident, note, created_at FROM match_runs WHERE user_id = ?",
-    )
-    .bind(&viewer.user_id)
-    .fetch_optional(&db.read)
-    .await?;
+    let row: Option<Row> =
+        db::query_as("SELECT id, state, apply_confident, note, created_at FROM match_runs WHERE user_id = ?")
+            .bind(&viewer.user_id)
+            .fetch_optional(&db.read)
+            .await?;
     let Some(row) = row else { return Ok(None) };
-    let tally: Vec<(ItemState, i64, i64)> = sqlx::query_as(
+    let tally: Vec<(ItemState, i64, i64)> = db::query_as(
         "SELECT state, COUNT(*), COUNT(cover_id) FROM match_items WHERE run_id = ? GROUP BY state",
     )
     .bind(&row.id)
@@ -421,7 +422,7 @@ async fn apply(
         .cover_id
         .filter(|_| fields.contains(&LookupField::Cover))
         .and_then(|id| i64::try_from(id).ok());
-    sqlx::query(
+    db::query(
         "UPDATE match_items SET state = 'applied', note = NULL, cover_id = ?, cover_replace = ?
          WHERE run_id = ? AND work_id = ?",
     )
@@ -435,7 +436,7 @@ async fn apply(
 }
 
 async fn run_of(db: &Db, viewer: &Viewer) -> Result<String> {
-    sqlx::query_scalar("SELECT id FROM match_runs WHERE user_id = ?")
+    db::query_scalar("SELECT id FROM match_runs WHERE user_id = ?")
         .bind(&viewer.user_id)
         .fetch_optional(&db.read)
         .await?
@@ -443,7 +444,7 @@ async fn run_of(db: &Db, viewer: &Viewer) -> Result<String> {
 }
 
 async fn proposal_of(db: &Db, run: &str, work_id: &str) -> Result<Proposal> {
-    let stored: Option<String> = sqlx::query_scalar(
+    let stored: Option<String> = db::query_scalar(
         "SELECT proposal FROM match_items WHERE run_id = ? AND work_id = ? AND state = 'proposed'",
     )
     .bind(run)
@@ -492,7 +493,7 @@ pub async fn accept_many(db: &Db, matching: &Matching, viewer: &Viewer, work_ids
 
 pub async fn skip(db: &Db, viewer: &Viewer, work_id: &str) -> Result<()> {
     let run = run_of(db, viewer).await?;
-    let done = sqlx::query(
+    let done = db::query(
         "UPDATE match_items SET state = 'skipped' WHERE run_id = ? AND work_id = ? AND state = 'proposed'",
     )
     .bind(run)
@@ -509,7 +510,7 @@ pub async fn skip(db: &Db, viewer: &Viewer, work_id: &str) -> Result<()> {
 pub async fn cancel(db: &Db, matching: &Matching, viewer: &Viewer) -> Result<()> {
     let _applying = matching.applying.lock().await;
     let run = run_of(db, viewer).await?;
-    sqlx::query("UPDATE match_runs SET state = 'cancelled', note = NULL WHERE id = ? AND state = 'looking'")
+    db::query("UPDATE match_runs SET state = 'cancelled', note = NULL WHERE id = ? AND state = 'looking'")
         .bind(run)
         .execute(&db.write)
         .await?;
@@ -519,7 +520,7 @@ pub async fn cancel(db: &Db, matching: &Matching, viewer: &Viewer) -> Result<()>
 /// Forgets the run and everything it proposed. Books keep what was applied.
 pub async fn discard(db: &Db, matching: &Matching, viewer: &Viewer) -> Result<()> {
     let _applying = matching.applying.lock().await;
-    sqlx::query("DELETE FROM match_runs WHERE user_id = ?").bind(&viewer.user_id).execute(&db.write).await?;
+    db::query("DELETE FROM match_runs WHERE user_id = ?").bind(&viewer.user_id).execute(&db.write).await?;
     Ok(())
 }
 
@@ -534,7 +535,7 @@ pub async fn items(db: &Db, viewer: &Viewer, show: Show, page: i64) -> Result<Ma
     }
     let run = run_of(db, viewer).await?;
     let page = page.clamp(1, 10_000);
-    let filter = |query: &mut QueryBuilder<Sqlite>| {
+    let filter = |query: &mut QueryBuilder| {
         query.push(" FROM match_items i JOIN works w ON w.id = i.work_id WHERE i.run_id = ");
         query.push_bind(run.clone()).push(" AND i.state IN ").push(show.states());
         catalog::push_scope(query, viewer);

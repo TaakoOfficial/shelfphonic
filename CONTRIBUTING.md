@@ -25,6 +25,14 @@ pnpm check && pnpm lint && pnpm test && pnpm build
 cargo build --package shelfphonic-server && pnpm test:e2e
 ```
 
+The server's tests run on SQLite. To run them on PostgreSQL too, as CI does, name a server with a
+user that may create databases; each test makes and drops its own:
+
+```sh
+docker run --rm -d -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=test postgres:18-alpine -c max_connections=800
+SHELFPHONIC_TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:5432/postgres cargo test --workspace
+```
+
 The browser tests need `pnpm exec playwright install chromium-headless-shell` once. They
 start the real server with generated books, check accessibility in both themes, and leave a
 picture of every page in `web/test-results`.
@@ -43,7 +51,11 @@ more than they look:
 - **Every catalog query takes the caller's scope.** If you add an endpoint, add it to
   `other_libraries_are_invisible` in the integration tests.
 - **After changing the API**, run `pnpm run api` in `web` and commit the result.
-- **After a migration is released, never edit it.** Add another.
+- **After a migration is released, never edit it.** Add another, in both `migrations` and
+  `migrations-postgres`, with the same number.
+- **Queries are written once**, in SQLite's form, through `db`. Where PostgreSQL needs different
+  text, give both with `db::either`. Say where `NULL`s sort, and don't select a column that is
+  neither grouped nor aggregated.
 - **Performance claims need a measurement** that others can repeat.
 - A decision that would surprise a newcomer gets a short record in `docs/decisions`.
 

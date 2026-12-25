@@ -2,12 +2,13 @@
 //! little. Words are compared with the words the index holds, not with every book, which
 //! is what keeps this fast in a large library.
 
+use crate::db;
+use crate::db::{Pool, QueryBuilder};
 use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 
 use futures::TryStreamExt;
 use shelfphonic_media::text;
-use sqlx::{QueryBuilder, SqlitePool};
 use tokio::sync::Semaphore;
 
 use crate::auth::Viewer;
@@ -46,12 +47,55 @@ impl Drop for Turn {
     }
 }
 
-/// Whether any book the viewer may see has this word.
-async fn seen_by(pool: &SqlitePool, viewer: &Viewer, term: &str) -> Result<bool> {
-    let mut query = QueryBuilder::new(
-        "SELECT 1 FROM works_fts JOIN works w ON w.seq = works_fts.rowid WHERE works_fts MATCH ",
+/// One search, written for SQLite's full-text index and for PostgreSQL's.
+#[derive(Clone, Debug)]
+pub(crate) struct Expression {
+    fts5: String,
+    tsquery: String,
+}
+
+/// Keeps the rows of a joined `works_fts` that match.
+pub(crate) fn push_match(query: &mut QueryBuilder, expression: &Expression) {
+    query.push_either("works_fts MATCH ", "works_fts.doc @@ CAST(");
+    query.push_bind_either(expression.fts5.clone(), expression.tsquery.clone());
+    query.push_either("", " AS tsquery)");
+}
+
+/// How well a row of `works_fts` matches, lower being better. The title counts for most,
+/// then the people, the series and the rest.
+pub(crate) fn push_rank(query: &mut QueryBuilder, expression: &Expression) {
+    query.push_either(
+        "bm25(works_fts, 10.0, 6.0, 4.0, 1.0)",
+        "-ts_rank(CAST('{0.1,0.4,0.6,1.0}' AS real[]), works_fts.doc, CAST(",
     );
-    query.push_bind(term.to_owned());
+    query.push_bind_postgres(expression.tsquery.clone());
+    query.push_either("", " AS tsquery), 1)");
+}
+
+/// Words as PostgreSQL's index holds them: lower case, without accents, letters and digits.
+pub(crate) fn tokens(input: &str) -> impl Iterator<Item = String> {
+    let folded = text::fold(input);
+    let split: Vec<String> = folded
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        // PostgreSQL refuses very long words.
+        .map(|w| w.chars().take(200).collect())
+        .collect();
+    split.into_iter()
+}
+
+/// Words beginning with each of the words in `input`, as a `tsquery`.
+fn beginning_with(input: &str) -> String {
+    let words: Vec<String> = tokens(input).take(MAX_WORDS).map(|w| format!("'{w}':*")).collect();
+    words.join(" & ")
+}
+
+/// Whether any book the viewer may see has this word.
+async fn seen_by(pool: &Pool, viewer: &Viewer, term: &Expression) -> Result<bool> {
+    let mut query = QueryBuilder::new(
+        "SELECT CAST(1 AS BIGINT) FROM works_fts JOIN works w ON w.seq = works_fts.rowid WHERE ",
+    );
+    push_match(&mut query, term);
     super::push_scope(&mut query, viewer);
     query.push(" LIMIT 1");
     let found: Option<i64> = query.build_query_scalar().fetch_optional(pool).await?;
@@ -62,11 +106,11 @@ fn words(input: &str) -> impl Iterator<Item = &str> {
     input.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(MAX_WORDS)
 }
 
-/// Turns free text into an FTS5 expression. Each word is quoted, so nothing the user
-/// types is read as query syntax.
-pub(crate) fn expression(input: &str) -> Option<String> {
+/// Turns free text into a search. Each word is quoted, so nothing the user types is read
+/// as query syntax.
+pub(crate) fn expression(input: &str) -> Option<Expression> {
     let words: Vec<String> = words(input).map(|w| format!("\"{w}\"*")).collect();
-    (!words.is_empty()).then(|| words.join(" "))
+    (!words.is_empty()).then(|| Expression { fts5: words.join(" "), tsquery: beginning_with(input) })
 }
 
 /// As the index stores words: lower case without accents.
@@ -131,11 +175,11 @@ struct Word {
 
 /// Whether enough books have this word that it is surely meant, or it is the start of a
 /// longer one that someone may still be typing.
-async fn spelled_right(pool: &SqlitePool, word: &[char]) -> Result<bool> {
+async fn spelled_right(pool: &Pool, word: &[char]) -> Result<bool> {
     let word: String = word.iter().collect();
     // The index's words are in order, so this one, or the first to begin with it, is here.
     let next: Option<(String, i64)> =
-        sqlx::query_as("SELECT term, doc FROM works_terms WHERE term >= ? ORDER BY term LIMIT 1")
+        db::query_as("SELECT term, doc FROM works_terms WHERE term >= ? ORDER BY term LIMIT 1")
             .bind(&word)
             .fetch_optional(pool)
             .await?;
@@ -146,11 +190,11 @@ async fn spelled_right(pool: &SqlitePool, word: &[char]) -> Result<bool> {
 /// are none to add. When something was already found, only words that look misspelled are
 /// corrected: ones the index doesn't have, or has far less often than a near neighbour.
 pub(crate) async fn wider(
-    pool: &SqlitePool,
+    pool: &Pool,
     viewer: &Viewer,
     input: &str,
     nothing_found: bool,
-) -> Result<Option<String>> {
+) -> Result<Option<Expression>> {
     let mut words: Vec<Word> = words(input)
         .enumerate()
         .map(|(i, typed)| {
@@ -176,10 +220,13 @@ pub(crate) async fn wider(
 
     let Some(_mine) = Turn::take(&viewer.user_id) else { return Ok(None) };
     let _turn = LOOKUPS.acquire().await.map_err(AppError::internal)?;
-    let mut terms = sqlx::query_as::<_, (String, i64)>(
+    let mut terms = db::query_as::<(String, i64)>(
         // Longer words are read too, to tell a half-typed word from a misspelled one. Words
-        // with digits, mostly ISBNs, are never corrected, so they needn't leave SQLite.
-        "SELECT term, doc FROM works_terms WHERE length(term) >= ? AND term NOT GLOB '*[0-9]*'",
+        // with digits, mostly ISBNs, are never corrected, so they needn't leave the database.
+        db::either(
+            "SELECT term, doc FROM works_terms WHERE length(term) >= ? AND term NOT GLOB '*[0-9]*'",
+            "SELECT term, doc FROM works_terms WHERE length(term) >= ? AND term !~ '[0-9]'",
+        ),
     )
     .bind(shortest as i64)
     .fetch(pool);
@@ -205,6 +252,7 @@ pub(crate) async fn wider(
 
     let mut added = false;
     let mut parts = Vec::new();
+    let mut ts_parts = Vec::new();
     for mut word in words {
         if !nothing_found {
             if word.books > 0 {
@@ -216,12 +264,17 @@ pub(crate) async fn wider(
         }
         word.close.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then_with(|| a.2.cmp(&b.2)));
         let mut choices = vec![format!("\"{}\"*", word.typed)];
+        let mut ts_choices = vec![format!("({})", beginning_with(&word.typed))];
         for (_, _, term) in word.close.iter().take(CONSIDERED) {
             // Terms come from the index's tokenizer, which leaves no quotes in them.
-            let term = format!("\"{}\"", term.replace('"', ""));
+            let term = Expression {
+                fts5: format!("\"{}\"", term.replace('"', "")),
+                tsquery: format!("'{}'", term.replace(['\'', '\\'], "")),
+            };
             // Words from books the viewer can't see must not crowd out those they can.
             if viewer.sees_every_book() || seen_by(pool, viewer, &term).await? {
-                choices.push(term);
+                choices.push(term.fts5);
+                ts_choices.push(term.tsquery);
             }
             if choices.len() > CHOICES {
                 break;
@@ -229,8 +282,9 @@ pub(crate) async fn wider(
         }
         added |= choices.len() > 1;
         parts.push(format!("({})", choices.join(" OR ")));
+        ts_parts.push(format!("({})", ts_choices.join(" | ")));
     }
-    Ok(added.then(|| parts.join(" AND ")))
+    Ok(added.then(|| Expression { fts5: parts.join(" AND "), tsquery: ts_parts.join(" & ") }))
 }
 
 #[cfg(test)]
@@ -243,9 +297,15 @@ mod tests {
 
     #[test]
     fn search_text_is_never_query_syntax() {
-        assert_eq!(expression("le guin").as_deref(), Some("\"le\"* \"guin\"*"));
-        assert_eq!(expression("a\" OR title:*").as_deref(), Some("\"a\"* \"OR\"* \"title\"*"));
-        assert_eq!(expression("\"*()"), None);
+        let both = |input| expression(input).map(|e| (e.fts5, e.tsquery));
+        let written = |fts5: &str, tsquery: &str| Some((fts5.to_owned(), tsquery.to_owned()));
+        assert_eq!(both("le guin"), written("\"le\"* \"guin\"*", "'le':* & 'guin':*"));
+        assert_eq!(
+            both("a\" OR title:*"),
+            written("\"a\"* \"OR\"* \"title\"*", "'a':* & 'or':* & 'title':*"),
+        );
+        assert_eq!(both("Émile's"), written("\"Émile\"* \"s\"*", "'emile':* & 's':*"));
+        assert_eq!(both("\"*()"), None);
     }
 
     #[test]

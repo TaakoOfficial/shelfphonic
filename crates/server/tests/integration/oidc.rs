@@ -17,7 +17,7 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::support::{PASSWORD, Reply, Server, config};
+use crate::support::{PASSWORD, Reply, Server};
 use crate::two_factor::{code, enrol, settle, wrong};
 
 const PUBLIC: &str = "http://localhost:8484";
@@ -421,9 +421,7 @@ async fn the_provider_settings_are_an_administrators_and_keep_their_secret() {
     assert_eq!(page["redirect_uri"], format!("{PUBLIC}/api/v1/auth/oidc/callback"));
     assert_eq!(page["provider"]["has_client_secret"], true);
     assert!(!page.to_string().contains(CLIENT_SECRET));
-    let database = std::fs::read(config(server.data()).database_path()).unwrap();
-    let log = std::fs::read(server.data().join("shelfphonic.db-wal")).unwrap_or_default();
-    for bytes in [database, log] {
+    for bytes in server.stored().await {
         assert!(!bytes.windows(CLIENT_SECRET.len()).any(|w| w == CLIENT_SECRET.as_bytes()));
     }
 

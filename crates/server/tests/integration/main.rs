@@ -9,6 +9,7 @@ mod bookmarks;
 mod calibre;
 mod content;
 mod dashboard;
+mod databases;
 mod email;
 mod email_recovery;
 mod ereaders;

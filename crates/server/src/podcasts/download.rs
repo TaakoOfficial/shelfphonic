@@ -1,6 +1,7 @@
 //! Copies of episodes in the data folder, one download at a time. The queue is the
 //! `download` column, so it survives restarts.
 
+use crate::db;
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
 use std::time::Duration;
@@ -28,15 +29,15 @@ pub(super) fn file_name(episode_id: &str, audio_type: &str) -> String {
 
 /// Asks for a copy of an episode. Asking again after a failure tries again.
 pub async fn queue(app: &App, episode_id: &str) -> Result<()> {
-    let waiting: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM episodes WHERE download = 'queued'")
+    let waiting: i64 = db::query_scalar("SELECT COUNT(*) FROM episodes WHERE download = 'queued'")
         .fetch_one(&app.db.write)
         .await?;
     if waiting >= MAX_QUEUED {
         return Err(AppError::conflict("queue_full", "Wait for the downloads in the queue to finish."));
     }
     // A person's wish outranks the setting, so retention leaves it alone from here on.
-    let done = sqlx::query(
-        "UPDATE episodes SET download_auto = 0,
+    let done = db::query(
+        "UPDATE episodes SET download_auto = FALSE,
                 queued_at = CASE WHEN download IN ('none', 'failed') THEN ?2 ELSE queued_at END,
                 download_error = CASE WHEN download = 'failed' THEN NULL ELSE download_error END,
                 download = CASE WHEN download IN ('none', 'failed') THEN 'queued' ELSE download END
@@ -54,8 +55,8 @@ pub async fn queue(app: &App, episode_id: &str) -> Result<()> {
 }
 
 pub(super) async fn queue_automatic(app: &App, episode_id: &str) -> Result<()> {
-    sqlx::query(
-        "UPDATE episodes SET download = 'queued', download_auto = 1, queued_at = ?2
+    db::query(
+        "UPDATE episodes SET download = 'queued', download_auto = TRUE, queued_at = ?2
          WHERE id = ?1 AND download = 'none'",
     )
     .bind(episode_id)
@@ -78,13 +79,13 @@ async fn delete_file(path: &Path) {
 /// notices and stops.
 pub async fn discard(app: &App, episode_id: &str) -> Result<()> {
     let (podcast_id, audio_type): (String, String) =
-        sqlx::query_as("SELECT podcast_id, audio_type FROM episodes WHERE id = ?")
+        db::query_as("SELECT podcast_id, audio_type FROM episodes WHERE id = ?")
             .bind(episode_id)
             .fetch_optional(&app.db.read)
             .await?
             .ok_or_else(no_episode)?;
-    sqlx::query(
-        "UPDATE episodes SET download = 'none', download_auto = 0, download_error = NULL, file_size = NULL
+    db::query(
+        "UPDATE episodes SET download = 'none', download_auto = FALSE, download_error = NULL, file_size = NULL
          WHERE id = ?",
     )
     .bind(episode_id)
@@ -96,10 +97,10 @@ pub async fn discard(app: &App, episode_id: &str) -> Result<()> {
 
 /// Removes automatic downloads beyond the number this podcast keeps, oldest first.
 pub(super) async fn retain(app: &App, podcast_id: &str) -> Result<()> {
-    let old: Vec<String> = sqlx::query_scalar(
+    let old: Vec<String> = db::query_scalar(
         "SELECT e.id FROM episodes e JOIN podcasts p ON p.id = e.podcast_id
          WHERE e.podcast_id = ? AND p.keep > 0 AND e.download = 'done' AND e.download_auto
-         ORDER BY e.published_at DESC, e.id LIMIT -1
+         ORDER BY e.published_at DESC, e.id LIMIT 9223372036854775807
          OFFSET (SELECT keep FROM podcasts WHERE id = ?)",
     )
     .bind(podcast_id)
@@ -122,9 +123,9 @@ struct Waiting {
 }
 
 async fn claim(app: &App) -> Result<Option<Waiting>> {
-    Ok(sqlx::query_as(
+    Ok(db::query_as(
         "UPDATE episodes SET download = 'downloading'
-         WHERE id = (SELECT id FROM episodes WHERE download = 'queued' ORDER BY queued_at, id LIMIT 1)
+         WHERE id = (SELECT id FROM episodes WHERE download = 'queued' ORDER BY queued_at NULLS FIRST, id LIMIT 1)
          RETURNING id, podcast_id, audio_url, audio_type, size",
     )
     .fetch_optional(&app.db.write)
@@ -147,7 +148,7 @@ impl From<std::io::Error> for Failure {
 }
 
 async fn wanted(app: &App, episode_id: &str) -> bool {
-    sqlx::query_scalar::<_, bool>("SELECT download = 'downloading' FROM episodes WHERE id = ?")
+    db::query_scalar::<bool>("SELECT download = 'downloading' FROM episodes WHERE id = ?")
         .bind(episode_id)
         .fetch_optional(&app.db.read)
         .await
@@ -156,11 +157,12 @@ async fn wanted(app: &App, episode_id: &str) -> bool {
 
 /// The most this download may take up, and what to say if it needs more.
 async fn allowance(app: &App) -> std::result::Result<(u64, String), Failure> {
-    let used: i64 =
-        sqlx::query_scalar("SELECT COALESCE(SUM(file_size), 0) FROM episodes WHERE download = 'done'")
-            .fetch_one(&app.db.write)
-            .await
-            .map_err(|_| Failure::Because("The database reported an error.".into()))?;
+    let used: i64 = db::query_scalar(
+        "SELECT CAST(COALESCE(SUM(file_size), 0) AS BIGINT) FROM episodes WHERE download = 'done'",
+    )
+    .fetch_one(&app.db.write)
+    .await
+    .map_err(|_| Failure::Because("The database reported an error.".into()))?;
     let each = app.config.podcast_max_episode_mb.saturating_mul(MB);
     let left = app.config.podcast_max_mb.saturating_mul(MB).saturating_sub(u64::try_from(used).unwrap_or(0));
     let room = crate::instance::usage::room(app)
@@ -242,7 +244,7 @@ async fn download(app: &App, episode: Waiting) -> Result<()> {
     .await;
     match outcome {
         Ok(size) => {
-            let done = sqlx::query(
+            let done = db::query(
                 "UPDATE episodes SET download = 'done', download_error = NULL, file_size = ?2
                  WHERE id = ?1 AND download = 'downloading'",
             )
@@ -258,7 +260,7 @@ async fn download(app: &App, episode: Waiting) -> Result<()> {
         Err(failure) => {
             delete_file(&partial).await;
             if let Failure::Because(why) = failure {
-                sqlx::query(
+                db::query(
                     "UPDATE episodes SET download = 'failed', download_error = ?2
                      WHERE id = ?1 AND download = 'downloading'",
                 )
@@ -275,14 +277,14 @@ async fn download(app: &App, episode: Waiting) -> Result<()> {
 /// Puts downloads cut off by a restart back in the queue, without their partial files.
 pub async fn recover(app: &App) -> Result<()> {
     let cut: Vec<(String, String, String)> =
-        sqlx::query_as("SELECT id, podcast_id, audio_type FROM episodes WHERE download = 'downloading'")
+        db::query_as("SELECT id, podcast_id, audio_type FROM episodes WHERE download = 'downloading'")
             .fetch_all(&app.db.write)
             .await?;
     for (id, podcast, audio_type) in cut {
         let target = folder(&app.config, &podcast).join(file_name(&id, &audio_type));
         delete_file(&target.with_extension("part")).await;
     }
-    sqlx::query("UPDATE episodes SET download = 'queued' WHERE download = 'downloading'")
+    db::query("UPDATE episodes SET download = 'queued' WHERE download = 'downloading'")
         .execute(&app.db.write)
         .await?;
     Ok(())

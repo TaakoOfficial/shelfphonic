@@ -6,6 +6,7 @@
 //! answers is hostile. [`Plugins::call`] and [`Plugins::open`] are the only ways to reach
 //! one, and they check approval, permission and settings every time.
 
+use crate::db;
 mod content;
 mod events;
 mod manifest;
@@ -281,7 +282,7 @@ impl Plugins {
     }
 
     async fn row(&self, id: &str) -> Result<Row> {
-        sqlx::query_as("SELECT * FROM plugins WHERE id = ?")
+        db::query_as("SELECT * FROM plugins WHERE id = ?")
             .bind(id)
             .fetch_optional(&self.db.read)
             .await?
@@ -289,7 +290,7 @@ impl Plugins {
     }
 
     async fn rows(&self) -> Result<Vec<Row>> {
-        Ok(sqlx::query_as("SELECT * FROM plugins ORDER BY created_at, id").fetch_all(&self.db.read).await?)
+        Ok(db::query_as("SELECT * FROM plugins ORDER BY created_at, id").fetch_all(&self.db.read).await?)
     }
 
     fn status(&self, row: &Row, manifest: &Manifest) -> Status {
@@ -405,9 +406,9 @@ impl Plugins {
         let (manifest, stored) = self.describe(&address).await?;
         let id = new_id();
         let sealed = self.seal(address.as_bytes(), "address", &id)?;
-        let added = sqlx::query(
+        let added = db::query(
             "INSERT INTO plugins (id, plugin_key, address, manifest, enabled, created_at)
-             SELECT ?1, ?2, ?3, ?4, 0, ?5 WHERE (SELECT COUNT(*) FROM plugins) < ?6",
+             SELECT ?1, ?2, ?3, ?4, FALSE, ?5 WHERE (SELECT COUNT(*) FROM plugins) < ?6",
         )
         .bind(&id)
         .bind(&manifest.id)
@@ -451,8 +452,8 @@ impl Plugins {
         let sealed = secret.as_ref().map(|s| self.seal(s.as_bytes(), "secret", id)).transpose()?;
         let approved = serde_json::to_string(&manifest.permissions).map_err(AppError::internal)?;
         // Only the description that was looked at.
-        let done = sqlx::query(
-            "UPDATE plugins SET approved = ?, enabled = 1, secret = COALESCE(secret, ?)
+        let done = db::query(
+            "UPDATE plugins SET approved = ?, enabled = TRUE, secret = COALESCE(secret, ?)
              WHERE id = ? AND manifest = ?",
         )
         .bind(approved)
@@ -468,7 +469,7 @@ impl Plugins {
     }
 
     pub async fn set_enabled(&self, id: &str, enabled: bool) -> Result<Plugin> {
-        let done = sqlx::query("UPDATE plugins SET enabled = ?1 WHERE id = ?2 AND approved IS NOT NULL")
+        let done = db::query("UPDATE plugins SET enabled = ?1 WHERE id = ?2 AND approved IS NOT NULL")
             .bind(enabled)
             .bind(id)
             .execute(&self.db.write)
@@ -482,7 +483,7 @@ impl Plugins {
     }
 
     pub async fn remove(&self, id: &str) -> Result<()> {
-        let done = sqlx::query("DELETE FROM plugins WHERE id = ?").bind(id).execute(&self.db.write).await?;
+        let done = db::query("DELETE FROM plugins WHERE id = ?").bind(id).execute(&self.db.write).await?;
         if done.rows_affected() == 0 {
             return Err(not_found());
         }
@@ -497,7 +498,7 @@ impl Plugins {
         let next = manifest::apply_settings(&manifest.settings, &self.stored_settings(&row), given)?;
         let plain = serde_json::to_vec(&next).map_err(AppError::internal)?;
         let sealed = self.seal(&plain, "settings", id)?;
-        sqlx::query("UPDATE plugins SET settings = ? WHERE id = ?")
+        db::query("UPDATE plugins SET settings = ? WHERE id = ?")
             .bind(sealed)
             .bind(id)
             .execute(&self.db.write)
@@ -536,10 +537,10 @@ impl Plugins {
         });
         let plain = serde_json::to_vec(&settings).map_err(AppError::internal)?;
         let sealed = self.seal(&plain, "settings", id)?;
-        sqlx::query(
+        db::query(
             "UPDATE plugins SET manifest = ?1, settings = ?4,
                     approved = CASE WHEN ?2 THEN NULL ELSE approved END,
-                    enabled = CASE WHEN ?2 THEN 0 ELSE enabled END
+                    enabled = CASE WHEN ?2 THEN FALSE ELSE enabled END
              WHERE id = ?3",
         )
         .bind(stored)
@@ -556,7 +557,7 @@ impl Plugins {
     pub async fn renew_secret(&self, id: &str) -> Result<String> {
         let secret = webhooks::new_secret("plsec_")?;
         let sealed = self.seal(secret.as_bytes(), "secret", id)?;
-        let done = sqlx::query("UPDATE plugins SET secret = ? WHERE id = ? AND approved IS NOT NULL")
+        let done = db::query("UPDATE plugins SET secret = ? WHERE id = ? AND approved IS NOT NULL")
             .bind(sealed)
             .bind(id)
             .execute(&self.db.write)
@@ -713,7 +714,7 @@ impl Plugins {
                 _ => *health = Health::default(),
             }
         }
-        let written = sqlx::query(
+        let written = db::query(
             "UPDATE plugins SET last_at = ?, last_operation = ?, last_ok = ?, last_error = ? WHERE id = ?",
         )
         .bind(now_ms())

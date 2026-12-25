@@ -1,6 +1,8 @@
 //! Works, editions, people and series. Every read takes a [`Viewer`] and returns only
 //! what that viewer may see.
 
+use crate::db;
+use crate::db::{Pool, QueryBuilder};
 pub mod edit;
 pub mod feed;
 pub mod items;
@@ -11,7 +13,7 @@ pub mod write;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, QueryBuilder, Sqlite, SqlitePool};
+use sqlx::FromRow;
 use utoipa::{IntoParams, ToSchema};
 
 use crate::auth::Viewer;
@@ -19,11 +21,11 @@ use crate::error::{AppError, Result};
 use crate::progress::Progress;
 use crate::reading::ReadingProgress;
 
-type Builder = QueryBuilder<Sqlite>;
+type Builder = QueryBuilder;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum EditionKind {
     Audiobook,
     Ebook,
@@ -31,7 +33,7 @@ pub enum EditionKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum EditionStatus {
     Present,
     Missing,
@@ -299,7 +301,7 @@ fn push_work_filters(
     query: &mut Builder,
     viewer: &Viewer,
     filter: &WorkQuery,
-    fts: Option<&str>,
+    fts: Option<&search::Expression>,
 ) -> Result<()> {
     query.push(" FROM works w");
     if fts.is_some() {
@@ -307,7 +309,8 @@ fn push_work_filters(
     }
     query.push(" WHERE 1 = 1");
     if let Some(expression) = fts {
-        query.push(" AND works_fts MATCH ").push_bind(expression.to_owned());
+        query.push(" AND ");
+        search::push_match(query, expression);
     }
     push_scope(query, viewer);
     if let Some(id) = &filter.library {
@@ -339,8 +342,8 @@ fn push_work_filters(
             .push(" WHERE p.user_id = ")
             .push_bind(viewer.user_id.clone())
             .push(match progress {
-                ProgressFilter::Started => " AND p.finished = 0)",
-                ProgressFilter::Finished => " AND p.finished = 1)",
+                ProgressFilter::Started => " AND NOT p.finished)",
+                ProgressFilter::Finished => " AND p.finished)",
             });
     }
     if filter.readable {
@@ -357,7 +360,7 @@ fn push_work_filters(
     Ok(())
 }
 
-pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) -> Result<WorkPage> {
+pub async fn list_works(pool: &Pool, viewer: &Viewer, filter: &WorkQuery) -> Result<WorkPage> {
     let page = filter.page.unwrap_or(1).clamp(1, 1_000_000);
     let page_size = filter.page_size.unwrap_or(48).clamp(1, 200);
     let empty = WorkPage { items: vec![], total: 0, page, page_size, close_matches: false };
@@ -371,12 +374,12 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
         None => None,
     };
 
-    let count = async |fts: Option<&str>| -> Result<i64> {
+    let count = async |fts: Option<&search::Expression>| -> Result<i64> {
         let mut query = Builder::new("SELECT COUNT(*)");
         push_work_filters(&mut query, viewer, filter, fts)?;
         Ok(query.build_query_scalar().fetch_one(pool).await?)
     };
-    let mut total = count(fts.as_deref()).await?;
+    let mut total = count(fts.as_ref()).await?;
     // What matched as typed, when close spellings have been added to it.
     let mut exact = None;
     if total < search::ENOUGH
@@ -398,7 +401,7 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
         "SELECT w.id, w.library_id, w.title, w.subtitle, w.published_year, w.created_at,
                 w.cover_hash, w.cover_width, w.cover_height",
     );
-    push_work_filters(&mut query, viewer, filter, fts.as_deref())?;
+    push_work_filters(&mut query, viewer, filter, fts.as_ref())?;
     let default = if fts.is_some() { WorkSort::Relevance } else { WorkSort::Title };
     let descending = filter.order == Some(Order::Desc);
     let direction = if descending { " DESC" } else { " ASC" };
@@ -441,16 +444,19 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
                 .push(" WHERE e.work_id = w.id AND p.user_id = ")
                 .push_bind(viewer.user_id.clone())
                 .push(")")
-                .push(direction);
+                .push(direction)
+                // Books never opened sort as the oldest, on either database.
+                .push(if descending { " NULLS LAST" } else { " NULLS FIRST" });
         }
         WorkSort::Relevance => {
-            if fts.is_none() {
+            let Some(expression) = &fts else {
                 return Err(AppError::invalid("invalid_sort", "Sorting by relevance needs a search."));
-            }
-            if let Some(exact) = exact {
+            };
+            if let Some(exact) = &exact {
                 push_exact_first(&mut query, exact);
             }
-            query.push("bm25(works_fts, 10.0, 6.0, 4.0, 1.0), w.sort_title");
+            search::push_rank(&mut query, expression);
+            query.push(", w.sort_title");
         }
     }
     // A unique last key keeps pages from overlapping.
@@ -461,44 +467,43 @@ pub async fn list_works(pool: &SqlitePool, viewer: &Viewer, filter: &WorkQuery) 
 }
 
 /// Orders books that match what was typed before ones that match a correction of it.
-fn push_exact_first(query: &mut Builder, exact: String) {
-    query
-        .push("w.seq NOT IN (SELECT rowid FROM works_fts WHERE works_fts MATCH ")
-        .push_bind(exact)
-        .push("), ");
+fn push_exact_first(query: &mut Builder, exact: &search::Expression) {
+    query.push("w.seq NOT IN (SELECT rowid FROM works_fts WHERE ");
+    search::push_match(query, exact);
+    query.push("), ");
 }
 
 /// Work, edition, length, position, finished, when, and how much is read.
 type Place = (String, String, Option<i64>, i64, bool, i64, Option<f64>);
 
 /// Loads the related rows for a page of works in four queries, not four per work.
-async fn summarize(pool: &SqlitePool, viewer: &Viewer, rows: Vec<WorkRow>) -> Result<Vec<WorkSummary>> {
+async fn summarize(pool: &Pool, viewer: &Viewer, rows: Vec<WorkRow>) -> Result<Vec<WorkSummary>> {
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
     let ids = serde_json::to_string(&ids).map_err(AppError::internal)?;
-    let authors: Vec<(String, String, String)> = sqlx::query_as(
+    let authors: Vec<(String, String, String)> = db::query_as(
         "SELECT a.work_id, p.id, p.name FROM work_authors a JOIN people p ON p.id = a.person_id
          WHERE a.work_id IN (SELECT value FROM json_each(?)) ORDER BY a.work_id, a.position",
     )
     .bind(&ids)
     .fetch_all(pool)
     .await?;
-    let series: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+    let series: Vec<(String, String, String, Option<String>)> = db::query_as(
         "SELECT x.work_id, s.id, s.name, x.sequence FROM work_series x JOIN series s ON s.id = x.series_id
          WHERE x.work_id IN (SELECT value FROM json_each(?)) ORDER BY x.work_id, s.sort_name",
     )
     .bind(&ids)
     .fetch_all(pool)
     .await?;
-    let editions: Vec<(String, EditionKind, bool)> = sqlx::query_as(
-        "SELECT work_id, kind, MAX(status = 'present') FROM editions
-         WHERE work_id IN (SELECT value FROM json_each(?)) GROUP BY work_id, kind",
+    let editions: Vec<(String, EditionKind, bool)> = db::query_as(
+        "SELECT work_id, kind, SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) > 0 FROM editions
+         WHERE work_id IN (SELECT value FROM json_each(?)) GROUP BY work_id, kind ORDER BY work_id, kind",
     )
     .bind(&ids)
     .fetch_all(pool)
     .await?;
 
     // Newest first, so the first match for a work is the one to show.
-    let progress: Vec<Place> = sqlx::query_as(
+    let progress: Vec<Place> = db::query_as(
         "SELECT e.work_id, e.id, e.duration_ms, p.position_ms, p.finished, p.updated_at, NULL
          FROM editions e JOIN progress p ON p.edition_id = e.id AND p.user_id = ?2
          WHERE e.work_id IN (SELECT value FROM json_each(?1)) AND (p.position_ms > 0 OR p.finished)
@@ -546,7 +551,7 @@ async fn summarize(pool: &SqlitePool, viewer: &Viewer, rows: Vec<WorkRow>) -> Re
 }
 
 /// These books, in the order given. Ones the viewer may not see are left out.
-pub async fn works_by_ids(pool: &SqlitePool, viewer: &Viewer, ids: &[String]) -> Result<Vec<WorkSummary>> {
+pub async fn works_by_ids(pool: &Pool, viewer: &Viewer, ids: &[String]) -> Result<Vec<WorkSummary>> {
     let mut query = Builder::new(
         "SELECT w.id, w.library_id, w.title, w.subtitle, w.published_year, w.created_at,
                 w.cover_hash, w.cover_width, w.cover_height
@@ -563,7 +568,7 @@ pub async fn works_by_ids(pool: &SqlitePool, viewer: &Viewer, ids: &[String]) ->
 /// The book behind each of these editions, in the order given. Ones the viewer may not
 /// see are left out.
 pub async fn works_of_editions(
-    pool: &SqlitePool,
+    pool: &Pool,
     viewer: &Viewer,
     edition_ids: &[String],
 ) -> Result<Vec<(String, WorkSummary)>> {
@@ -579,7 +584,7 @@ pub async fn works_of_editions(
     let works: HashMap<String, WorkSummary> =
         summarize(pool, viewer, rows).await?.into_iter().map(|w| (w.id.clone(), w)).collect();
     let editions: HashMap<String, String> =
-        sqlx::query_as("SELECT id, work_id FROM editions WHERE id IN (SELECT value FROM json_each(?))")
+        db::query_as("SELECT id, work_id FROM editions WHERE id IN (SELECT value FROM json_each(?))")
             .bind(ids)
             .fetch_all(pool)
             .await?
@@ -595,7 +600,7 @@ pub fn work_not_found() -> AppError {
     AppError::not_found("work_not_found", "That book does not exist.")
 }
 
-pub async fn get_work(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<WorkDetail> {
+pub async fn get_work(pool: &Pool, viewer: &Viewer, id: &str) -> Result<WorkDetail> {
     let mut query = Builder::new(
         "SELECT w.id, w.library_id, w.title, w.subtitle, w.published_year, w.created_at,
                 w.cover_hash, w.cover_width, w.cover_height
@@ -607,11 +612,11 @@ pub async fn get_work(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<Wo
     let summary = summarize(pool, viewer, vec![row]).await?.pop().ok_or_else(work_not_found)?;
 
     let (description, locked, age_rating): (Option<String>, String, Option<i64>) =
-        sqlx::query_as("SELECT description, locked_fields, age_rating FROM works WHERE id = ?")
+        db::query_as("SELECT description, locked_fields, age_rating FROM works WHERE id = ?")
             .bind(id)
             .fetch_one(pool)
             .await?;
-    let genres = sqlx::query_as(
+    let genres = db::query_as(
         "SELECT g.id, g.name FROM work_genres w JOIN genres g ON g.id = w.genre_id
          WHERE w.work_id = ? ORDER BY g.name",
     )
@@ -628,7 +633,7 @@ pub async fn get_work(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<Wo
     })
 }
 
-async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Result<Vec<Edition>> {
+async fn load_editions(pool: &Pool, viewer: &Viewer, work_id: &str) -> Result<Vec<Edition>> {
     #[derive(FromRow)]
     struct Row {
         id: String,
@@ -644,7 +649,7 @@ async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Res
         size: i64,
         locked_fields: String,
     }
-    let rows: Vec<Row> = sqlx::query_as(
+    let rows: Vec<Row> = db::query_as(
         "SELECT id, kind, status, publisher, published_year, language, isbn, asin, duration_ms,
                 size, locked_fields, page_count
          FROM editions WHERE work_id = ? ORDER BY kind, root_path",
@@ -652,7 +657,7 @@ async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Res
     .bind(work_id)
     .fetch_all(pool)
     .await?;
-    let narrators: Vec<(String, String, String)> = sqlx::query_as(
+    let narrators: Vec<(String, String, String)> = db::query_as(
         "SELECT n.edition_id, p.id, p.name FROM edition_narrators n
          JOIN people p ON p.id = n.person_id JOIN editions e ON e.id = n.edition_id
          WHERE e.work_id = ? ORDER BY n.position",
@@ -661,7 +666,7 @@ async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Res
     .fetch_all(pool)
     .await?;
     // Clients get the file name, never the folder it is in.
-    let mut files: Vec<MediaFile> = sqlx::query_as(
+    let mut files: Vec<MediaFile> = db::query_as(
         "SELECT f.id, f.edition_id, f.path AS name, f.format, f.size, f.duration_ms, f.bitrate,
                 f.codec, f.error
          FROM media_files f JOIN editions e ON e.id = f.edition_id
@@ -675,7 +680,7 @@ async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Res
             file.name = name.to_owned();
         }
     }
-    let mut chapters: Vec<Chapter> = sqlx::query_as(
+    let mut chapters: Vec<Chapter> = db::query_as(
         "SELECT c.edition_id, c.start_ms, c.end_ms, c.title
          FROM chapters c JOIN editions e ON e.id = c.edition_id
          WHERE e.work_id = ? ORDER BY c.edition_id, c.position",
@@ -684,7 +689,7 @@ async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Res
     .fetch_all(pool)
     .await?;
 
-    let progress: Vec<(String, i64, bool, i64)> = sqlx::query_as(
+    let progress: Vec<(String, i64, bool, i64)> = db::query_as(
         "SELECT p.edition_id, p.position_ms, p.finished, p.updated_at
          FROM progress p JOIN editions e ON e.id = p.edition_id
          WHERE e.work_id = ? AND p.user_id = ? AND (p.position_ms > 0 OR p.finished)",
@@ -694,7 +699,7 @@ async fn load_editions(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Res
     .fetch_all(pool)
     .await?;
 
-    let reading: Vec<(String, String, f64, bool, i64)> = sqlx::query_as(
+    let reading: Vec<(String, String, f64, bool, i64)> = db::query_as(
         "SELECT r.edition_id, r.location, r.fraction, r.finished, r.updated_at
          FROM reading r JOIN editions e ON e.id = r.edition_id
          WHERE e.work_id = ? AND r.user_id = ? AND (r.fraction > 0 OR r.finished)",
@@ -746,7 +751,7 @@ pub fn parse_locks(raw: &str) -> Vec<String> {
 }
 
 /// The hash of a work's cover, if the viewer may see the work and it has one.
-pub async fn cover_hash(pool: &SqlitePool, viewer: &Viewer, work_id: &str) -> Result<String> {
+pub async fn cover_hash(pool: &Pool, viewer: &Viewer, work_id: &str) -> Result<String> {
     let mut query = Builder::new("SELECT w.cover_hash FROM works w WHERE w.id = ");
     query.push_bind(work_id.to_owned());
     push_scope(&mut query, viewer);
@@ -768,7 +773,7 @@ pub struct FileLocation {
 }
 
 /// Where a media file is stored, if the viewer may see it.
-pub async fn file_location(pool: &SqlitePool, viewer: &Viewer, file_id: &str) -> Result<FileLocation> {
+pub async fn file_location(pool: &Pool, viewer: &Viewer, file_id: &str) -> Result<FileLocation> {
     let mut query = Builder::new(
         "SELECT l.id AS location_id, l.provider, l.path AS root, f.path, f.format
          FROM media_files f JOIN storage_locations l ON l.id = f.location_id
@@ -784,8 +789,8 @@ pub async fn file_location(pool: &SqlitePool, viewer: &Viewer, file_id: &str) ->
 }
 
 /// Which edition a media file belongs to. For a file the viewer has already been given.
-pub async fn edition_of_file(pool: &SqlitePool, file_id: &str) -> Result<String> {
-    Ok(sqlx::query_scalar("SELECT edition_id FROM media_files WHERE id = ?")
+pub async fn edition_of_file(pool: &Pool, file_id: &str) -> Result<String> {
+    Ok(db::query_scalar("SELECT edition_id FROM media_files WHERE id = ?")
         .bind(file_id)
         .fetch_one(pool)
         .await?)
@@ -793,12 +798,12 @@ pub async fn edition_of_file(pool: &SqlitePool, file_id: &str) -> Result<String>
 
 /// An edition's kind and its first file, if the viewer may see it. For books that are read.
 pub async fn book_file(
-    pool: &SqlitePool,
+    pool: &Pool,
     viewer: &Viewer,
     edition_id: &str,
 ) -> Result<(EditionKind, FileLocation)> {
     let (kind, _) = edition_length(pool, viewer, edition_id).await?;
-    let file = sqlx::query_as(
+    let file = db::query_as(
         "SELECT l.id AS location_id, l.provider, l.path AS root, f.path, f.format
          FROM media_files f JOIN storage_locations l ON l.id = f.location_id
          WHERE f.edition_id = ? ORDER BY f.position LIMIT 1",
@@ -811,11 +816,7 @@ pub async fn book_file(
 }
 
 /// What an edition is and how long it lasts, if the viewer may see it.
-pub async fn edition_length(
-    pool: &SqlitePool,
-    viewer: &Viewer,
-    id: &str,
-) -> Result<(EditionKind, Option<i64>)> {
+pub async fn edition_length(pool: &Pool, viewer: &Viewer, id: &str) -> Result<(EditionKind, Option<i64>)> {
     let mut query = Builder::new(
         "SELECT e.kind, e.duration_ms FROM editions e JOIN works w ON w.id = e.work_id WHERE e.id = ",
     );
@@ -830,17 +831,17 @@ pub async fn edition_length(
 
 /// A book's title and every file of one of its editions, in order, if the viewer may see it.
 pub async fn edition_files(
-    pool: &SqlitePool,
+    pool: &Pool,
     viewer: &Viewer,
     edition_id: &str,
 ) -> Result<(String, Vec<FileLocation>)> {
     edition_length(pool, viewer, edition_id).await?;
     let title: String =
-        sqlx::query_scalar("SELECT w.title FROM editions e JOIN works w ON w.id = e.work_id WHERE e.id = ?")
+        db::query_scalar("SELECT w.title FROM editions e JOIN works w ON w.id = e.work_id WHERE e.id = ?")
             .bind(edition_id)
             .fetch_one(pool)
             .await?;
-    let files: Vec<FileLocation> = sqlx::query_as(
+    let files: Vec<FileLocation> = db::query_as(
         "SELECT l.id AS location_id, l.provider, l.path AS root, f.path, f.format
          FROM media_files f JOIN storage_locations l ON l.id = f.location_id
          WHERE f.edition_id = ? ORDER BY f.position",
@@ -854,7 +855,7 @@ pub async fn edition_files(
     Ok((title, files))
 }
 
-pub async fn list_authors(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<PersonSummary>> {
+pub async fn list_authors(pool: &Pool, viewer: &Viewer) -> Result<Vec<PersonSummary>> {
     let mut query = Builder::new(
         "SELECT p.id, p.name, COUNT(*) AS work_count
          FROM work_authors a JOIN people p ON p.id = a.person_id JOIN works w ON w.id = a.work_id
@@ -865,7 +866,7 @@ pub async fn list_authors(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Pers
     Ok(query.build_query_as().fetch_all(pool).await?)
 }
 
-pub async fn list_narrators(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<PersonSummary>> {
+pub async fn list_narrators(pool: &Pool, viewer: &Viewer) -> Result<Vec<PersonSummary>> {
     let mut query = Builder::new(
         "SELECT p.id, p.name, COUNT(DISTINCT e.work_id) AS work_count
          FROM edition_narrators n JOIN people p ON p.id = n.person_id
@@ -877,7 +878,7 @@ pub async fn list_narrators(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Pe
     Ok(query.build_query_as().fetch_all(pool).await?)
 }
 
-pub async fn list_series(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<SeriesSummary>> {
+pub async fn list_series(pool: &Pool, viewer: &Viewer) -> Result<Vec<SeriesSummary>> {
     let mut query = Builder::new(
         "SELECT s.id, s.name, COUNT(*) FROM series s JOIN work_series x ON x.series_id = s.id
          JOIN works w ON w.id = x.work_id WHERE 1 = 1",
@@ -915,7 +916,7 @@ pub async fn list_series(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<Serie
         .collect())
 }
 
-pub async fn list_genres(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<PersonSummary>> {
+pub async fn list_genres(pool: &Pool, viewer: &Viewer) -> Result<Vec<PersonSummary>> {
     let mut query = Builder::new(
         "SELECT g.id, g.name, COUNT(*) AS work_count
          FROM work_genres x JOIN genres g ON g.id = x.genre_id JOIN works w ON w.id = x.work_id

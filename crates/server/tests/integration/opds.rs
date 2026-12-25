@@ -5,6 +5,7 @@ use base64::engine::general_purpose::STANDARD;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde_json::{Value, json};
+use shelfphonic_server::db;
 
 use crate::support::{PASSWORD, Reply, Server, audio, epub};
 
@@ -200,7 +201,7 @@ async fn only_app_passwords_open_the_catalogue() {
     let made = create(&server, &server.admin, "Kitchen reader").await;
     let password = made["password"].as_str().unwrap().to_owned();
     let stored: String =
-        sqlx::query_scalar("SELECT hash FROM app_passwords").fetch_one(&server.inner.db.read).await.unwrap();
+        db::query_scalar("SELECT hash FROM app_passwords").fetch_one(&server.inner.db.read).await.unwrap();
     assert!(!stored.contains(&password) && !stored.contains(&password.replace('-', "")));
     assert_eq!(server.get("/auth/app-passwords").await.ok()[0]["last_used_at"], Value::Null);
 
@@ -233,7 +234,7 @@ async fn only_app_passwords_open_the_catalogue() {
     assert_eq!(fetch(&server, "/opds", basic("admin", &password)).await.status, StatusCode::UNAUTHORIZED);
 
     let actions: Vec<String> =
-        sqlx::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'app_password.%' ORDER BY id")
+        db::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'app_password.%' ORDER BY id")
             .fetch_all(&server.inner.db.read)
             .await
             .unwrap();

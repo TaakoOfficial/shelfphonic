@@ -17,7 +17,7 @@ Server modules:
 | Module | Responsibility |
 |---|---|
 | `config` | Environment and file configuration, validated at start |
-| `db` | Connection pools, migrations, backup, restore, integrity check |
+| `db` | Queries for [SQLite or PostgreSQL](../decisions/0045-postgresql.md), connection pools, migrations, backup, restore, integrity check |
 | `backups` | Schedules [verified database snapshots](../decisions/0025-scheduled-backups.md) and removes old scheduled copies, and keeps [encrypted ones](../decisions/0031-backup-uploads.md) elsewhere |
 | `auth` | Passwords, two-step codes, passkeys, provider sign-in, sessions, tokens, rate limiting, request extractors |
 | `catalog` | Works, editions, people, series: every read and write, permission-scoped |
@@ -76,7 +76,8 @@ Rules that protect the library:
 - One scan runs at a time, and a library has at most one unfinished scan. A partial
   unique index enforces the second rule.
 - SQLite has one writer connection and a pool of readers, so a transaction never
-  fails while upgrading from read to write.
+  fails while upgrading from read to write. On PostgreSQL every write takes one
+  advisory lock first, so writers follow one another there too.
 
 ## Hosting
 

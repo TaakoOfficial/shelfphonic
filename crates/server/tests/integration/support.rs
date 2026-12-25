@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use shelfphonic_media::launcher::{RUNNER_ARG, Runner};
 use shelfphonic_server::App;
 use shelfphonic_server::config::Config;
+use shelfphonic_server::db;
+use sqlx::Connection;
 use tower::ServiceExt;
 
 pub const PASSWORD: &str = "correct horse battery";
@@ -47,9 +49,54 @@ impl Reply {
     }
 }
 
+/// Set to run the tests on PostgreSQL: the address of a server, with a user that may create
+/// databases. Unset, they run on SQLite.
+const POSTGRES: &str = "SHELFPHONIC_TEST_DATABASE_URL";
+
+/// A PostgreSQL database of its own for one test server, dropped with it.
+pub struct Database {
+    pub url: String,
+    server: String,
+    name: String,
+}
+
+impl Database {
+    /// A new, empty database, or None when the tests run on SQLite.
+    pub async fn create() -> Option<Arc<Self>> {
+        let server = std::env::var(POSTGRES).ok().filter(|url| !url.is_empty())?;
+        let name = format!("test_{}", db::new_id().replace('-', ""));
+        on_server(&server, &format!("CREATE DATABASE {name}")).await;
+        let mut url = url::Url::parse(&server).unwrap();
+        url.set_path(&name);
+        Some(Arc::new(Self { url: url.into(), server, name }))
+    }
+}
+
+async fn on_server(server: &str, statement: &str) {
+    let mut connection = sqlx::PgConnection::connect(server).await.expect("the test PostgreSQL server");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(statement.to_owned())).execute(&mut connection).await.unwrap();
+    connection.close().await.unwrap();
+}
+
+impl Drop for Database {
+    fn drop(&mut self) {
+        let (server, statement) = (self.server.clone(), format!("DROP DATABASE {} WITH (FORCE)", self.name));
+        // On a thread of its own, since this may run inside the test's runtime.
+        let dropped = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(on_server(&server, &statement));
+        });
+        let _ = dropped.join();
+    }
+}
+
 pub struct Server {
     pub inner: Arc<App>,
     pub router: Router,
+    database: Option<Arc<Database>>,
     data: Arc<tempfile::TempDir>,
     media: Arc<tempfile::TempDir>,
     pub admin: String,
@@ -73,23 +120,61 @@ impl Server {
     pub async fn fresh(change: impl FnOnce(&mut Config)) -> Self {
         let data = Arc::new(tempfile::tempdir().unwrap());
         let media = Arc::new(tempfile::tempdir().unwrap());
-        Self::open(data, media, change).await
+        Self::open(data, media, Database::create().await, change).await
+    }
+
+    /// A server on SQLite, whichever database the tests run on.
+    pub async fn on_sqlite() -> Self {
+        let data = Arc::new(tempfile::tempdir().unwrap());
+        let media = Arc::new(tempfile::tempdir().unwrap());
+        Self::open(data, media, None, |_| {}).await.set_up().await
+    }
+
+    /// A server over a PostgreSQL database that already holds something.
+    pub async fn over(database: Arc<Database>, change: impl FnOnce(&mut Config)) -> Self {
+        let data = Arc::new(tempfile::tempdir().unwrap());
+        let media = Arc::new(tempfile::tempdir().unwrap());
+        Self::open(data, media, Some(database), change).await
     }
 
     async fn open(
         data: Arc<tempfile::TempDir>,
         media: Arc<tempfile::TempDir>,
+        database: Option<Arc<Database>>,
         change: impl FnOnce(&mut Config),
     ) -> Self {
         let mut config = config(data.path());
+        config.database_url = database.as_ref().map(|d| d.url.clone());
         change(&mut config);
         let app = App::start(config).await.unwrap();
-        Self { router: app.router(), inner: app, data, media, admin: String::new() }
+        Self { router: app.router(), inner: app, data, media, database, admin: String::new() }
+    }
+
+    /// The database file, or for PostgreSQL a copy of everything in it, as a backup is made.
+    pub async fn database_file(&self) -> Vec<u8> {
+        if self.database.is_none() {
+            return std::fs::read(self.data().join("shelfphonic.db")).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("copy.db");
+        self.inner.db.backup(&copy).await.unwrap();
+        std::fs::read(copy).unwrap()
+    }
+
+    /// Everything the database holds as it is stored, to look for what must not be there.
+    pub async fn stored(&self) -> Vec<Vec<u8>> {
+        let log = std::fs::read(self.data().join("shelfphonic.db-wal")).unwrap_or_default();
+        vec![self.database_file().await, log]
     }
 
     /// A server with an administrator named "admin".
     pub async fn new() -> Self {
-        let mut server = Self::fresh(|_| {}).await;
+        Self::fresh(|_| {}).await.set_up().await
+    }
+
+    /// Makes the administrator.
+    async fn set_up(self) -> Self {
+        let mut server = self;
         let body = json!({ "username": "admin", "password": PASSWORD });
         let session = server.send(Method::POST, "/setup", "", Some(body)).await.ok();
         server.admin = session["access_token"].as_str().unwrap().to_owned();
@@ -109,9 +194,15 @@ impl Server {
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        let mut next = Self::open(self.data.clone(), self.media.clone(), change).await;
+        let database = self.database.clone();
+        let mut next = Self::open(self.data.clone(), self.media.clone(), database, change).await;
         next.admin = self.admin;
         next
+    }
+
+    /// Where this server's PostgreSQL database is, if it has one.
+    pub fn database_url(&self) -> Option<&str> {
+        self.database.as_deref().map(|d| d.url.as_str())
     }
 
     pub fn data(&self) -> &Path {

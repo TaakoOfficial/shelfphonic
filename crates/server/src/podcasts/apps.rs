@@ -1,10 +1,12 @@
 //! What the app layer needs from podcasts: whole shows and episodes at once, and playback
 //! sessions. Podcasts belong to no library, so every signed-in person sees all of them.
 
+use crate::db;
+use crate::db::QueryBuilder;
 use std::collections::HashMap;
 
 use serde_json::{Value, to_string};
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::FromRow;
 
 use super::download::file_name;
 use super::{NoteBlock, folder, no_episode, stored_notes};
@@ -43,7 +45,7 @@ impl Show {
 
 const SHOWS: &str = "SELECT p.id, p.title, p.author, p.description, p.cover_hash, p.created_at, p.checked_at,
         COUNT(e.id) AS episode_count, MAX(e.published_at) AS latest_at,
-        COALESCE(SUM(COALESCE(e.file_size, e.size)), 0) AS size
+        CAST(COALESCE(SUM(COALESCE(e.file_size, e.size)), 0) AS BIGINT) AS size
      FROM podcasts p LEFT JOIN episodes e ON e.podcast_id = p.id";
 
 /// Every podcast, or those named, by title.
@@ -62,7 +64,7 @@ pub async fn show(db: &Db, id: &str) -> Result<Option<Show>> {
 }
 
 pub async fn any(db: &Db) -> Result<bool> {
-    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM podcasts)").fetch_one(&db.read).await?)
+    Ok(db::query_scalar("SELECT EXISTS (SELECT 1 FROM podcasts)").fetch_one(&db.read).await?)
 }
 
 /// An episode, with the length this person's player measured where it has.
@@ -92,7 +94,7 @@ impl Episode {
     }
 }
 
-fn episodes(viewer: &Viewer) -> QueryBuilder<sqlx::Sqlite> {
+fn episodes(viewer: &Viewer) -> QueryBuilder {
     let mut query = QueryBuilder::new(
         "SELECT e.id, e.podcast_id, e.title, e.notes, e.audio_type, COALESCE(e.file_size, e.size) AS size,
                 COALESCE(p.duration_ms, e.duration_ms) AS duration_ms, e.published_at, e.season, e.number,
@@ -129,14 +131,14 @@ pub async fn episode(db: &Db, viewer: &Viewer, id: &str) -> Result<Episode> {
 
 /// One page of the newest episodes the viewer has not finished, and how many there are.
 pub async fn latest(db: &Db, viewer: &Viewer, limit: i64, offset: i64) -> Result<(Vec<Episode>, i64)> {
-    let unfinished = " WHERE NOT COALESCE(p.finished, 0)";
+    let unfinished = " WHERE NOT COALESCE(p.finished, FALSE)";
     let mut query = episodes(viewer);
     query.push(unfinished).push(" ORDER BY e.published_at DESC, e.id LIMIT ").push_bind(limit);
     query.push(" OFFSET ").push_bind(offset);
     let page = query.build_query_as().fetch_all(&db.read).await?;
-    let total = sqlx::query_scalar(
+    let total = db::query_scalar(
         "SELECT COUNT(*) FROM episodes e LEFT JOIN episode_progress p
-             ON p.episode_id = e.id AND p.user_id = ? WHERE NOT COALESCE(p.finished, 0)",
+             ON p.episode_id = e.id AND p.user_id = ? WHERE NOT COALESCE(p.finished, FALSE)",
     )
     .bind(&viewer.user_id)
     .fetch_one(&db.read)
@@ -177,7 +179,7 @@ pub async fn places(db: &Db, viewer: &Viewer, episode_id: Option<&str>) -> Resul
 pub struct Session {
     pub id: String,
     pub episode_id: String,
-    #[sqlx(json)]
+    #[sqlx(try_from = "db::Json<Value>")]
     pub device: Value,
     pub player: String,
     pub day: String,
@@ -211,7 +213,7 @@ pub async fn start(
         .filter(|p| !p.finished)
         .map_or(0, |p| p.position_ms);
     let now = now_ms();
-    sqlx::query(
+    db::query(
         "INSERT INTO episode_sessions (id, user_id, episode_id, auth_session_id, device, player, day,
                 start_ms, position_ms, listened_ms, started_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, 0, ?9, ?9)",
@@ -232,7 +234,7 @@ pub async fn start(
 
 /// One of the viewer's open sessions, if this is one.
 pub async fn open(db: &Db, viewer: &Viewer, id: &str) -> Result<Option<Session>> {
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    Ok(db::query_as(sqlx::AssertSqlSafe(format!(
         "{SESSIONS} WHERE s.id = ? AND s.user_id = ? AND s.closed_at IS NULL AND s.auth_session_id IS NOT NULL"
     )))
     .bind(id)
@@ -243,7 +245,7 @@ pub async fn open(db: &Db, viewer: &Viewer, id: &str) -> Result<Option<Session>>
 
 /// Adds listening time to an open session.
 pub async fn sync(db: &Db, id: &str, position_ms: i64, listened_ms: i64) -> Result<()> {
-    sqlx::query(
+    db::query(
         "UPDATE episode_sessions
          SET position_ms = ?2, listened_ms = listened_ms + ?3, updated_at = ?4 WHERE id = ?1",
     )
@@ -258,21 +260,19 @@ pub async fn sync(db: &Db, id: &str, position_ms: i64, listened_ms: i64) -> Resu
 
 /// Ends a session. Its address stops working.
 pub async fn close(db: &Db, viewer: &Viewer, id: &str) -> Result<()> {
-    sqlx::query(
-        "UPDATE episode_sessions SET closed_at = ? WHERE id = ? AND user_id = ? AND closed_at IS NULL",
-    )
-    .bind(now_ms())
-    .bind(id)
-    .bind(&viewer.user_id)
-    .execute(&db.write)
-    .await?;
+    db::query("UPDATE episode_sessions SET closed_at = ? WHERE id = ? AND user_id = ? AND closed_at IS NULL")
+        .bind(now_ms())
+        .bind(id)
+        .bind(&viewer.user_id)
+        .execute(&db.write)
+        .await?;
     Ok(())
 }
 
 /// Who may stream through an open session, and what. The id is the only credential, because
 /// players cannot send headers; so this checks that the sign-in behind it is still good.
 pub async fn streaming(db: &Db, auth: &Auth, id: &str) -> Result<Option<(Viewer, Session)>> {
-    let sign_in: Option<String> = sqlx::query_scalar(
+    let sign_in: Option<String> = db::query_scalar(
         "SELECT auth_session_id FROM episode_sessions
          WHERE id = ? AND auth_session_id IS NOT NULL AND closed_at IS NULL AND updated_at > ?",
     )
@@ -288,7 +288,7 @@ pub async fn streaming(db: &Db, auth: &Auth, id: &str) -> Result<Option<(Viewer,
 
 /// The server's own copy of an episode, if it has one.
 pub async fn copy(app: &App, episode: &Episode) -> Result<Option<FileLocation>> {
-    let kept: bool = sqlx::query_scalar("SELECT download = 'done' FROM episodes WHERE id = ?")
+    let kept: bool = db::query_scalar("SELECT download = 'done' FROM episodes WHERE id = ?")
         .bind(&episode.id)
         .fetch_optional(&app.db.read)
         .await?
@@ -310,8 +310,8 @@ pub async fn copy(app: &App, episode: &Episode) -> Result<Option<FileLocation>> 
 
 /// Milliseconds the viewer has listened to each podcast.
 pub async fn listened(db: &Db, viewer: &Viewer) -> Result<Vec<(String, i64)>> {
-    Ok(sqlx::query_as(
-        "SELECT e.podcast_id, SUM(s.listened_ms) FROM episode_sessions s
+    Ok(db::query_as(
+        "SELECT e.podcast_id, CAST(SUM(s.listened_ms) AS BIGINT) FROM episode_sessions s
          JOIN episodes e ON e.id = s.episode_id
          WHERE s.user_id = ? AND s.listened_ms > 0 GROUP BY e.podcast_id",
     )

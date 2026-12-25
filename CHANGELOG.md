@@ -4,6 +4,9 @@
 
 First working version.
 
+- PostgreSQL, as an option for larger installations: set `SHELFPHONIC_DATABASE_URL`, or use
+  `docker-compose.postgres.yml`. SQLite stays the default. An existing installation moves over, or
+  back, with `backup` and `restore`, and backups work the same on both.
 - Plugins: separate services, installed by address under Settings, that add sources of details and
   books, notifications, automations and import or export formats. An administrator approves what
   each may do; a private address must be listed in `SHELFPHONIC_PLUGIN_ALLOW`. Comes with an

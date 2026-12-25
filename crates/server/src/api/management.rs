@@ -2,6 +2,7 @@
 //! configured, and reached with nothing but that token: no account, session or API key.
 //! See docs/decisions/0043-hosting-management.md and docs/api.
 
+use crate::db;
 use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::http::{StatusCode, header};
@@ -85,9 +86,9 @@ struct Status {
 }
 
 async fn status(State(app): State<Shared>, _: Operator) -> Result<Private<Status>> {
-    let written = sqlx::query("DELETE FROM jobs WHERE 0").execute(&app.db.write).await.is_ok();
+    let written = db::query("DELETE FROM jobs WHERE 1 = 0").execute(&app.db.write).await.is_ok();
     let storage_offline: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM storage_locations WHERE status = 'offline'")
+        db::query_scalar("SELECT COUNT(*) FROM storage_locations WHERE status = 'offline'")
             .fetch_one(&app.db.read)
             .await?;
     let settings = app.instance.settings();

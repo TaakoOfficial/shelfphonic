@@ -5,6 +5,7 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use shelfphonic_server::db;
 
 use crate::support::{PASSWORD, Server, audio};
 
@@ -172,7 +173,7 @@ async fn failures_are_listed_without_saying_who_or_what() {
 async fn history_is_kept_only_as_long_as_the_setting_says() {
     let server = Server::new().await;
     let stored = async |server: &Server| -> (i64, i64) {
-        sqlx::query_as("SELECT (SELECT COUNT(*) FROM server_failures), (SELECT COUNT(*) FROM server_traffic)")
+        db::query_as("SELECT (SELECT COUNT(*) FROM server_failures), (SELECT COUNT(*) FROM server_traffic)")
             .fetch_one(&server.inner.db.read)
             .await
             .unwrap()
@@ -180,7 +181,7 @@ async fn history_is_kept_only_as_long_as_the_setting_says() {
     let eight_days_ago = shelfphonic_server::db::now_ms() - 8 * 24 * 60 * 60 * 1000;
     let hour_ago = shelfphonic_server::db::now_ms() - 60 * 60 * 1000;
     for at in [eight_days_ago, hour_ago] {
-        sqlx::query("INSERT INTO server_traffic VALUES (?, 500, 100)")
+        db::query("INSERT INTO server_traffic VALUES (?, 500, 100)")
             .bind(at)
             .execute(&server.inner.db.write)
             .await

@@ -3676,14 +3676,17 @@ export interface components {
             /** @description Signs every delivery. Shown only in this answer. */
             secret: string;
         };
+        /** @enum {string} */
+        DatabaseEngine: "sqlite" | "postgresql";
         DatabaseHealth: {
             /** Format: int32 */
             backup_interval_hours: number;
             /** Format: int64 */
             bytes?: number | null;
+            engine: components["schemas"]["DatabaseEngine"];
             /**
              * Format: int64
-             * @description Space inside the file that is free to be used again.
+             * @description Space inside the file that is free to be used again. SQLite only.
              */
             free_bytes?: number | null;
             /** Format: int64 */

@@ -1,10 +1,12 @@
+use crate::db;
+use crate::db::{Conn, QueryBuilder};
 use std::path::PathBuf;
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use shelfphonic_storage::{S3Config, StorageProvider};
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use super::webdav::{self, NewWebDav};
@@ -215,16 +217,11 @@ async fn check_bucket(app: &Shared, new: &NewS3) -> Result<CheckedBucket> {
     Ok(CheckedBucket { path: path.trim_end_matches('/').to_owned(), config })
 }
 
-async fn insert_bucket(
-    app: &Shared,
-    tx: &mut sqlx::SqliteConnection,
-    library_id: &str,
-    bucket: &CheckedBucket,
-) -> Result<()> {
+async fn insert_bucket(app: &Shared, tx: &mut Conn, library_id: &str, bucket: &CheckedBucket) -> Result<()> {
     let id = new_id();
     let config = &bucket.config;
     let credentials = app.storage.seal(&id, config).map_err(AppError::internal)?;
-    sqlx::query(
+    db::query(
         "INSERT INTO storage_locations (id, library_id, provider, path, created_at) VALUES (?, ?, 's3', ?, ?)",
     )
     .bind(&id)
@@ -239,7 +236,7 @@ async fn insert_bucket(
         }
         _ => e.into(),
     })?;
-    sqlx::query(
+    db::query(
         "INSERT INTO s3_locations (location_id, endpoint, region, bucket, prefix, credentials)
          VALUES (?, ?, ?, ?, ?, ?)",
     )
@@ -276,7 +273,7 @@ async fn load(app: &Shared, viewer: &Viewer, id: Option<&str>) -> Result<Vec<Lib
     query.push(" ORDER BY l.name");
     let rows: Vec<LibraryRow> = query.build_query_as().fetch_all(&app.db.write).await?;
     let mut locations: Vec<Location> = if viewer.is_admin() {
-        sqlx::query_as(
+        db::query_as(
             "SELECT id, library_id, provider AS kind, path, status, last_error FROM storage_locations
              ORDER BY id",
         )
@@ -357,7 +354,7 @@ pub async fn create(
     };
     let (id, now) = (new_id(), now_ms());
     let mut tx = app.db.write.begin().await?;
-    sqlx::query("INSERT INTO libraries (id, name, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)")
+    db::query("INSERT INTO libraries (id, name, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)")
         .bind(&id)
         .bind(name)
         .bind(now)
@@ -366,7 +363,7 @@ pub async fn create(
         .map_err(name_taken)?;
     crate::instance::check_libraries(&mut tx).await?;
     for path in paths {
-        sqlx::query(
+        db::query(
             "INSERT INTO storage_locations (id, library_id, provider, path, created_at) VALUES (?, ?, 'local', ?, ?)",
         )
         .bind(new_id())
@@ -409,7 +406,7 @@ pub async fn update(
     if body.scan_interval_minutes.is_some_and(|m| m != 0 && !(5..=525_600).contains(&m)) {
         return Err(AppError::invalid("invalid_interval", "Scan at most every 5 minutes, or 0 for never."));
     }
-    let done = sqlx::query(
+    let done = db::query(
         "UPDATE libraries SET name = COALESCE(?2, name), updated_at = ?4,
            scan_interval_minutes = CASE WHEN ?3 IS NULL THEN scan_interval_minutes ELSE NULLIF(?3, 0) END
          WHERE id = ?1",
@@ -437,12 +434,12 @@ pub async fn delete(
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
     require_idle(&app, &id).await?;
-    let locations: Vec<String> = sqlx::query_scalar("SELECT id FROM storage_locations WHERE library_id = ?")
+    let locations: Vec<String> = db::query_scalar("SELECT id FROM storage_locations WHERE library_id = ?")
         .bind(&id)
         .fetch_all(&app.db.read)
         .await?;
     let mut tx = app.db.write.begin().await?;
-    let done = sqlx::query("DELETE FROM libraries WHERE id = ?").bind(&id).execute(&mut *tx).await?;
+    let done = db::query("DELETE FROM libraries WHERE id = ?").bind(&id).execute(&mut *tx).await?;
     if done.rows_affected() == 0 {
         return Err(not_found());
     }
@@ -474,7 +471,7 @@ pub async fn add_location(
 ) -> Result<Private<Library>> {
     load_one(&app, &admin, &id).await?;
     let path = check_path(&app, &body.path).await?;
-    sqlx::query(
+    db::query(
         "INSERT INTO storage_locations (id, library_id, provider, path, created_at) VALUES (?, ?, 'local', ?, ?)
          ON CONFLICT (library_id, path) DO NOTHING",
     )
@@ -530,7 +527,7 @@ pub async fn set_keys(
 ) -> Result<Private<Library>> {
     let missing = || AppError::not_found("location_not_found", "That bucket isn't part of this library.");
     let ours: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM storage_locations WHERE id = ? AND library_id = ?)")
+        db::query_scalar("SELECT EXISTS (SELECT 1 FROM storage_locations WHERE id = ? AND library_id = ?)")
             .bind(&location_id)
             .bind(&id)
             .fetch_one(&app.db.read)
@@ -544,7 +541,7 @@ pub async fn set_keys(
     };
     app.storage.try_out(&config).map_err(bucket_error)?.health().await.map_err(bucket_error)?;
     let credentials = app.storage.seal(&location_id, &config).map_err(AppError::internal)?;
-    sqlx::query("UPDATE s3_locations SET credentials = ? WHERE location_id = ?")
+    db::query("UPDATE s3_locations SET credentials = ? WHERE location_id = ?")
         .bind(credentials)
         .bind(&location_id)
         .execute(&app.db.write)
@@ -573,7 +570,7 @@ pub async fn remove_location(
 ) -> Result<Private<Library>> {
     require_idle(&app, &id).await?;
     let mut tx = app.db.write.begin().await?;
-    let done = sqlx::query("DELETE FROM storage_locations WHERE id = ? AND library_id = ?")
+    let done = db::query("DELETE FROM storage_locations WHERE id = ? AND library_id = ?")
         .bind(&location_id)
         .bind(&id)
         .execute(&mut *tx)
@@ -581,7 +578,7 @@ pub async fn remove_location(
     if done.rows_affected() == 0 {
         return Err(AppError::not_found("location_not_found", "That folder isn't part of this library."));
     }
-    sqlx::query(
+    db::query(
         "DELETE FROM works WHERE library_id = ? AND NOT EXISTS (SELECT 1 FROM editions WHERE work_id = works.id)",
     )
     .bind(&id)
@@ -604,7 +601,7 @@ pub async fn scan(
 ) -> Result<Private<Job>> {
     load_one(&app, &admin, &id).await?;
     // Someone who asks for a scan wants the storage tried now, not when its wait is over.
-    let locations: Vec<String> = sqlx::query_scalar("SELECT id FROM storage_locations WHERE library_id = ?")
+    let locations: Vec<String> = db::query_scalar("SELECT id FROM storage_locations WHERE library_id = ?")
         .bind(&id)
         .fetch_all(&app.db.read)
         .await?;

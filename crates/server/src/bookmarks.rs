@@ -1,7 +1,9 @@
 //! Places people marked in a recording. One per second of audio.
 
+use crate::db;
+use crate::db::{Conn, QueryBuilder};
 use serde::Serialize;
-use sqlx::{FromRow, QueryBuilder, SqliteConnection};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -44,7 +46,7 @@ pub async fn save(db: &Db, viewer: &Viewer, edition_id: &str, seconds: i64, titl
     if seconds < 0 {
         return Err(AppError::invalid("invalid_bookmark", "A bookmark can't be before the start."));
     }
-    Ok(sqlx::query_as(
+    Ok(db::query_as(
         "INSERT INTO bookmarks (user_id, edition_id, seconds, title, created_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (user_id, edition_id, seconds) DO UPDATE SET title = excluded.title
          RETURNING edition_id, seconds, title, created_at",
@@ -59,7 +61,7 @@ pub async fn save(db: &Db, viewer: &Viewer, edition_id: &str, seconds: i64, titl
 }
 
 pub async fn remove(db: &Db, viewer: &Viewer, edition_id: &str, seconds: i64) -> Result<()> {
-    let done = sqlx::query("DELETE FROM bookmarks WHERE user_id = ? AND edition_id = ? AND seconds = ?")
+    let done = db::query("DELETE FROM bookmarks WHERE user_id = ? AND edition_id = ? AND seconds = ?")
         .bind(&viewer.user_id)
         .bind(edition_id)
         .bind(seconds)
@@ -74,14 +76,14 @@ pub async fn remove(db: &Db, viewer: &Viewer, edition_id: &str, seconds: i64) ->
 /// Adds a bookmark from another server, unless there is one at that second. Returns
 /// whether it was added.
 pub async fn bring(
-    conn: &mut SqliteConnection,
+    conn: &mut Conn,
     user_id: &str,
     edition_id: &str,
     seconds: i64,
     title: &str,
     created_at: i64,
 ) -> Result<bool> {
-    let done = sqlx::query(
+    let done = db::query(
         "INSERT INTO bookmarks (user_id, edition_id, seconds, title, created_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT DO NOTHING",
     )

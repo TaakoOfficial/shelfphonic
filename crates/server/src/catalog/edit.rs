@@ -1,11 +1,12 @@
 //! Corrections made by people. Every edited field is locked against later scans.
 
+use crate::db;
+use crate::db::{Conn, QueryBuilder};
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use shelfphonic_media::cover::StoredCover;
 use shelfphonic_media::text;
-use sqlx::{QueryBuilder, SqliteConnection};
 use utoipa::ToSchema;
 
 use super::{parse_locks, push_scope, work_not_found, write};
@@ -104,7 +105,7 @@ fn year(value: Option<i64>) -> Result<Option<i64>> {
 }
 
 /// Finds a work's library, refusing works the viewer cannot see.
-async fn library_of(conn: &mut SqliteConnection, viewer: &Viewer, work_id: &str) -> Result<String> {
+async fn library_of(conn: &mut Conn, viewer: &Viewer, work_id: &str) -> Result<String> {
     let mut query = QueryBuilder::new("SELECT w.library_id FROM works w WHERE w.id = ");
     query.push_bind(work_id.to_owned());
     push_scope(&mut query, viewer);
@@ -144,7 +145,7 @@ pub async fn fill_work(
     let mut tx = db.write.begin().await?;
     let library_id = library_of(&mut tx, viewer, id).await?;
     let (subtitle, description, year, locks, authors, genres): (bool, bool, bool, String, bool, bool) =
-        sqlx::query_as(
+        db::query_as(
             "SELECT subtitle IS NOT NULL, description IS NOT NULL, published_year IS NOT NULL, locked_fields,
                     EXISTS (SELECT 1 FROM work_authors WHERE work_id = works.id),
                     EXISTS (SELECT 1 FROM work_genres WHERE work_id = works.id)
@@ -170,13 +171,13 @@ pub async fn fill_work(
     Ok(())
 }
 
-async fn write_work(tx: &mut SqliteConnection, library_id: &str, id: &str, patch: WorkPatch) -> Result<()> {
+async fn write_work(tx: &mut Conn, library_id: &str, id: &str, patch: WorkPatch) -> Result<()> {
     let mut edited = Vec::new();
 
     if let Some(title) = patch.title {
         let title = short(Some(title))?
             .ok_or_else(|| AppError::invalid("title_required", "A book needs a title."))?;
-        sqlx::query("UPDATE works SET title = ?, sort_title = ? WHERE id = ?")
+        db::query("UPDATE works SET title = ?, sort_title = ? WHERE id = ?")
             .bind(&title)
             .bind(text::sort_title(&title))
             .bind(id)
@@ -185,7 +186,7 @@ async fn write_work(tx: &mut SqliteConnection, library_id: &str, id: &str, patch
         edited.push("title");
     }
     if let Some(subtitle) = patch.subtitle {
-        sqlx::query("UPDATE works SET subtitle = ? WHERE id = ?")
+        db::query("UPDATE works SET subtitle = ? WHERE id = ?")
             .bind(short(subtitle)?)
             .bind(id)
             .execute(&mut *tx)
@@ -197,7 +198,7 @@ async fn write_work(tx: &mut SqliteConnection, library_id: &str, id: &str, patch
         if description.as_ref().is_some_and(|d| d.len() > 50_000) {
             return Err(AppError::invalid("too_long", "That description is too long."));
         }
-        sqlx::query("UPDATE works SET description = ? WHERE id = ?")
+        db::query("UPDATE works SET description = ? WHERE id = ?")
             .bind(description)
             .bind(id)
             .execute(&mut *tx)
@@ -205,7 +206,7 @@ async fn write_work(tx: &mut SqliteConnection, library_id: &str, id: &str, patch
         edited.push("description");
     }
     if let Some(value) = patch.published_year {
-        sqlx::query("UPDATE works SET published_year = ? WHERE id = ?")
+        db::query("UPDATE works SET published_year = ? WHERE id = ?")
             .bind(year(value)?)
             .bind(id)
             .execute(&mut *tx)
@@ -234,7 +235,7 @@ async fn write_work(tx: &mut SqliteConnection, library_id: &str, id: &str, patch
         if rating.is_some_and(|age| !(0..=18).contains(&age)) {
             return Err(AppError::invalid("invalid_age_rating", "An age rating is from 0 to 18."));
         }
-        sqlx::query("UPDATE works SET age_rating = ? WHERE id = ?")
+        db::query("UPDATE works SET age_rating = ? WHERE id = ?")
             .bind(rating)
             .bind(id)
             .execute(&mut *tx)
@@ -242,11 +243,9 @@ async fn write_work(tx: &mut SqliteConnection, library_id: &str, id: &str, patch
         edited.push("age_rating");
     }
 
-    let locks: String = sqlx::query_scalar("SELECT locked_fields FROM works WHERE id = ?")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE works SET locked_fields = ?, updated_at = ? WHERE id = ?")
+    let locks: String =
+        db::query_scalar("SELECT locked_fields FROM works WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+    db::query("UPDATE works SET locked_fields = ?, updated_at = ? WHERE id = ?")
         .bind(update_locks(&locks, &edited, &patch.unlock))
         .bind(now_ms())
         .bind(id)
@@ -257,9 +256,9 @@ async fn write_work(tx: &mut SqliteConnection, library_id: &str, id: &str, patch
     Ok(())
 }
 
-async fn work_of_edition(conn: &mut SqliteConnection, viewer: &Viewer, edition_id: &str) -> Result<String> {
+async fn work_of_edition(conn: &mut Conn, viewer: &Viewer, edition_id: &str) -> Result<String> {
     let missing = || AppError::not_found("edition_not_found", "That edition does not exist.");
-    let work_id: String = sqlx::query_scalar("SELECT work_id FROM editions WHERE id = ?")
+    let work_id: String = db::query_scalar("SELECT work_id FROM editions WHERE id = ?")
         .bind(edition_id)
         .fetch_optional(&mut *conn)
         .await?
@@ -300,12 +299,12 @@ pub async fn edit_edition(db: &Db, viewer: &Viewer, id: &str, patch: EditionPatc
         ("asin", asin, "UPDATE editions SET asin = ? WHERE id = ?"),
     ] {
         if let Some(value) = value {
-            sqlx::query(statement).bind(value).bind(id).execute(&mut *tx).await?;
+            db::query(statement).bind(value).bind(id).execute(&mut *tx).await?;
             edited.push(field);
         }
     }
     if let Some(value) = patch.published_year {
-        sqlx::query("UPDATE editions SET published_year = ? WHERE id = ?")
+        db::query("UPDATE editions SET published_year = ? WHERE id = ?")
             .bind(year(value)?)
             .bind(id)
             .execute(&mut *tx)
@@ -316,11 +315,11 @@ pub async fn edit_edition(db: &Db, viewer: &Viewer, id: &str, patch: EditionPatc
         write::set_narrators(&mut tx, id, &names(narrators)?).await?;
         edited.push("narrators");
     }
-    let locks: String = sqlx::query_scalar("SELECT locked_fields FROM editions WHERE id = ?")
+    let locks: String = db::query_scalar("SELECT locked_fields FROM editions WHERE id = ?")
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;
-    sqlx::query("UPDATE editions SET locked_fields = ?, updated_at = ? WHERE id = ?")
+    db::query("UPDATE editions SET locked_fields = ?, updated_at = ? WHERE id = ?")
         .bind(update_locks(&locks, &edited, &patch.unlock))
         .bind(now_ms())
         .bind(id)
@@ -353,7 +352,7 @@ pub async fn fill_cover(
     let mut tx = db.write.begin().await?;
     library_of(&mut tx, viewer, id).await?;
     let (locks, has_cover): (String, bool) =
-        sqlx::query_as("SELECT locked_fields, cover_hash IS NOT NULL FROM works WHERE id = ?")
+        db::query_as("SELECT locked_fields, cover_hash IS NOT NULL FROM works WHERE id = ?")
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
@@ -365,12 +364,10 @@ pub async fn fill_cover(
     Ok(())
 }
 
-async fn write_cover(tx: &mut SqliteConnection, id: &str, cover: &StoredCover) -> Result<()> {
-    let locks: String = sqlx::query_scalar("SELECT locked_fields FROM works WHERE id = ?")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-    sqlx::query(
+async fn write_cover(tx: &mut Conn, id: &str, cover: &StoredCover) -> Result<()> {
+    let locks: String =
+        db::query_scalar("SELECT locked_fields FROM works WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+    db::query(
         "UPDATE works SET cover_hash = ?, cover_width = ?, cover_height = ?, locked_fields = ?, updated_at = ?
          WHERE id = ?",
     )
@@ -399,12 +396,12 @@ pub async fn merge(db: &Db, viewer: &Viewer, target: &str, sources: &[String]) -
                 "Books in different libraries can't be merged.",
             ));
         }
-        sqlx::query("UPDATE editions SET work_id = ?, work_pinned = 1 WHERE work_id = ?")
+        db::query("UPDATE editions SET work_id = ?, work_pinned = TRUE WHERE work_id = ?")
             .bind(target)
             .bind(source)
             .execute(&mut *tx)
             .await?;
-        sqlx::query(
+        db::query(
             "UPDATE works SET (cover_hash, cover_width, cover_height) =
                (SELECT cover_hash, cover_width, cover_height FROM works WHERE id = ?2),
                description = COALESCE(description, (SELECT description FROM works WHERE id = ?2))
@@ -416,7 +413,7 @@ pub async fn merge(db: &Db, viewer: &Viewer, target: &str, sources: &[String]) -
         .await?;
         // The joined book takes the higher of the two ratings, so that merging never lets
         // more people see either. A rating set by hand stays locked.
-        sqlx::query(
+        db::query(db::either(
             "UPDATE works SET
                age_rating = (SELECT MAX(age_rating) FROM works WHERE id IN (?1, ?2)),
                locked_fields = CASE
@@ -424,24 +421,32 @@ pub async fn merge(db: &Db, viewer: &Viewer, target: &str, sources: &[String]) -
                       AND EXISTS (SELECT 1 FROM works WHERE id = ?2 AND instr(locked_fields, '\"age_rating\"') > 0)
                  THEN json_insert(locked_fields, '$[#]', 'age_rating') ELSE locked_fields END
              WHERE id = ?1",
-        )
+            "UPDATE works SET
+               age_rating = (SELECT MAX(age_rating) FROM works WHERE id IN (?1, ?2)),
+               locked_fields = CASE
+                 WHEN instr(locked_fields, '\"age_rating\"') = 0
+                      AND EXISTS (SELECT 1 FROM works WHERE id = ?2 AND instr(locked_fields, '\"age_rating\"') > 0)
+                 THEN CAST(CAST(locked_fields AS jsonb) || CAST('[\"age_rating\"]' AS jsonb) AS text)
+                 ELSE locked_fields END
+             WHERE id = ?1",
+        ))
         .bind(target)
         .bind(source)
         .execute(&mut *tx)
         .await?;
         // A request answered by this book now points at the one it became.
-        sqlx::query("UPDATE book_requests SET work_id = ? WHERE work_id = ?")
+        db::query("UPDATE book_requests SET work_id = ? WHERE work_id = ?")
             .bind(target)
             .bind(source)
             .execute(&mut *tx)
             .await?;
         write::delete_if_empty(&mut tx, source).await?;
     }
-    sqlx::query("UPDATE editions SET work_pinned = 1 WHERE work_id = ?")
+    db::query("UPDATE editions SET work_pinned = TRUE WHERE work_id = ?")
         .bind(target)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE works SET updated_at = ? WHERE id = ?")
+    db::query("UPDATE works SET updated_at = ? WHERE id = ?")
         .bind(now_ms())
         .bind(target)
         .execute(&mut *tx)
@@ -457,7 +462,7 @@ pub async fn merge(db: &Db, viewer: &Viewer, target: &str, sources: &[String]) -
 pub async fn split(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<String> {
     let mut tx = db.write.begin().await?;
     let old = work_of_edition(&mut tx, viewer, edition_id).await?;
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM editions WHERE work_id = ?")
+    let count: i64 = db::query_scalar("SELECT COUNT(*) FROM editions WHERE work_id = ?")
         .bind(&old)
         .fetch_one(&mut *tx)
         .await?;
@@ -465,7 +470,7 @@ pub async fn split(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<String>
         return Err(AppError::invalid("only_edition", "This is the book's only edition."));
     }
     let new = new_id();
-    sqlx::query(
+    db::query(
         "INSERT INTO works (id, library_id, title, sort_title, subtitle, description, published_year,
                             cover_hash, cover_width, cover_height, age_rating, locked_fields,
                             created_at, updated_at)
@@ -484,9 +489,9 @@ pub async fn split(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<String>
         "INSERT INTO work_series SELECT ?1, series_id, sequence, sequence_sort FROM work_series WHERE work_id = ?2",
         "INSERT INTO work_genres SELECT ?1, genre_id FROM work_genres WHERE work_id = ?2",
     ] {
-        sqlx::query(statement).bind(&new).bind(&old).execute(&mut *tx).await?;
+        db::query(statement).bind(&new).bind(&old).execute(&mut *tx).await?;
     }
-    sqlx::query("UPDATE editions SET work_id = ?, work_pinned = 1 WHERE id = ?")
+    db::query("UPDATE editions SET work_id = ?, work_pinned = TRUE WHERE id = ?")
         .bind(&new)
         .bind(edition_id)
         .execute(&mut *tx)
@@ -500,14 +505,14 @@ pub async fn split(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<String>
 /// Forgets editions whose files are gone. Returns how many were removed.
 pub async fn purge_missing(db: &Db, library_id: &str) -> Result<u64> {
     let mut tx = db.write.begin().await?;
-    let works: Vec<String> = sqlx::query_scalar(
+    let works: Vec<String> = db::query_scalar(
         "SELECT DISTINCT e.work_id FROM editions e JOIN works w ON w.id = e.work_id
          WHERE w.library_id = ? AND e.status = 'missing'",
     )
     .bind(library_id)
     .fetch_all(&mut *tx)
     .await?;
-    let removed = sqlx::query(
+    let removed = db::query(
         "DELETE FROM editions WHERE status = 'missing'
            AND work_id IN (SELECT id FROM works WHERE library_id = ?)",
     )

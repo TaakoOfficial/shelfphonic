@@ -1,5 +1,6 @@
 //! Counts what is sent in each month, and spaces it out under a bandwidth limit.
 
+use crate::db;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -29,18 +30,23 @@ impl Transfer {
     pub async fn flush(&self, db: &Db) -> sqlx::Result<String> {
         let _one = self.writing.lock().await;
         let pending = self.pending.load(Ordering::Relaxed);
-        let month: String = sqlx::query_scalar("SELECT strftime('%Y-%m', 'now')").fetch_one(&db.read).await?;
+        let month: String = db::query_scalar(db::either(
+            "SELECT strftime('%Y-%m', 'now')",
+            "SELECT to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM')",
+        ))
+        .fetch_one(&db.read)
+        .await?;
         let recorded: i64 = if pending > 0 {
-            sqlx::query_scalar(
+            db::query_scalar(
                 "INSERT INTO instance_transfer (month, bytes) VALUES (?1, ?2)
-                 ON CONFLICT (month) DO UPDATE SET bytes = bytes + ?2 RETURNING bytes",
+                 ON CONFLICT (month) DO UPDATE SET bytes = instance_transfer.bytes + ?2 RETURNING bytes",
             )
             .bind(&month)
             .bind(i64::try_from(pending).unwrap_or(i64::MAX))
             .fetch_one(&db.write)
             .await?
         } else {
-            sqlx::query_scalar("SELECT bytes FROM instance_transfer WHERE month = ?")
+            db::query_scalar("SELECT bytes FROM instance_transfer WHERE month = ?")
                 .bind(&month)
                 .fetch_optional(&db.read)
                 .await?

@@ -1,6 +1,7 @@
 //! Fonts a person has added for reading. Each account sees only its own, and nothing is kept
 //! that isn't a font. See docs/decisions/0036-reading-comfort-and-goals.md.
 
+use crate::db;
 use serde::Serialize;
 use shelfphonic_media::font;
 use sqlx::FromRow;
@@ -39,7 +40,7 @@ fn not_found() -> AppError {
 }
 
 pub async fn list(db: &Db, viewer: &Viewer) -> Result<Vec<Font>> {
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    Ok(db::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM fonts WHERE user_id = ? ORDER BY name COLLATE NOCASE, id"
     )))
     .bind(&viewer.user_id)
@@ -67,7 +68,7 @@ pub async fn add(db: &Db, viewer: &Viewer, name: &str, data: Vec<u8>) -> Result<
         )
     })?;
     // Counted in the same statement as the insert, so that uploads at once can't pass the limit.
-    let added: Option<Font> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let added: Option<Font> = db::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO fonts (id, user_id, name, format, size, data, created_at)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE (SELECT COUNT(*) FROM fonts WHERE user_id = ?2) < ?8
          RETURNING {COLUMNS}"
@@ -89,7 +90,7 @@ pub async fn add(db: &Db, viewer: &Viewer, name: &str, data: Vec<u8>) -> Result<
 
 /// The format and bytes of one of the viewer's fonts.
 pub async fn file(db: &Db, viewer: &Viewer, id: &str) -> Result<(String, Vec<u8>)> {
-    sqlx::query_as("SELECT format, data FROM fonts WHERE id = ? AND user_id = ?")
+    db::query_as("SELECT format, data FROM fonts WHERE id = ? AND user_id = ?")
         .bind(id)
         .bind(&viewer.user_id)
         .fetch_optional(&db.read)
@@ -98,7 +99,7 @@ pub async fn file(db: &Db, viewer: &Viewer, id: &str) -> Result<(String, Vec<u8>
 }
 
 pub async fn remove(db: &Db, viewer: &Viewer, id: &str) -> Result<()> {
-    let removed = sqlx::query("DELETE FROM fonts WHERE id = ? AND user_id = ?")
+    let removed = db::query("DELETE FROM fonts WHERE id = ? AND user_id = ?")
         .bind(id)
         .bind(&viewer.user_id)
         .execute(&db.write)

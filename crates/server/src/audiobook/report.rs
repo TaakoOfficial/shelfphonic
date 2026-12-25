@@ -1,7 +1,8 @@
 //! What looks wrong with an audiobook. Quick: it only reads what scans and checks stored.
 
+use crate::db;
+use crate::db::{Conn, QueryBuilder};
 use serde::Serialize;
-use sqlx::{QueryBuilder, SqliteConnection};
 use utoipa::ToSchema;
 
 use super::Loaded;
@@ -75,11 +76,7 @@ fn chapter_issues(book: &Loaded) -> Vec<Issue> {
     found
 }
 
-pub(super) async fn report(
-    conn: &mut SqliteConnection,
-    viewer: &Viewer,
-    book: &Loaded,
-) -> Result<Vec<Issue>> {
+pub(super) async fn report(conn: &mut Conn, viewer: &Viewer, book: &Loaded) -> Result<Vec<Issue>> {
     let mut found = chapter_issues(book);
     for file in &book.files {
         if let Some(error) = &file.error {
@@ -89,7 +86,7 @@ pub(super) async fn report(
     }
 
     // What a full read found, for the files as they still are.
-    let damaged: Vec<(String, String)> = sqlx::query_as(
+    let damaged: Vec<(String, String)> = db::query_as(
         "SELECT f.id, c.error FROM audio_checks c JOIN media_files f ON f.id = c.file_id
            AND f.fingerprint = c.fingerprint
          WHERE f.edition_id = ? AND c.error IS NOT NULL",
@@ -115,7 +112,7 @@ pub(super) async fn report(
     query.push(
         ")
          SELECT m.id, o.path, o.edition_id, w.title,
-                COALESCE(m.hash = k.hash, 0) AS certain
+                COALESCE(m.hash = k.hash, FALSE) AS certain
          FROM mine m
          JOIN media_files o ON o.fingerprint = m.fingerprint AND o.id <> m.id AND m.fingerprint <> ''
          LEFT JOIN audio_checks k ON k.file_id = o.id AND k.fingerprint = o.fingerprint

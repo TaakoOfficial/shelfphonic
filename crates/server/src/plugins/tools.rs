@@ -2,6 +2,7 @@
 //! writes anything here: an export is downloaded, and what an import finds is shown to the
 //! person, who makes a list of it in the ordinary way.
 
+use crate::db;
 use std::time::Duration;
 
 use base64::Engine;
@@ -122,7 +123,7 @@ async fn find(app: &App, viewer: &Viewer, title: &str, authors: &[String]) -> Re
                 || authors.iter().any(|a| work.authors.iter().any(|b| same_person(a, &b.name))))
     };
     let Some(work) = found.items.iter().find(fits) else { return Ok(None) };
-    let edition: Option<String> = sqlx::query_scalar(
+    let edition: Option<String> = db::query_scalar(
         "SELECT id FROM editions WHERE work_id = ? ORDER BY kind = 'audiobook' DESC, id LIMIT 1",
     )
     .bind(&work.id)

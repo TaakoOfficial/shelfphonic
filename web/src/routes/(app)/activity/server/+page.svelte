@@ -102,12 +102,20 @@
 
 	const database = $derived.by((): [string, string][] => {
 		const d = report.database;
+		// PostgreSQL manages its own files, and says only how large the database is.
+		const files: [string, string][] =
+			d.engine === 'sqlite'
+				? [
+						['Write-ahead log', size(d.wal_bytes)],
+						['Free inside the file', size(d.free_bytes)]
+					]
+				: [];
 		return [
+			['Engine', d.engine === 'sqlite' ? 'SQLite' : 'PostgreSQL'],
 			['Reading', d.read_ms == null ? 'Failed' : latency(d.read_ms)],
 			['Writing', d.write_ms == null ? 'Failed' : latency(d.write_ms)],
 			['Size', size(d.bytes)],
-			['Write-ahead log', size(d.wal_bytes)],
-			['Free inside the file', size(d.free_bytes)],
+			...files,
 			[
 				'Last scheduled backup',
 				d.backup_interval_hours === 0

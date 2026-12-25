@@ -1,5 +1,7 @@
 //! Library folders on a WebDAV server.
 
+use crate::db;
+use crate::db::Conn;
 use axum::extract::State;
 use serde::Deserialize;
 use shelfphonic_storage::{StorageProvider, WebDavConfig};
@@ -67,15 +69,10 @@ pub async fn check(app: &Shared, new: &NewWebDav) -> Result<CheckedWebDav> {
     Ok(CheckedWebDav { config: WebDavConfig { address: path.clone(), ..config }, path })
 }
 
-pub async fn insert(
-    app: &Shared,
-    tx: &mut sqlx::SqliteConnection,
-    library_id: &str,
-    folder: &CheckedWebDav,
-) -> Result<()> {
+pub async fn insert(app: &Shared, tx: &mut Conn, library_id: &str, folder: &CheckedWebDav) -> Result<()> {
     let id = new_id();
     let credentials = app.storage.seal_login(&id, &folder.config).map_err(AppError::internal)?;
-    sqlx::query(
+    db::query(
         "INSERT INTO storage_locations (id, library_id, provider, path, created_at)
          VALUES (?, ?, 'webdav', ?, ?)",
     )
@@ -91,7 +88,7 @@ pub async fn insert(
         }
         _ => e.into(),
     })?;
-    sqlx::query("INSERT INTO webdav_locations (location_id, address, credentials) VALUES (?, ?, ?)")
+    db::query("INSERT INTO webdav_locations (location_id, address, credentials) VALUES (?, ?, ?)")
         .bind(&id)
         .bind(&folder.config.address)
         .bind(credentials)
@@ -142,7 +139,7 @@ pub async fn set_login(
 ) -> Result<Private<Library>> {
     let missing = || AppError::not_found("location_not_found", "That folder isn't part of this library.");
     let ours: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM storage_locations WHERE id = ? AND library_id = ?)")
+        db::query_scalar("SELECT EXISTS (SELECT 1 FROM storage_locations WHERE id = ? AND library_id = ?)")
             .bind(&location_id)
             .bind(&id)
             .fetch_one(&app.db.read)
@@ -156,7 +153,7 @@ pub async fn set_login(
     let config = WebDavConfig { username: body.username.trim().to_owned(), password: body.password, ..saved };
     try_out(&app, &config).await?;
     let credentials = app.storage.seal_login(&location_id, &config).map_err(AppError::internal)?;
-    sqlx::query("UPDATE webdav_locations SET credentials = ? WHERE location_id = ?")
+    db::query("UPDATE webdav_locations SET credentials = ? WHERE location_id = ?")
         .bind(credentials)
         .bind(&location_id)
         .execute(&app.db.write)

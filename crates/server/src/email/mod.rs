@@ -5,6 +5,7 @@
 //! have queues of their own, so that a large book does not hold up a link someone is waiting
 //! for. Nothing queued survives a restart.
 
+use crate::db;
 pub mod message;
 pub mod notify;
 pub mod smtp;
@@ -161,7 +162,7 @@ impl Mailer {
 }
 
 async fn row(app: &App) -> Result<Option<Row>> {
-    Ok(sqlx::query_as("SELECT * FROM email_settings WHERE id = 1").fetch_optional(&app.db.read).await?)
+    Ok(db::query_as("SELECT * FROM email_settings WHERE id = 1").fetch_optional(&app.db.read).await?)
 }
 
 fn password_of(app: &App, sealed: Option<&[u8]>) -> Option<String> {
@@ -290,7 +291,7 @@ pub async fn save(app: &App, input: MailSettingsInput) -> Result<MailSettings> {
             Some(kept.ok_or_else(|| invalid("Type the mail server's password."))?)
         }
     };
-    sqlx::query(
+    db::query(
         "INSERT INTO email_settings (id, host, port, security, username, password, from_address,
                                      from_name, enabled, max_attachment_mb, updated_at)
          VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
@@ -314,7 +315,7 @@ pub async fn save(app: &App, input: MailSettingsInput) -> Result<MailSettings> {
 }
 
 pub async fn remove(app: &App) -> Result<()> {
-    sqlx::query("DELETE FROM email_settings").execute(&app.db.write).await?;
+    db::query("DELETE FROM email_settings").execute(&app.db.write).await?;
     Ok(())
 }
 

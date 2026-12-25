@@ -1,5 +1,6 @@
 //! Confirming an address and recovering a password through it, mostly by trying to abuse it.
 
+use shelfphonic_server::db;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::{Method, StatusCode};
@@ -38,7 +39,7 @@ async fn link(server: &Server, mail: &MailServer, address: &str) -> String {
 }
 
 async fn run(server: &Server, sql: &str) {
-    sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(&server.inner.db.write).await.unwrap();
+    db::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(&server.inner.db.write).await.unwrap();
 }
 
 async fn with_ada() -> (Server, MailServer, String) {
@@ -71,7 +72,7 @@ async fn an_address_counts_only_with_the_password_and_its_code() {
     let status = put("ada@example.com", PASSWORD).await.ok();
     assert_eq!((&status["address"], &status["pending"]), (&Value::Null, &json!("ada@example.com")));
     let sent = mail.wait("ada@example.com", 1).await[0].code();
-    let stored: String = sqlx::query_scalar("SELECT code_hash FROM account_emails")
+    let stored: String = db::query_scalar("SELECT code_hash FROM account_emails")
         .fetch_one(&server.inner.db.read)
         .await
         .unwrap();
@@ -144,7 +145,7 @@ async fn a_link_works_once_and_shuts_everything_else_out() {
     server.send(Method::POST, "/auth/api-keys", &ada, Some(made)).await.ok();
     let older = link(&server, &mail, "ada@example.com").await;
     let token = link(&server, &mail, "ada@example.com").await;
-    let stored: Vec<String> = sqlx::query_scalar("SELECT token_hash FROM password_resets")
+    let stored: Vec<String> = db::query_scalar("SELECT token_hash FROM password_resets")
         .fetch_all(&server.inner.db.read)
         .await
         .unwrap();
@@ -163,7 +164,7 @@ async fn a_link_works_once_and_shuts_everything_else_out() {
     server.login("ada", PASSWORD).await.fails(401, "bad_credentials");
     server.login("ada", NEW).await.ok();
     let keys: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM api_keys").fetch_one(&server.inner.db.read).await.unwrap();
+        db::query_scalar("SELECT COUNT(*) FROM api_keys").fetch_one(&server.inner.db.read).await.unwrap();
     assert_eq!(keys, 0);
     let letters = mail.wait("ada@example.com", 4).await;
     assert!(letters.iter().any(|m| m.headers().contains("password was changed")));
@@ -173,11 +174,13 @@ async fn a_link_works_once_and_shuts_everything_else_out() {
 async fn a_reset_removes_passkeys_and_provider_links_added_with_the_password_alone() {
     let (server, mail, _) = with_ada().await;
     let id = user_id(&server, "ada").await;
+    // A literal byte, which the two databases write differently.
+    let zero_byte = if server.inner.db.is_postgres() { "'\\x00'" } else { "x'00'" };
     run(
         &server,
         &format!(
             "INSERT INTO passkeys (id, user_id, name, credential_id, credential, created_at)\
-         VALUES ('k', '{id}', 'theirs', x'00', '{{}}', 0)"
+         VALUES ('k', '{id}', 'theirs', {zero_byte}, '{{}}', 0)"
         ),
     )
     .await;
@@ -192,7 +195,7 @@ async fn a_reset_removes_passkeys_and_provider_links_added_with_the_password_alo
     let token = link(&server, &mail, "ada@example.com").await;
     assert_eq!(reset(&server, &token, NEW, None).await.status, StatusCode::NO_CONTENT);
     for table in ["passkeys", "oidc_links"] {
-        let left: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+        let left: i64 = db::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
             .fetch_one(&server.inner.db.read)
             .await
             .unwrap();
@@ -208,7 +211,7 @@ async fn changing_your_password_keeps_the_address_only_if_you_say_so() {
     for (body, left) in [(change(PASSWORD, NEW, true), 1), (change(NEW, PASSWORD, false), 0)] {
         let done = server.send(Method::POST, "/auth/password", &ada, Some(body)).await;
         assert_eq!(done.status, StatusCode::NO_CONTENT);
-        let addresses: i64 = sqlx::query_scalar(count).fetch_one(&server.inner.db.read).await.unwrap();
+        let addresses: i64 = db::query_scalar(count).fetch_one(&server.inner.db.read).await.unwrap();
         assert_eq!(addresses, left);
     }
 }
@@ -241,7 +244,7 @@ async fn old_disabled_expired_and_reset_accounts_get_nothing() {
     let token = link(&server, &mail, "ada@example.com").await;
     server.patch(&format!("/users/{id}"), json!({ "password": "set by the administrator" })).await.ok();
     reset(&server, &token, NEW, None).await.fails(422, "invalid_link");
-    let addresses: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM account_emails")
+    let addresses: i64 = db::query_scalar("SELECT COUNT(*) FROM account_emails")
         .fetch_one(&server.inner.db.read)
         .await
         .unwrap();

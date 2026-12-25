@@ -2,14 +2,17 @@
 //! with the work's ebook beside it, and one item for a work that only has ebooks.
 //! Apps that know nothing of works and editions see the library this way.
 
+use crate::db;
+use crate::db::Pool;
 use std::collections::HashMap;
 
 use serde_json::to_string;
-use sqlx::{FromRow, SqlitePool};
+use sqlx::FromRow;
 
 use super::{
     Builder, Chapter, EditionKind, NamedRef, SeriesRef, push_exact_first, push_library_scope, push_scope,
-    rules, search,
+    rules,
+    search::{self, Expression},
 };
 use crate::auth::Viewer;
 use crate::error::{AppError, Result};
@@ -172,7 +175,7 @@ const EBOOK: &str = "FROM media_files f JOIN editions b ON b.id = f.edition_id
 /// Resolve the same ebook that an app was offered, including for an audiobook with a
 /// companion volume. Never take an edition id or format from the progress report.
 pub async fn reading_target(
-    pool: &SqlitePool,
+    pool: &Pool,
     viewer: &Viewer,
     item: &str,
 ) -> Result<(String, String, Option<i64>)> {
@@ -199,11 +202,12 @@ fn push_filters(
     query: &mut Builder,
     viewer: &Viewer,
     filter: &ItemQuery<'_>,
-    fts: Option<&str>,
+    fts: Option<&Expression>,
 ) -> Result<()> {
     query.push(" WHERE ").push(IS_ITEM);
     if let Some(expression) = fts {
-        query.push(" AND works_fts MATCH ").push_bind(expression.to_owned());
+        query.push(" AND ");
+        search::push_match(query, expression);
     }
     push_scope(query, viewer);
     if let Some(ids) = filter.ids {
@@ -276,8 +280,8 @@ fn push_order(
     query: &mut Builder,
     viewer: &Viewer,
     filter: &ItemQuery<'_>,
-    fts: bool,
-    exact: Option<&str>,
+    fts: Option<&Expression>,
+    exact: Option<&Expression>,
 ) -> Result<()> {
     let direction = if filter.descending { " DESC" } else { " ASC" };
     let progress = |query: &mut Builder, column: &'static str| {
@@ -305,28 +309,34 @@ fn push_order(
                 .series
                 .ok_or_else(|| AppError::invalid("invalid_sort", "Sorting by sequence needs a series."))?;
             query
-                .push("(SELECT IFNULL(o.sequence_sort, 1e9) FROM work_series o WHERE o.work_id = w.id AND o.series_id = ")
+                .push("(SELECT COALESCE(o.sequence_sort, 1e9) FROM work_series o WHERE o.work_id = w.id AND o.series_id = ")
                 .push_bind(series.to_owned())
                 .push(")")
                 .push(direction)
                 .push(", w.sort_title");
         }
-        ItemSort::Relevance if fts => {
-            if let Some(exact) = exact {
-                push_exact_first(query, exact.to_owned());
+        ItemSort::Relevance => match fts {
+            Some(expression) => {
+                if let Some(exact) = exact {
+                    push_exact_first(query, exact);
+                }
+                search::push_rank(query, expression);
             }
-            query.push("bm25(works_fts, 10.0, 6.0, 4.0, 1.0)");
-        }
-        ItemSort::Relevance => drop(query.push("w.sort_title")),
+            None => drop(query.push("w.sort_title")),
+        },
     }
     // Better matches have lower scores, so "descending" would put the worst first.
     query.push(if filter.sort == ItemSort::Relevance { " ASC" } else { direction });
+    // What a book lacks sorts as the least, on either database.
+    if matches!(filter.sort, ItemSort::Duration | ItemSort::Listened | ItemSort::Finished) {
+        query.push(if filter.descending { " NULLS LAST" } else { " NULLS FIRST" });
+    }
     // A unique last key keeps pages from overlapping.
     query.push(", e.id").push(direction);
     Ok(())
 }
 
-pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) -> Result<ItemPage> {
+pub async fn list(pool: &Pool, viewer: &Viewer, filter: &ItemQuery<'_>) -> Result<ItemPage> {
     let mut fts = match filter.q {
         Some(q) => match search::expression(q) {
             Some(expression) => Some(expression),
@@ -334,7 +344,7 @@ pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) ->
         },
         None => None,
     };
-    let count = async |fts: Option<&str>| -> Result<i64> {
+    let count = async |fts: Option<&Expression>| -> Result<i64> {
         let mut query = Builder::new("SELECT COUNT(*)");
         push_from(&mut query, fts.is_some());
         push_filters(&mut query, viewer, filter, fts)?;
@@ -344,7 +354,7 @@ pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) ->
     let mut exact = None;
     let mut found = None;
     if let Some(q) = filter.q {
-        let mut total = count(fts.as_deref()).await?;
+        let mut total = count(fts.as_ref()).await?;
         if total < search::ENOUGH
             && let Some(wider) = search::wider(pool, viewer, q, total == 0).await?
         {
@@ -356,9 +366,9 @@ pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) ->
         }
         found = Some(total);
     }
-    let fts = fts.as_deref();
-    let exact = exact.as_deref();
-    let limit = filter.limit.unwrap_or(-1);
+    let fts = fts.as_ref();
+    let exact = exact.as_ref();
+    let limit = filter.limit.unwrap_or(i64::MAX);
     if filter.collapse_series {
         return collapsed(pool, viewer, filter, fts, exact, limit).await;
     }
@@ -373,7 +383,7 @@ pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) ->
     push_from(&mut query, fts.is_some());
     push_filters(&mut query, viewer, filter, fts)?;
     query.push(" ORDER BY ");
-    push_order(&mut query, viewer, filter, fts.is_some(), exact)?;
+    push_order(&mut query, viewer, filter, fts, exact)?;
     query.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(filter.offset);
     let ids: Vec<String> = query.build_query_scalar().fetch_all(pool).await?;
     let items = load(pool, viewer, &ids).await?.into_iter().map(|i| (i, None)).collect();
@@ -381,11 +391,11 @@ pub async fn list(pool: &SqlitePool, viewer: &Viewer, filter: &ItemQuery<'_>) ->
 }
 
 async fn collapsed(
-    pool: &SqlitePool,
+    pool: &Pool,
     viewer: &Viewer,
     filter: &ItemQuery<'_>,
-    fts: Option<&str>,
-    exact: Option<&str>,
+    fts: Option<&Expression>,
+    exact: Option<&Expression>,
     limit: i64,
 ) -> Result<ItemPage> {
     const FROM_SERIES: &str =
@@ -397,17 +407,38 @@ async fn collapsed(
         series_name: Option<String>,
         total: i64,
     }
-    // SQLite takes the other columns, and so the place in the list, from the row that
-    // has the minimum: the first book of the series.
-    let mut query = Builder::new(
-        "SELECT e.id, s.id AS series_id, s.name AS series_name, COUNT(*) OVER () AS total,
-             MIN(printf('%015.4f ', IFNULL(x.sequence_sort, 1e9)) || w.sort_title) AS first",
-    );
+    // Each series is listed once, placed by its first book.
+    let mut query = Builder::default();
+    if pool.is_postgres() {
+        query.push(
+            "SELECT g.id, g.series_id, g.series_name, COUNT(*) OVER () AS total FROM (
+             SELECT e.id, s.id AS series_id, s.name AS series_name, ROW_NUMBER() OVER (
+                 PARTITION BY COALESCE(s.id, e.id)
+                 ORDER BY COALESCE(x.sequence_sort, 1e9), w.sort_title COLLATE \"C\", e.id) AS place",
+        );
+    } else {
+        // SQLite takes the other columns from the row that has the minimum.
+        query.push(
+            "SELECT e.id, s.id AS series_id, s.name AS series_name, COUNT(*) OVER () AS total,
+             MIN(printf('%015.4f ', COALESCE(x.sequence_sort, 1e9)) || w.sort_title) AS first",
+        );
+    }
     push_from(&mut query, fts.is_some());
     query.push(FROM_SERIES);
     push_filters(&mut query, viewer, filter, fts)?;
-    query.push(" GROUP BY COALESCE(s.id, e.id) ORDER BY ");
-    push_order(&mut query, viewer, filter, fts.is_some(), exact)?;
+    if pool.is_postgres() {
+        query.push(
+            ") AS g JOIN editions e ON e.id = g.id JOIN works w ON w.id = e.work_id
+             LEFT JOIN series s ON s.id = g.series_id",
+        );
+        if fts.is_some() {
+            query.push(" JOIN works_fts ON works_fts.rowid = w.seq");
+        }
+        query.push(" WHERE g.place = 1 ORDER BY ");
+    } else {
+        query.push(" GROUP BY COALESCE(s.id, e.id) ORDER BY ");
+    }
+    push_order(&mut query, viewer, filter, fts, exact)?;
     query.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(filter.offset);
     let groups: Vec<Group> = query.build_query_as().fetch_all(pool).await?;
     let Some(total) = groups.first().map(|g| g.total) else {
@@ -421,19 +452,20 @@ async fn collapsed(
     };
 
     let shown: Vec<&str> = groups.iter().filter_map(|g| g.series_id.as_deref()).collect();
-    // CROSS JOIN makes SQLite start from the few series on this page.
-    let mut query = Builder::new(
-        "SELECT x.series_id, e.id FROM work_series x CROSS JOIN works w ON w.id = x.work_id
-             CROSS JOIN editions e ON e.work_id = w.id",
-    );
+    // CROSS JOIN makes SQLite start from the few series on this page. PostgreSQL plans
+    // for itself, and takes no condition on one.
+    let join = if pool.is_postgres() { " JOIN " } else { " CROSS JOIN " };
+    let mut query = Builder::new("SELECT x.series_id, e.id FROM work_series x");
+    query.push(join).push("works w ON w.id = x.work_id");
+    query.push(join).push("editions e ON e.work_id = w.id");
     if fts.is_some() {
-        query.push(" CROSS JOIN works_fts ON works_fts.rowid = w.seq");
+        query.push(join).push("works_fts ON works_fts.rowid = w.seq");
     }
     push_filters(&mut query, viewer, filter, fts)?;
     query
         .push(" AND x.series_id IN (SELECT value FROM json_each(")
         .push_bind(to_string(&shown).unwrap_or_default())
-        .push(")) ORDER BY IFNULL(x.sequence_sort, 1e9), w.sort_title, e.id");
+        .push(")) ORDER BY COALESCE(x.sequence_sort, 1e9), w.sort_title, e.id");
     let mut members: HashMap<String, Vec<String>> = HashMap::new();
     for (series, item) in query.build_query_as::<(String, String)>().fetch_all(pool).await? {
         members.entry(series).or_default().push(item);
@@ -458,11 +490,7 @@ async fn collapsed(
 }
 
 /// Which items belong to each series, in reading order, as (series id, item id).
-pub async fn series_members(
-    pool: &SqlitePool,
-    viewer: &Viewer,
-    series: &[&str],
-) -> Result<Vec<(String, String)>> {
+pub async fn series_members(pool: &Pool, viewer: &Viewer, series: &[&str]) -> Result<Vec<(String, String)>> {
     let mut query = Builder::new("SELECT s.series_id, e.id");
     push_from(&mut query, false);
     query.push(" JOIN work_series s ON s.work_id = w.id");
@@ -470,12 +498,12 @@ pub async fn series_members(
     query
         .push(" AND s.series_id IN (SELECT value FROM json_each(")
         .push_bind(to_string(series).map_err(AppError::internal)?)
-        .push(")) ORDER BY s.series_id, IFNULL(s.sequence_sort, 1e9), w.sort_title, e.id");
+        .push(")) ORDER BY s.series_id, COALESCE(s.sequence_sort, 1e9), w.sort_title, e.id");
     Ok(query.build_query_as().fetch_all(pool).await?)
 }
 
 /// Loads items in the order of `ids`. Ids the viewer may not see are left out.
-pub async fn load(pool: &SqlitePool, viewer: &Viewer, ids: &[String]) -> Result<Vec<Item>> {
+pub async fn load(pool: &Pool, viewer: &Viewer, ids: &[String]) -> Result<Vec<Item>> {
     if ids.is_empty() {
         return Ok(vec![]);
     }
@@ -497,7 +525,7 @@ pub async fn load(pool: &SqlitePool, viewer: &Viewer, ids: &[String]) -> Result<
     let works =
         to_string(&rows.iter().map(|r| &r.work_id).collect::<Vec<_>>()).map_err(AppError::internal)?;
     let editions = to_string(&rows.iter().map(|r| &r.id).collect::<Vec<_>>()).map_err(AppError::internal)?;
-    let related = |sql: &'static str, ids: &str| sqlx::query_as(sql).bind(ids.to_owned()).fetch_all(pool);
+    let related = |sql: &'static str, ids: &str| db::query_as(sql).bind(ids.to_owned()).fetch_all(pool);
     type Related = Vec<(String, String, String, Option<String>)>;
     let (authors, narrators, series, genres): (Related, Related, Related, Related) = tokio::try_join!(
         related(
@@ -583,7 +611,7 @@ pub async fn load(pool: &SqlitePool, viewer: &Viewer, ids: &[String]) -> Result<
     Ok(ids.iter().filter_map(|id| items.remove(id)).collect())
 }
 
-pub async fn get(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<Item> {
+pub async fn get(pool: &Pool, viewer: &Viewer, id: &str) -> Result<Item> {
     load(pool, viewer, &[id.to_owned()])
         .await?
         .pop()
@@ -591,7 +619,7 @@ pub async fn get(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<Item> {
 }
 
 /// The files and chapters of an item the viewer was already allowed to load.
-pub async fn contents(pool: &SqlitePool, item: &Item) -> Result<ItemContents> {
+pub async fn contents(pool: &Pool, item: &Item) -> Result<ItemContents> {
     const FILE: &str = "SELECT f.id, f.path AS name, f.format, f.size, f.modified_ms, f.duration_ms,
             f.bitrate, f.codec, f.channels, f.created_at AS added_at, e.root_path
          FROM media_files f JOIN editions e ON e.id = f.edition_id WHERE ";
@@ -627,7 +655,7 @@ pub async fn contents(pool: &SqlitePool, item: &Item) -> Result<ItemContents> {
         }
         None => None,
     };
-    let chapters = sqlx::query_as(
+    let chapters = db::query_as(
         "SELECT edition_id, start_ms, end_ms, title FROM chapters WHERE edition_id = ? ORDER BY position",
     )
     .bind(&item.id)
@@ -637,7 +665,7 @@ pub async fn contents(pool: &SqlitePool, item: &Item) -> Result<ItemContents> {
 }
 
 /// The cover shown for an item in a library the viewer can still see.
-pub async fn cover_hash(pool: &SqlitePool, viewer: &Viewer, id: &str) -> Result<String> {
+pub async fn cover_hash(pool: &Pool, viewer: &Viewer, id: &str) -> Result<String> {
     let mut query =
         Builder::new("SELECT w.cover_hash FROM works w JOIN editions e ON e.work_id = w.id WHERE e.id = ");
     query.push_bind(id.to_owned());
@@ -672,7 +700,7 @@ pub enum GroupKind {
 /// Every author, narrator, series or genre in a library, by name. `id` picks out one,
 /// across the libraries the viewer may see.
 pub async fn groups(
-    pool: &SqlitePool,
+    pool: &Pool,
     viewer: &Viewer,
     kind: GroupKind,
     library: Option<&str>,
@@ -714,7 +742,7 @@ pub async fn groups(
 }
 
 /// The languages of a library's editions.
-pub async fn languages(pool: &SqlitePool, viewer: &Viewer, library: &str) -> Result<Vec<String>> {
+pub async fn languages(pool: &Pool, viewer: &Viewer, library: &str) -> Result<Vec<String>> {
     let mut query = Builder::new(
         "SELECT DISTINCT e.language FROM editions e JOIN works w ON w.id = e.work_id
          WHERE e.language IS NOT NULL AND w.library_id = ",
@@ -734,12 +762,13 @@ pub struct LibraryTotals {
     pub audio_files: i64,
 }
 
-pub async fn totals(pool: &SqlitePool, viewer: &Viewer, library: &str) -> Result<LibraryTotals> {
+pub async fn totals(pool: &Pool, viewer: &Viewer, library: &str) -> Result<LibraryTotals> {
     let mut query = Builder::new(
-        "SELECT COUNT(*) AS items, COALESCE(SUM(e.status = 'missing'), 0) AS missing,
-                COALESCE(SUM(e.size), 0) AS size, COALESCE(SUM(e.duration_ms), 0) AS duration_ms,
-                COALESCE(SUM(CASE WHEN e.kind = 'audiobook' THEN
-                    (SELECT COUNT(*) FROM media_files f WHERE f.edition_id = e.id) END), 0) AS audio_files",
+        "SELECT COUNT(*) AS items, CAST(COALESCE(SUM(CASE WHEN e.status = 'missing' THEN 1 ELSE 0 END), 0) AS BIGINT) AS missing,
+                CAST(COALESCE(SUM(e.size), 0) AS BIGINT) AS size,
+                CAST(COALESCE(SUM(e.duration_ms), 0) AS BIGINT) AS duration_ms,
+                CAST(COALESCE(SUM(CASE WHEN e.kind = 'audiobook' THEN
+                    (SELECT COUNT(*) FROM media_files f WHERE f.edition_id = e.id) END), 0) AS BIGINT) AS audio_files",
     );
     push_from(&mut query, false);
     push_filters(&mut query, viewer, &ItemQuery { library: Some(library), ..Default::default() }, None)?;
@@ -754,12 +783,12 @@ pub struct LibraryInfo {
     pub created_at: i64,
     pub updated_at: i64,
     /// Storage location ids, as a JSON list.
-    #[sqlx(json)]
+    #[sqlx(try_from = "db::Json<Vec<String>>")]
     pub locations: Vec<String>,
 }
 
 /// The libraries the viewer may see, by name.
-pub async fn libraries(pool: &SqlitePool, viewer: &Viewer) -> Result<Vec<LibraryInfo>> {
+pub async fn libraries(pool: &Pool, viewer: &Viewer) -> Result<Vec<LibraryInfo>> {
     let mut query = Builder::new(
         "SELECT l.id, l.name, l.last_scan_at, l.created_at, l.updated_at,
                 (SELECT json_group_array(s.id) FROM storage_locations s WHERE s.library_id = l.id) AS locations

@@ -12276,9 +12276,17 @@
           }
         ]
       },
+      "DatabaseEngine": {
+        "type": "string",
+        "enum": [
+          "sqlite",
+          "postgresql"
+        ]
+      },
       "DatabaseHealth": {
         "type": "object",
         "required": [
+          "engine",
           "backup_interval_hours"
         ],
         "properties": {
@@ -12295,13 +12303,16 @@
             "format": "int64",
             "minimum": 0
           },
+          "engine": {
+            "$ref": "#/components/schemas/DatabaseEngine"
+          },
           "free_bytes": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int64",
-            "description": "Space inside the file that is free to be used again."
+            "description": "Space inside the file that is free to be used again. SQLite only."
           },
           "last_backup_at": {
             "type": [

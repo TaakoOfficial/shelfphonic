@@ -156,7 +156,7 @@ async fn snapshots(dir: &Path, now: i64) -> anyhow::Result<Vec<(i64, PathBuf)>> 
 /// One worker runs one copy at a time. Return how long to wait before looking again.
 async fn run(app: &App, now: i64) -> anyhow::Result<Duration> {
     let configured: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users)").fetch_one(&app.db.read).await?;
+        db::query_scalar("SELECT EXISTS(SELECT 1 FROM users)").fetch_one(&app.db.read).await?;
     if !configured {
         // Don't displace an existing backup with an empty server awaiting setup.
         return Ok(Duration::from_secs(60));

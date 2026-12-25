@@ -2,8 +2,10 @@
 //! for, by the same query as every other list of books, so a viewer only ever sees what
 //! their libraries allow. See docs/decisions/0014-statistics-and-smart-collections.md.
 
+use crate::db;
+use crate::db::QueryBuilder;
 use serde::Serialize;
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::FromRow;
 use utoipa::ToSchema;
 
 use crate::auth::Viewer;
@@ -35,7 +37,7 @@ struct Row {
     owner_id: Option<String>,
     name: String,
     description: Option<String>,
-    #[sqlx(json)]
+    #[sqlx(try_from = "db::Json<Rules>")]
     rules: Rules,
     created_at: i64,
     updated_at: i64,
@@ -142,17 +144,18 @@ pub async fn create(db: &Db, viewer: &Viewer, new: New) -> Result<SmartCollectio
     check_library(db, viewer, &new.library_id).await?;
     let owner = (!new.shared).then_some(viewer.user_id.as_str());
     let mut tx = db.write.begin().await?;
-    let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM smart_collections WHERE library_id = ? AND owner_id IS ?")
-            .bind(&new.library_id)
-            .bind(owner)
-            .fetch_one(&mut *tx)
-            .await?;
+    let count: i64 = db::query_scalar(
+        "SELECT COUNT(*) FROM smart_collections WHERE library_id = ? AND owner_id IS NOT DISTINCT FROM ?",
+    )
+    .bind(&new.library_id)
+    .bind(owner)
+    .fetch_one(&mut *tx)
+    .await?;
     if count >= MAX_EACH {
         return Err(AppError::invalid("too_many_lists", "There are already 100. Delete one first."));
     }
     let id = new_id();
-    sqlx::query(
+    db::query(
         "INSERT INTO smart_collections (id, library_id, owner_id, name, description, rules, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
     )
@@ -178,7 +181,7 @@ pub async fn change(db: &Db, viewer: &Viewer, id: &str, change: Change) -> Resul
         None => current.description,
     };
     let rules = stored(change.rules.as_ref().unwrap_or(&current.rules))?;
-    sqlx::query(
+    db::query(
         "UPDATE smart_collections SET name = ?, description = ?, rules = ?, updated_at = ? WHERE id = ?",
     )
     .bind(name)
@@ -193,7 +196,7 @@ pub async fn change(db: &Db, viewer: &Viewer, id: &str, change: Change) -> Resul
 
 pub async fn delete(db: &Db, viewer: &Viewer, id: &str) -> Result<()> {
     may_change(viewer, get(db, viewer, id).await?.shared)?;
-    sqlx::query("DELETE FROM smart_collections WHERE id = ?").bind(id).execute(&db.write).await?;
+    db::query("DELETE FROM smart_collections WHERE id = ?").bind(id).execute(&db.write).await?;
     Ok(())
 }
 

@@ -151,8 +151,19 @@ shell access to the host is out of scope.
 | One customer of a host reaching another's data | A server, database, keys, volumes and network each; no shared database | Done |
 | A hostile logo or colour from the host | The logo is decoded and written again as PNG; colour and address are checked; names are shown as text | Done |
 
+## With PostgreSQL
+
+| Threat | Protection | Status |
+| --- | --- | --- |
+| The database password read from a log or an error | The address is read from the environment, hidden in help output, and left out of messages about it | Done |
+| Limits and one-use codes passed by writers running at once | Every write takes one advisory lock, across processes, before it reads what it decides on; readers' connections cannot write; see [ADR 0045](../decisions/0045-postgresql.md) | Done |
+| Text a person typed changing a statement | The same bound parameters on both engines; words searched for are split to letters and digits before they become a query | Done |
+| The database reached or watched across a network | The Compose setup does not publish it; TLS is required only if the address says `sslmode` | Operator's choice |
+
 ## Accepted risks
 
+- With PostgreSQL, whoever reaches the database with its password, or reads its disk or dumps,
+  has what a copy of the SQLite file would give. Secrets sealed with `secrets.key` stay sealed.
 - Whoever hosts a server can read all of it: the management token fetches the database, and the
   host holds the disks. The hosting inventory holds every instance's token, so whoever reads it
   controls every customer. The controller API's token does the same, short of reading data.

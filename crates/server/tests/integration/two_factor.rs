@@ -276,11 +276,12 @@ async fn the_command_line_resets_it_as_a_last_resort() {
     let server = Server::new().await;
     enrol(&server, &server.admin.clone()).await;
     let run = |name: &str| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_shelfphonic"))
-            .args(["reset-two-factor", name, "--data-dir"])
-            .arg(server.data())
-            .output()
-            .unwrap()
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_shelfphonic"));
+        command.args(["reset-two-factor", name, "--data-dir"]).arg(server.data());
+        if let Some(url) = server.database_url() {
+            command.env("SHELFPHONIC_DATABASE_URL", url);
+        }
+        command.output().unwrap()
     };
     assert!(!run("nobody").status.success());
     let done = run("admin");

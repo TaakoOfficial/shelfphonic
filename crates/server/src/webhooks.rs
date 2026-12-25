@@ -5,16 +5,17 @@
 //! events into a bounded queue for each webhook, and each of those is emptied by its own
 //! task, so that a slow receiver delays only itself. Nothing is kept across a restart.
 
+use crate::db;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use crate::db::Json;
 use aws_lc_rs::hmac;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfphonic_storage::{Outbound, OutboundError};
 use sqlx::FromRow;
-use sqlx::types::Json;
 use tokio::sync::mpsc;
 use url::Url;
 use utoipa::ToSchema;
@@ -291,7 +292,7 @@ impl Webhooks {
 }
 
 async fn load(app: &App, id: &str) -> Result<Row> {
-    sqlx::query_as("SELECT * FROM webhooks WHERE id = ?")
+    db::query_as("SELECT * FROM webhooks WHERE id = ?")
         .bind(id)
         .fetch_optional(&app.db.read)
         .await?
@@ -300,7 +301,7 @@ async fn load(app: &App, id: &str) -> Result<Row> {
 
 pub async fn list(app: &App) -> Result<Vec<Webhook>> {
     let rows: Vec<Row> =
-        sqlx::query_as("SELECT * FROM webhooks ORDER BY created_at, id").fetch_all(&app.db.read).await?;
+        db::query_as("SELECT * FROM webhooks ORDER BY created_at, id").fetch_all(&app.db.read).await?;
     Ok(rows.into_iter().map(|row| app.webhooks.view(row)).collect())
 }
 
@@ -315,15 +316,15 @@ pub async fn create(app: &App, name: &str, url: &str, events: &[Event]) -> Resul
     let (id, secret) = (new_id(), new_secret("whsec_")?);
     let sealed_url = hooks.secrets.seal(url.as_bytes(), &url_owner(&id)).map_err(AppError::internal)?;
     let sealed = hooks.secrets.seal(secret.as_bytes(), &secret_owner(&id)).map_err(AppError::internal)?;
-    let added = sqlx::query(
+    let added = db::query(
         "INSERT INTO webhooks (id, name, url, secret, events, enabled, created_at)
-         SELECT ?1, ?2, ?3, ?4, ?5, 1, ?6 WHERE (SELECT COUNT(*) FROM webhooks) < ?7",
+         SELECT ?1, ?2, ?3, ?4, ?5, TRUE, ?6 WHERE (SELECT COUNT(*) FROM webhooks) < ?7",
     )
     .bind(&id)
     .bind(name)
     .bind(sealed_url)
     .bind(sealed)
-    .bind(Json(events))
+    .bind(serde_json::to_string(&events).map_err(AppError::internal)?)
     .bind(now_ms())
     .bind(MAX_WEBHOOKS)
     .execute(&app.db.write)
@@ -346,9 +347,11 @@ pub async fn update(app: &App, id: &str, change: Change) -> Result<Webhook> {
         ),
         None => None,
     };
-    let events = change.events.as_deref().map(check_events).transpose()?.map(Json);
+    let events = change.events.as_deref().map(check_events).transpose()?;
+    let events =
+        events.map(|events| serde_json::to_string(&events)).transpose().map_err(AppError::internal)?;
     // How the old address did says nothing about a new one.
-    let done = sqlx::query(
+    let done = db::query(
         "UPDATE webhooks SET name = COALESCE(?2, name), url = COALESCE(?3, url),
                 events = COALESCE(?4, events), enabled = COALESCE(?5, enabled),
                 last_at = CASE WHEN ?3 IS NULL THEN last_at END
@@ -372,7 +375,7 @@ pub async fn renew_secret(app: &App, id: &str) -> Result<String> {
     let secret = new_secret("whsec_")?;
     let sealed =
         app.webhooks.secrets.seal(secret.as_bytes(), &secret_owner(id)).map_err(AppError::internal)?;
-    let done = sqlx::query("UPDATE webhooks SET secret = ? WHERE id = ?")
+    let done = db::query("UPDATE webhooks SET secret = ? WHERE id = ?")
         .bind(sealed)
         .bind(id)
         .execute(&app.db.write)
@@ -381,7 +384,7 @@ pub async fn renew_secret(app: &App, id: &str) -> Result<String> {
 }
 
 pub async fn remove(app: &App, id: &str) -> Result<()> {
-    let done = sqlx::query("DELETE FROM webhooks WHERE id = ?").bind(id).execute(&app.db.write).await?;
+    let done = db::query("DELETE FROM webhooks WHERE id = ?").bind(id).execute(&app.db.write).await?;
     if done.rows_affected() == 0 { Err(not_found()) } else { Ok(()) }
 }
 
@@ -450,7 +453,7 @@ async fn send(app: &App, row: &Row, job: &Job) -> Attempt {
 }
 
 async fn record(app: &App, id: &str, job: &Job, attempt: &Attempt, number: i64) -> Result<()> {
-    sqlx::query(
+    db::query(
         "UPDATE webhooks SET last_at = ?, last_event = ?, last_ok = ?, last_status = ?,
                 last_error = ?, last_attempts = ?
          WHERE id = ?",
@@ -512,7 +515,7 @@ pub async fn work(app: Weak<App>) {
         // Plugins approved to be told of it, each through its own queue.
         plugins::deliver_events(&strong, emitted.event.name(), emitted.at, &emitted.data).await;
         let hooks: std::result::Result<Vec<Subscription>, _> =
-            sqlx::query_as("SELECT id, events FROM webhooks WHERE enabled").fetch_all(&strong.db.read).await;
+            db::query_as("SELECT id, events FROM webhooks WHERE enabled").fetch_all(&strong.db.read).await;
         drop(strong);
         let hooks = match hooks {
             Ok(hooks) => hooks,

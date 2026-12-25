@@ -15,6 +15,11 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_DATA_DIR", default_value = "data", global = true)]
     pub data_dir: PathBuf,
 
+    /// A PostgreSQL database to use in place of the SQLite file in the data folder, such as
+    /// postgres://shelfphonic:password@db/shelfphonic. See docs/configuration.
+    #[arg(long, env = "SHELFPHONIC_DATABASE_URL", hide_env_values = true, global = true)]
+    pub database_url: Option<String>,
+
     /// Hours between verified database snapshots. Zero disables the schedule.
     #[arg(long, env = "SHELFPHONIC_BACKUP_INTERVAL_HOURS", default_value_t = 0, global = true)]
     pub backup_interval_hours: u32,
@@ -75,7 +80,9 @@ pub struct Config {
 
     /// Where audiobook tools write the files they make. Without it, a folder named `output`
     /// in the data folder. Nothing already there is written over.
-    #[arg(long, env = "SHELFPHONIC_OUTPUT_DIR", global = true)]
+    // Compose passes the variable empty when it isn't set, which clap's own path parser refuses.
+    #[arg(long, env = "SHELFPHONIC_OUTPUT_DIR", global = true,
+          value_parser = |v: &str| Ok::<_, std::convert::Infallible>(PathBuf::from(v)))]
     pub output_dir: Option<PathBuf>,
 
     /// When set, first-run setup asks for this value.
@@ -297,6 +304,14 @@ impl Config {
         ensure!(self.backup_interval_hours <= 8760, "SHELFPHONIC_BACKUP_INTERVAL_HOURS must be 0 to 8760");
         ensure!((1..=365).contains(&self.backup_keep), "SHELFPHONIC_BACKUP_KEEP must be 1 to 365");
         // Compose passes a variable that isn't set as an empty one.
+        self.database_url.take_if(|v| v.is_empty());
+        if let Some(url) = &self.database_url {
+            // Not repeated in the message: it may hold the password.
+            ensure!(
+                url.starts_with("postgres://") || url.starts_with("postgresql://"),
+                "SHELFPHONIC_DATABASE_URL must start with postgres://"
+            );
+        }
         self.backup_copy_dir.take_if(|v| v.is_empty());
         self.backup_recipient.take_if(|v| v.is_empty());
         self.backup_s3_endpoint.take_if(|v| v.is_empty());
@@ -470,4 +485,24 @@ fn networks(name: &str, entries: &[String]) -> anyhow::Result<Vec<IpNet>> {
                 .with_context(|| format!("{name}: {entry} is not an address or a network"))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use super::Config;
+
+    #[derive(Parser)]
+    struct Command {
+        #[command(flatten)]
+        config: Config,
+    }
+
+    #[test]
+    fn an_empty_output_folder_is_the_same_as_none() {
+        let mut config = Command::try_parse_from(["shelfphonic", "--output-dir", ""]).unwrap().config;
+        config.validate().unwrap();
+        assert_eq!(config.output_dir, None);
+    }
 }

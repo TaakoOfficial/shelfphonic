@@ -393,7 +393,14 @@ fn lower_keys(tags: &HashMap<String, String>) -> HashMap<String, String> {
 
 fn read_tags(tags: &HashMap<String, String>) -> AudioTags {
     let get = |keys: &[&str]| keys.iter().find_map(|k| tags.get(*k).and_then(|v| clean(v)));
-    let people = |keys: &[&str]| get(keys).map(|v| split_people(&v)).unwrap_or_default();
+    // As for ebooks, a name too long to be one is left out. A credit line may name many.
+    let short = |value: &String| value.len() <= text::MAX_KEY;
+    let name = |keys: &[&str]| get(keys).filter(short);
+    let people = |keys: &[&str]| {
+        let mut people = get(keys).map(|v| split_people(&v)).unwrap_or_default();
+        people.retain(short);
+        people
+    };
     // "3" or "3/12"
     let number = |keys: &[&str]| get(keys)?.split('/').next()?.trim().parse().ok();
 
@@ -401,7 +408,7 @@ fn read_tags(tags: &HashMap<String, String>) -> AudioTags {
     let long_text = ["description", "synopsis", "comment", "desc"]
         .iter()
         .find_map(|k| tags.get(*k).and_then(|v| text::html_to_text(v)));
-    let series = get(&["series", "mvnm", "movementname", "show"]).map(|name| SeriesTag {
+    let series = name(&["series", "mvnm", "movementname", "show"]).map(|name| SeriesTag {
         name,
         sequence: get(&["series-part", "series_part", "mvin", "movement", "episode_id"]),
     });
@@ -409,19 +416,19 @@ fn read_tags(tags: &HashMap<String, String>) -> AudioTags {
         track: number(&["track", "tracknumber"]),
         disc: number(&["disc", "discnumber"]),
         book: BookTags {
-            title: get(&["album"]),
-            subtitle: get(&["subtitle", "tit3"]),
+            title: name(&["album"]),
+            subtitle: name(&["subtitle", "tit3"]),
             authors: people(&["author", "album_artist", "albumartist", "artist"]),
             narrators: people(&["narrator", "narratedby", "composer"]),
             series,
             description: long_text,
-            publisher: get(&["publisher", "label"]),
+            publisher: name(&["publisher", "label"]),
             published_year: get(&["date", "year", "originaldate"]).and_then(|d| text::year(&d)),
             language: get(&["language", "lang"]).filter(|l| crate::is_language(l)),
             isbn: get(&["isbn"]).and_then(|v| text::isbn(&v)),
             asin: get(&["asin", "audible_asin"]).and_then(|v| text::asin(&v)),
             genres: get(&["genre"])
-                .map(|g| g.split([';', '/', ',']).filter_map(clean).collect())
+                .map(|g| g.split([';', '/', ',']).filter_map(clean).filter(short).collect())
                 .unwrap_or_default(),
             age_rating: get(&["itunesadvisory"]).and_then(|v| crate::rating::from_advisory(&v)),
         },

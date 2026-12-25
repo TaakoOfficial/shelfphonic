@@ -2,6 +2,7 @@
 //! Each opens one thing and nothing else: the OPDS catalogue, or KOReader's progress sync.
 //! See ADR 0011 and ADR 0021.
 
+use crate::db;
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -23,7 +24,7 @@ const MAX_NAME: usize = 100;
 /// What a password opens.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum AppPasswordPurpose {
     /// The OPDS catalogue.
     #[default]
@@ -75,7 +76,7 @@ fn normalise(typed: &str) -> String {
 
 impl Auth {
     pub async fn app_passwords(&self, viewer: &Viewer) -> Result<Vec<AppPassword>> {
-        Ok(sqlx::query_as(
+        Ok(db::query_as(
             "SELECT id, name, purpose, created_at, last_used_at FROM app_passwords
              WHERE user_id = ? ORDER BY created_at DESC, id DESC",
         )
@@ -108,7 +109,7 @@ impl Auth {
         if purpose == AppPasswordPurpose::Koreader {
             secret = normalise(&secret);
         }
-        let added = sqlx::query(
+        let added = db::query(
             "INSERT INTO app_passwords (id, user_id, name, hash, created_at, purpose)
              SELECT ?1, ?2, ?3, ?4, ?5, ?7
              WHERE (SELECT COUNT(*) FROM app_passwords WHERE user_id = ?2) < ?6",
@@ -136,7 +137,7 @@ impl Auth {
 
     /// False if the caller has no such password.
     pub async fn revoke_app_password(&self, viewer: &Viewer, id: &str, client: &ClientInfo) -> Result<bool> {
-        let done = sqlx::query("DELETE FROM app_passwords WHERE id = ? AND user_id = ?")
+        let done = db::query("DELETE FROM app_passwords WHERE id = ? AND user_id = ?")
             .bind(id)
             .bind(&viewer.user_id)
             .execute(&self.db.write)
@@ -173,11 +174,11 @@ impl Auth {
 
     /// An active account as it is now, for work done on its behalf.
     pub async fn viewer(&self, user_id: &str) -> Result<Option<Viewer>> {
-        Ok(sqlx::query_as(
+        Ok(db::query_as(
             "SELECT id AS user_id, username, role, '' AS session_id, created_at, can_download, can_edit,
                     all_libraries, can_manage_podcasts, can_add_books, max_streams, max_age_rating,
-                    allow_unrated, 0 AS last_used_at, 0 AS rotated_at,
-                    1 AS rotation_seen,
+                    allow_unrated, CAST(0 AS BIGINT) AS last_used_at, CAST(0 AS BIGINT) AS rotated_at,
+                    TRUE AS rotation_seen,
                     ? AND role = 'admin'
                         AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)
                         AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id) AS held_back
@@ -208,11 +209,11 @@ impl Auth {
                 password_id: String,
                 password_used_at: Option<i64>,
             }
-            sqlx::query_as::<_, Row>(
+            db::query_as::<Row>(
                 "SELECT u.id AS user_id, u.username, u.role, '' AS session_id, u.created_at,
                         u.can_download, u.can_edit, u.all_libraries, u.can_manage_podcasts, u.can_add_books,
-                        u.max_streams, u.max_age_rating, u.allow_unrated, 0 AS last_used_at,
-                        0 AS rotated_at, 1 AS rotation_seen,
+                        u.max_streams, u.max_age_rating, u.allow_unrated, CAST(0 AS BIGINT) AS last_used_at,
+                        CAST(0 AS BIGINT) AS rotated_at, TRUE AS rotation_seen,
                         ?4 AND u.role = 'admin'
                             AND NOT EXISTS (SELECT 1 FROM totp WHERE user_id = u.id AND confirmed_at IS NOT NULL)
                             AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = u.id) AS held_back,
@@ -226,6 +227,8 @@ impl Auth {
             .bind(self.admins_need_two_factor)
             .fetch_optional(&self.db.read)
             .await?
+            // As at sign-in: the name itself, not one the database takes for it.
+            .filter(|row| row.viewer.username.to_lowercase() == username.to_lowercase())
             .map(|row| (row.viewer, row.password_id, row.password_used_at))
         };
         let Some((viewer, id, used_at)) = found else {
@@ -241,7 +244,7 @@ impl Auth {
         self.app_limiter.forget(client.ip, username);
         let now = now_ms();
         if used_at.is_none_or(|at| now - at > 5 * 60 * 1000) {
-            sqlx::query("UPDATE app_passwords SET last_used_at = ? WHERE id = ?")
+            db::query("UPDATE app_passwords SET last_used_at = ? WHERE id = ?")
                 .bind(now)
                 .bind(id)
                 .execute(&self.db.write)
