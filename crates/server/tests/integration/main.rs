@@ -28,6 +28,7 @@ mod metrics;
 mod oidc;
 mod opds;
 mod passkeys;
+mod plugins;
 mod podcasts;
 mod progress;
 mod reading;

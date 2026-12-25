@@ -2,6 +2,7 @@
 //! catalogue file it publishes for programs, and the books, both come from its own mirror,
 //! one request at a time and no more than it counts as a few in a day.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -19,12 +20,16 @@ use super::{
 };
 use crate::config::Config;
 
+const NAME: &str = "Project Gutenberg";
+
 static ABOUT: About = About {
-    id: "gutenberg",
-    name: "Project Gutenberg",
+    id: Cow::Borrowed("gutenberg"),
+    name: Cow::Borrowed(NAME),
     kind: ContentKind::Ebooks,
-    note: "Ebooks that are free in the United States. Check the law where you are. \
+    note: Cow::Borrowed(
+        "Ebooks that are free in the United States. Check the law where you are. \
            The first search fetches the whole catalogue, which can take a minute.",
+    ),
     search_by: &[SearchBy::Any],
     // Its terms call more than about this many "many books".
     daily_limit: 100,
@@ -129,7 +134,7 @@ impl Gutenberg {
         Ok(Self {
             service: Service::new(
                 outbound,
-                ABOUT.name,
+                NAME,
                 &config.gutenberg_mirror_url,
                 "SHELFPHONIC_GUTENBERG_MIRROR_URL",
                 SPACING,
@@ -144,7 +149,7 @@ impl Gutenberg {
     async fn download_catalog(&self) -> Result<Vec<Book>, Failure> {
         let failed = |error: std::io::Error| {
             tracing::warn!(%error, "cannot keep the Project Gutenberg catalogue");
-            Failure::Unusable(ABOUT.name)
+            Failure::Unusable(NAME)
         };
         let url = self.service.url(&["cache", "epub", "feeds", "pg_catalog.csv"]);
         let mut found = self.service.get(&url, Some(SEARCH_WAIT)).await?;
@@ -155,20 +160,18 @@ impl Gutenberg {
         let exchange = async {
             let mut file = tokio::fs::File::create(&partial).await.map_err(failed)?;
             let mut written = 0u64;
-            while let Some(piece) = found.chunk().await.map_err(|_| Failure::Unreachable(ABOUT.name))? {
+            while let Some(piece) = found.chunk().await.map_err(|_| Failure::Unreachable(NAME))? {
                 written += piece.len() as u64;
                 if written > MAX_CATALOG {
-                    return Err(Failure::Unusable(ABOUT.name));
+                    return Err(Failure::Unusable(NAME));
                 }
                 file.write_all(&piece).await.map_err(failed)?;
             }
             file.flush().await.map_err(failed)
         };
-        tokio::time::timeout(CATALOG_WITHIN, exchange)
-            .await
-            .map_err(|_| Failure::Unreachable(ABOUT.name))??;
+        tokio::time::timeout(CATALOG_WITHIN, exchange).await.map_err(|_| Failure::Unreachable(NAME))??;
         // Only a catalogue that can be read replaces the one before.
-        let books = parse(partial.clone()).await.ok_or(Failure::Unusable(ABOUT.name))?;
+        let books = parse(partial.clone()).await.ok_or(Failure::Unusable(NAME))?;
         tokio::fs::rename(&partial, &self.catalog_file).await.map_err(failed)?;
         Ok(books)
     }
@@ -229,7 +232,7 @@ impl Gutenberg {
 
 #[async_trait]
 impl ContentProvider for Gutenberg {
-    fn about(&self) -> &'static About {
+    fn about(&self) -> &About {
         &ABOUT
     }
 
@@ -249,7 +252,7 @@ impl ContentProvider for Gutenberg {
             .ok()
             .filter(|number| number.to_string() == id)
             .and_then(|id| books.iter().find(|b| b.id == id))
-            .ok_or(Failure::NotFound(ABOUT.name))?;
+            .ok_or(Failure::NotFound(NAME))?;
         let number = book.id.to_string();
         let at = |ending: &str| self.service.url(&["cache", "epub", &number, &format!("pg{number}{ending}")]);
         Ok(Plan {

@@ -198,7 +198,7 @@
 		</div>
 	</form>
 
-	<LookUp {work} enabled={data.lookup.enabled} onapplied={refresh} />
+	<LookUp {work} enabled={data.lookup.enabled} plugins={data.sources} onapplied={refresh} />
 
 	{#if locked.length > 0}
 		<section class="mt-12 border-t border-line pt-6">

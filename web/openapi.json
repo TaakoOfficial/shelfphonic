@@ -6825,6 +6825,109 @@
         }
       }
     },
+    "/api/v1/metadata/plugins": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Plugins that details of books can be looked up with",
+        "operationId": "metadata_metadata_sources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MetadataSource"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metadata/plugins/{plugin}/cover": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "The cover a metadata plugin has for a match, to look at before choosing it",
+        "operationId": "metadata_plugin_cover",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "match_id",
+            "in": "query",
+            "description": "A match's `id`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/narrators": {
       "get": {
         "tags": [
@@ -6913,6 +7016,779 @@
         "operationId": "provider_remove",
         "responses": {
           "204": {}
+        }
+      }
+    },
+    "/api/v1/plugins": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Installed plugins",
+        "operationId": "plugins_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Plugin"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Read a plugin's description, to decide about it",
+        "description": "Nothing is sent to the plugin and it is given nothing until it is approved.",
+        "operationId": "plugins_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPlugin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}": {
+      "delete": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Remove a plugin, with its settings and secret",
+        "operationId": "plugins_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Turn a plugin on or off",
+        "operationId": "plugins_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/approve": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Grant a plugin what its description asks for",
+        "operationId": "plugins_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovedPlugin"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/export": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Have an export plugin make a file of the catalogue",
+        "operationId": "plugins_export",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/import": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Have an import plugin read a list of books",
+        "description": "Answers with the books named and which of them are here. Nothing is changed.",
+        "operationId": "plugins_import",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The name of the chosen file.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreview"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/refresh": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Read a plugin's description again",
+        "description": "If it now asks for anything more, it waits for approval again.",
+        "operationId": "plugins_refresh",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/run": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Run an automation now",
+        "operationId": "plugins_run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunReport"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/secret": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Give a plugin a new signing secret",
+        "operationId": "plugins_renew_secret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginSecret"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/settings": {
+      "put": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Fill in a plugin's settings",
+        "operationId": "plugins_settings",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/test": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Ask a plugin whether it is there",
+        "description": "Answers with how it went in `last_call`.",
+        "operationId": "plugins_test",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -9648,6 +10524,190 @@
           }
         }
       }
+    },
+    "/api/v1/works/{id}/plugin-cover": {
+      "put": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Give a book the cover a metadata plugin has. Scans then leave the cover alone.",
+        "operationId": "metadata_use_plugin_cover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginCoverChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/works/{id}/plugin-matches": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Search a metadata plugin for a book, to copy details from",
+        "operationId": "metadata_plugin_matches",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "plugin",
+            "in": "query",
+            "description": "Which plugin to ask.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "description": "Sent to the plugin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "description": "Sent to the plugin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PluginMatch"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -10092,6 +11152,24 @@
           "opds",
           "koreader"
         ]
+      },
+      "ApprovedPlugin": {
+        "type": "object",
+        "required": [
+          "plugin"
+        ],
+        "properties": {
+          "plugin": {
+            "$ref": "#/components/schemas/Plugin"
+          },
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Signs every request to the plugin. Given only the first time it is approved."
+          }
+        }
       },
       "AudioFile": {
         "type": "object",
@@ -10862,7 +11940,8 @@
           "kind",
           "note",
           "search_by",
-          "enabled"
+          "enabled",
+          "plugin"
         ],
         "properties": {
           "enabled": {
@@ -10879,6 +11958,10 @@
           },
           "note": {
             "type": "string"
+          },
+          "plugin": {
+            "type": "boolean",
+            "description": "Added by a plugin, and turned on and off with it."
           },
           "search_by": {
             "type": "array",
@@ -12150,6 +13233,25 @@
         },
         "additionalProperties": false
       },
+      "ImportPreview": {
+        "type": "object",
+        "required": [
+          "name",
+          "books"
+        ],
+        "properties": {
+          "books": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WantedBook"
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "What the list might be called."
+          }
+        }
+      },
       "ImportReport": {
         "type": "object",
         "description": "What an import did, or what it would do.",
@@ -12239,6 +13341,31 @@
             "type": "integer",
             "description": "Addresses that may not be connected to.",
             "minimum": 0
+          }
+        }
+      },
+      "ImportedBook": {
+        "type": "object",
+        "description": "A book of this library that answers to one the file named.",
+        "required": [
+          "work_id",
+          "edition_id",
+          "library_id",
+          "title"
+        ],
+        "properties": {
+          "edition_id": {
+            "type": "string",
+            "description": "What to put in a list."
+          },
+          "library_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
           }
         }
       },
@@ -12346,6 +13473,44 @@
           "failed",
           "cancelled"
         ]
+      },
+      "Kind": {
+        "type": "string",
+        "enum": [
+          "metadata",
+          "content",
+          "notifications",
+          "automation",
+          "export",
+          "import"
+        ]
+      },
+      "LastCall": {
+        "type": "object",
+        "description": "How the latest request to a plugin went.",
+        "required": [
+          "at",
+          "operation",
+          "ok"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "operation": {
+            "type": "string"
+          }
+        }
       },
       "Layout": {
         "type": "object",
@@ -13454,6 +14619,21 @@
         },
         "additionalProperties": false
       },
+      "MetadataSource": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "NamedRef": {
         "type": "object",
         "required": [
@@ -13686,6 +14866,20 @@
           },
           "name": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewPlugin": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where the plugin listens. Its description is read from `manifest` below it.",
+            "maxLength": 2048
           }
         },
         "additionalProperties": false
@@ -14133,6 +15327,23 @@
         },
         "additionalProperties": false
       },
+      "Permission": {
+        "type": "string",
+        "description": "One thing a plugin may be given or allowed to do. Nothing else is possible.",
+        "enum": [
+          "metadata.search",
+          "content.search",
+          "events.books.added",
+          "events.scan.finished",
+          "events.request.created",
+          "events.request.answered",
+          "events.backup.failed",
+          "libraries.read",
+          "libraries.scan",
+          "catalog.read",
+          "files.import"
+        ]
+      },
       "PersonChoice": {
         "type": "object",
         "required": [
@@ -14298,6 +15509,239 @@
             ]
           }
         }
+      },
+      "Plugin": {
+        "type": "object",
+        "required": [
+          "id",
+          "plugin_key",
+          "name",
+          "version",
+          "description",
+          "kinds",
+          "permissions",
+          "status",
+          "digest",
+          "settings",
+          "values",
+          "secrets_set",
+          "created_at"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The scheme and host of its address. The rest may hold a token."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string",
+            "description": "Names the description that approval would be given to."
+          },
+          "every_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "export_file_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Kind"
+            }
+          },
+          "last_call": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastCall"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "description": "Everything it asks for. Once approved, this is what it has."
+          },
+          "plugin_key": {
+            "type": "string",
+            "description": "The plugin's own name for itself, the same across versions."
+          },
+          "secrets_set": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Secret settings that have a value."
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Setting"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "values": {
+            "type": "object",
+            "description": "What has been chosen. Secrets are never included.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginApproval": {
+        "type": "object",
+        "required": [
+          "digest"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "description": "The `digest` of the description that was looked at."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginCoverChoice": {
+        "type": "object",
+        "required": [
+          "plugin",
+          "match_id"
+        ],
+        "properties": {
+          "match_id": {
+            "type": "string",
+            "description": "A match's `id`."
+          },
+          "plugin": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginMatch": {
+        "type": "object",
+        "description": "One book a plugin says might be the one searched for.",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "has_cover": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "description": "How the plugin names it."
+          },
+          "published_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginPatch": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginSecret": {
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginSettings": {
+        "type": "object",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "values": {
+            "type": "object",
+            "description": "A value for each setting. A secret left out stays as it is.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "Podcast": {
         "type": "object",
@@ -15156,6 +16600,30 @@
         },
         "additionalProperties": false
       },
+      "RunReport": {
+        "type": "object",
+        "description": "What became of the actions a plugin asked for.",
+        "required": [
+          "scanned",
+          "refused"
+        ],
+        "properties": {
+          "refused": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What was asked for and not done, and why."
+          },
+          "scanned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Libraries that are now being scanned."
+          }
+        }
+      },
       "RunState": {
         "type": "string",
         "enum": [
@@ -15586,6 +17054,54 @@
         },
         "additionalProperties": false
       },
+      "Setting": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "properties": {
+          "default": {
+            "description": "What applies until something else is chosen. Never for a secret."
+          },
+          "help": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What a `choice` can be."
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "type": {
+            "$ref": "#/components/schemas/SettingType"
+          }
+        }
+      },
+      "SettingType": {
+        "type": "string",
+        "enum": [
+          "text",
+          "secret",
+          "number",
+          "boolean",
+          "choice"
+        ]
+      },
       "SetupRequest": {
         "type": "object",
         "required": [
@@ -15780,6 +17296,16 @@
             "$ref": "#/components/schemas/Streaks"
           }
         }
+      },
+      "Status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "on",
+          "off",
+          "needs_settings",
+          "incompatible"
+        ]
       },
       "StorageHealth": {
         "type": "object",
@@ -16243,6 +17769,35 @@
           }
         }
       },
+      "WantedBook": {
+        "type": "object",
+        "required": [
+          "title",
+          "authors"
+        ],
+        "properties": {
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "found": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImportedBook"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "As the file named it."
+          }
+        }
+      },
       "WebDavLogin": {
         "type": "object",
         "required": [
@@ -16691,7 +18246,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "An access token from signing in, or an API key. Keys reach the library, not accounts, signing in, imports or webhooks."
+        "description": "An access token from signing in, or an API key. Keys reach the library, not accounts, signing in, imports, webhooks or plugins."
       }
     }
   },

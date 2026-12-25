@@ -10,6 +10,7 @@ mod gutenberg;
 mod librivox;
 mod standard_ebooks;
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -25,6 +26,7 @@ use crate::config::Config;
 use crate::db::Db;
 use crate::error::{AppError, Result};
 use crate::metadata::{self, Turn, Waiting};
+use crate::plugins::Plugins;
 
 pub use download::{
     Destination, NewDownload, QueuedBook, destinations, dismiss, list, queue, set_destination,
@@ -34,7 +36,7 @@ pub use download::{
 /// Names the application, and neither who runs it nor who is asking.
 const AGENT: &str = concat!("Shelfphonic/", env!("CARGO_PKG_VERSION"));
 /// Results shown at once.
-const PAGE: usize = 20;
+pub const PAGE: usize = 20;
 /// Longer than this behind other people's searches and the person is told to try again.
 const SEARCH_WAIT: Duration = Duration::from_secs(15);
 const MAX_QUERY: usize = 200;
@@ -42,7 +44,7 @@ const MAX_QUERY: usize = 200;
 const PAUSE: Duration = Duration::from_secs(600);
 const MAX_PAUSE: Duration = Duration::from_secs(24 * 60 * 60);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ContentKind {
     Ebooks,
@@ -61,11 +63,11 @@ pub enum SearchBy {
 }
 
 pub struct About {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: Cow<'static, str>,
+    pub name: Cow<'static, str>,
     pub kind: ContentKind,
     /// What someone should know before using it.
-    pub note: &'static str,
+    pub note: Cow<'static, str>,
     /// How to search, the usual way first.
     pub search_by: &'static [SearchBy],
     /// Books fetched from it in any 24 hours, by everyone together.
@@ -128,6 +130,9 @@ pub enum Failure {
     Unreachable(&'static str),
     #[error("{0} sent an answer that can't be used. Try again later.")]
     Unusable(&'static str),
+    /// From a plugin, whose name is only known while running.
+    #[error("{0}")]
+    Plugin(String),
 }
 
 impl From<Failure> for AppError {
@@ -139,6 +144,7 @@ impl From<Failure> for AppError {
             Failure::Busy(_) => AppError::unavailable("content_busy", message),
             Failure::Unreachable(_) => AppError::upstream("content_unreachable", message),
             Failure::Unusable(_) => AppError::upstream("content_unusable", message),
+            Failure::Plugin(_) => AppError::upstream("plugin_failed", message),
         }
     }
 }
@@ -146,7 +152,7 @@ impl From<Failure> for AppError {
 /// A source of books.
 #[async_trait]
 pub trait ContentProvider: Send + Sync {
-    fn about(&self) -> &'static About;
+    fn about(&self) -> &About;
 
     /// Books matching `query`, or what there is to browse when it is empty. `page` is from 0.
     async fn search(&self, query: &str, by: SearchBy, page: u32) -> Result<ContentResults, Failure>;
@@ -319,7 +325,7 @@ fn short(value: &str) -> Option<String> {
 }
 
 /// A name that is safe as one file or folder on any system, of at most `max` bytes.
-fn file_name(raw: &str, max: usize) -> String {
+pub fn file_name(raw: &str, max: usize) -> String {
     let mut name: String = raw
         .chars()
         .map(|c| {
@@ -363,7 +369,9 @@ fn page_of<T>(items: impl Iterator<Item = T>, page: u32) -> (Vec<T>, bool) {
 
 /// What the server holds for sources while it runs.
 pub struct Content {
+    /// The sources built in. Plugins add more.
     providers: [Arc<dyn ContentProvider>; 3],
+    plugins: Arc<Plugins>,
     /// Searches each person has in progress.
     waiting: Waiting,
     /// Separate from the rest, so that a waiting worker does not keep the server alive.
@@ -371,7 +379,7 @@ pub struct Content {
 }
 
 impl Content {
-    pub fn new(config: &Config) -> anyhow::Result<Self> {
+    pub fn new(config: &Config, plugins: Arc<Plugins>) -> anyhow::Result<Self> {
         let outbound = Outbound::new(config.outbound_networks()?);
         Ok(Self {
             providers: [
@@ -379,17 +387,14 @@ impl Content {
                 Arc::new(standard_ebooks::StandardEbooks::new(config, &outbound)?),
                 Arc::new(librivox::Librivox::new(config, &outbound)?),
             ],
+            plugins,
             waiting: Waiting::default(),
             downloads_waiting: Arc::default(),
         })
     }
 
-    pub fn provider(&self, id: &str) -> Result<Arc<dyn ContentProvider>> {
-        self.providers
-            .iter()
-            .find(|provider| provider.about().id == id)
-            .cloned()
-            .ok_or_else(|| AppError::not_found("source_not_found", "There is no such source."))
+    fn built_in(&self, id: &str) -> Option<Arc<dyn ContentProvider>> {
+        self.providers.iter().find(|provider| provider.about().id == id).cloned()
     }
 
     /// One of a person's places for searching. Given back when dropped.
@@ -406,40 +411,52 @@ pub struct ContentProviderInfo {
     pub note: String,
     pub search_by: Vec<SearchBy>,
     pub enabled: bool,
+    /// Added by a plugin, and turned on and off with it.
+    pub plugin: bool,
 }
 
 async fn enabled_ids(db: &Db) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar("SELECT id FROM content_providers WHERE enabled = 1").fetch_all(&db.read).await
 }
 
+fn info(about: &About, enabled: bool, plugin: bool) -> ContentProviderInfo {
+    ContentProviderInfo {
+        id: about.id.to_string(),
+        name: about.name.to_string(),
+        kind: about.kind,
+        note: about.note.to_string(),
+        search_by: about.search_by.to_vec(),
+        enabled,
+        plugin,
+    }
+}
+
 /// Every source, or with `only_enabled` those that are on.
 pub async fn providers(content: &Content, db: &Db, only_enabled: bool) -> Result<Vec<ContentProviderInfo>> {
     let enabled = enabled_ids(db).await?;
-    Ok(content
+    let mut found: Vec<ContentProviderInfo> = content
         .providers
         .iter()
         .map(|provider| {
             let about = provider.about();
-            ContentProviderInfo {
-                id: about.id.into(),
-                name: about.name.into(),
-                kind: about.kind,
-                note: about.note.into(),
-                search_by: about.search_by.to_vec(),
-                enabled: enabled.iter().any(|id| id == about.id),
-            }
+            info(about, enabled.iter().any(|id| *id == about.id), false)
         })
         .filter(|info| info.enabled || !only_enabled)
-        .collect())
+        .collect();
+    // Only those that are ready: the rest are dealt with under Plugins.
+    found.extend(content.plugins.content_sources().await?.iter().map(|p| info(p.about(), true, true)));
+    Ok(found)
 }
 
 pub async fn set_enabled(content: &Content, db: &Db, id: &str, enabled: bool) -> Result<()> {
-    let provider = content.provider(id)?;
+    if content.built_in(id).is_none() {
+        return Err(AppError::not_found("source_not_found", "There is no such source."));
+    }
     sqlx::query(
         "INSERT INTO content_providers (id, enabled) VALUES (?, ?)
          ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled",
     )
-    .bind(provider.about().id)
+    .bind(id)
     .bind(enabled)
     .execute(&db.write)
     .await?;
@@ -448,7 +465,10 @@ pub async fn set_enabled(content: &Content, db: &Db, id: &str, enabled: bool) ->
 
 /// The source, if an administrator has turned it on.
 pub async fn enabled_provider(content: &Content, db: &Db, id: &str) -> Result<Arc<dyn ContentProvider>> {
-    let provider = content.provider(id)?;
+    let Some(provider) = content.built_in(id) else {
+        // A plugin's source exists only while the plugin is ready.
+        return content.plugins.content_source(id).await;
+    };
     if enabled_ids(db).await?.iter().any(|on| on == id) {
         Ok(provider)
     } else {

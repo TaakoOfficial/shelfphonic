@@ -680,6 +680,47 @@ expected = "sha256=" + hmac.new(secret.encode(), f"{timestamp}.".encode() + body
 hmac.compare_digest(expected, signature)
 ```
 
+## Plugins
+
+A plugin adds something the server does not do itself: another source of details or books, a
+notification, a small automation, or a file format to export or import. It is a separate service
+that you run, or that someone runs for you. None of its code runs inside Shelfphonic, and it has no
+way to your files, accounts or database. It is sent only what you approve. It can keep that and
+pass it on, so add only plugins you trust.
+
+### Adding one
+
+1. If the plugin is on your own network or uses plain http, list its address in
+   [`SHELFPHONIC_PLUGIN_ALLOW`](configuration/README.md) and restart.
+2. As an administrator, open **Settings, Plugins**, enter its address and choose **Read
+   description**. Nothing is sent to it yet.
+3. Read what it asks to do, then choose **Approve**.
+4. Give the plugin the signing secret that is shown, the way its author describes. It is shown once;
+   **New secret** replaces it.
+5. Fill in its settings, if it has any, and choose **Send test**.
+
+**Turn off** stops all requests to it. **Remove** deletes its settings and secret; books it added
+stay. **Check for changes** reads its description again after the plugin was updated: if it now
+asks for more, it stays off until you approve it again. A card shows how the last request went. A
+plugin that fails five times in a row is left alone for a while; **Send test** tries it at once.
+
+### Using it
+
+| Kind | Where it appears |
+| --- | --- |
+| Details of books | **Look in**, under *Look up details* when editing a book. Not in looking up many books. |
+| Source of books | **Add books**, beside the other sources, for those who may add free books. Give the library a folder for added books under **Settings, Content sources**, as for [free books](#adding-free-books). |
+| Notifications | Nothing to do: it is told as things happen. |
+| Automation | **Run now**, or by itself. All it can do is have a library scanned. |
+| Export | **Download**, on its card: the titles, authors, series, years and formats of your books, in the plugin's format. |
+| Import | **Import a list of books**, on its card: choose a file, see which of its books are here, and make a playlist of them. |
+
+Plugins can't add a kind of storage. For storage the server doesn't speak to, something such as
+`rclone serve` can offer it as [WebDAV](#files-on-a-webdav-server) or S3.
+
+To try one, or write your own, see the [example plugin](../examples/plugins/shelf-folder) and the
+[author guide](development/plugins.md).
+
 ## Email
 
 With a mail server set up, people can send books to e-readers, choose to be told about things, and

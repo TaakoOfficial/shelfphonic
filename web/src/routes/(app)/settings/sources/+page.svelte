@@ -16,10 +16,16 @@
 </p>
 
 <ul class="mt-4" aria-label="Sources">
-	{#each data.providers as provider (provider.id)}
+	{#each data.providers.filter((p) => !p.plugin) as provider (provider.id)}
 		<SourceSwitch {provider} />
 	{/each}
 </ul>
+{#if data.providers.some((p) => p.plugin)}
+	<p class="mt-3 text-soft">
+		Sources that plugins add are turned on and off under
+		<a class="link underline" href="/settings/plugins">Plugins</a>.
+	</p>
+{/if}
 
 <section class="mt-8">
 	<h2 class="title-section">Where added books go</h2>

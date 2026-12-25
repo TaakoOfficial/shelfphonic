@@ -18,7 +18,7 @@ forwards API calls to port 8484.
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo test --workspace       # also runs the example plugin, so needs node on the PATH
 
 cd web
 pnpm check && pnpm lint && pnpm test && pnpm build

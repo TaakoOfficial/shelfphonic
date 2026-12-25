@@ -22,6 +22,7 @@ mod matching;
 mod metadata;
 mod oidc;
 mod passkeys;
+mod plugins;
 mod podcasts;
 mod progress;
 mod reading;
@@ -86,7 +87,7 @@ impl Modify for Security {
             .bearer_format("JWT")
             .description(Some(
                 "An access token from signing in, or an API key. Keys reach the library, not accounts, \
-                 signing in, imports or webhooks.",
+                 signing in, imports, webhooks or plugins.",
             ))
             .build();
         api.components.get_or_insert_default().add_security_scheme("bearer", SecurityScheme::Http(bearer));
@@ -97,7 +98,7 @@ impl Modify for Security {
 /// function returns, and Windows gives the main thread little of it.
 fn routes() -> OpenApiRouter<Shared> {
     let mut api = OpenApiRouter::with_openapi(Document::openapi());
-    for area in [accounts, libraries, catalog, audio, personal, podcasts, discovery] {
+    for area in [accounts, libraries, catalog, audio, personal, podcasts, discovery, extensions] {
         api = area(api);
     }
     api
@@ -286,6 +287,23 @@ fn discovery(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(requests::books))
 }
 
+fn extensions(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
+    api.routes(routes!(plugins::list, plugins::add))
+        .routes(routes!(plugins::update, plugins::remove))
+        .routes(routes!(plugins::approve))
+        .routes(routes!(plugins::settings))
+        .routes(routes!(plugins::refresh))
+        .routes(routes!(plugins::renew_secret))
+        .routes(routes!(plugins::test))
+        .routes(routes!(plugins::run))
+        .routes(routes!(plugins::export))
+        .routes(routes!(plugins::import))
+        .routes(routes!(plugins::metadata_sources))
+        .routes(routes!(plugins::plugin_matches))
+        .routes(routes!(plugins::plugin_cover))
+        .routes(routes!(plugins::use_plugin_cover))
+}
+
 pub fn openapi() -> utoipa::openapi::OpenApi {
     let mut api = OpenApiRouter::with_openapi(Document::openapi()).nest("/api/v1", routes()).into_openapi();
     // Handlers in different modules share names; ids must be unique across the document.
@@ -378,6 +396,7 @@ mod tests {
             "fonts",
             "imports",
             "oidc",
+            "plugins",
             "setup",
             "users",
             "webhooks",

@@ -4,6 +4,10 @@
 
 First working version.
 
+- Plugins: separate services, installed by address under Settings, that add sources of details and
+  books, notifications, automations and import or export formats. An administrator approves what
+  each may do; a private address must be listed in `SHELFPHONIC_PLUGIN_ALLOW`. Comes with an
+  example plugin and an author guide. Storage can't be added by plugin.
 - A server page for administrators, under Activity: what is playing and how it is sent, bandwidth
   now and at its peak, processor, memory and disks, cache size and hit rate, storage health,
   background work, database health, stream errors and failed requests. Traffic and failures are

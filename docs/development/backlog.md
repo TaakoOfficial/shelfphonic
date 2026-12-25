@@ -99,7 +99,9 @@ Decide after Phase 2 shows which gaps existing clients leave.
 ## Unscheduled
 
 ~~FFmpeg sandboxing~~ (done on Linux, [ADR 0024](../decisions/0024-media-tool-launcher.md); try
-it on real kernels and ARM, and limit memory and files on Windows too), plugin system, ~~M4B tools~~ (done,
+it on real kernels and ARM, and limit memory and files on Windows too), ~~plugin system~~ (done,
+[ADR 0044](../decisions/0044-plugins.md); try real plugins over https. Open: storage plugins, more
+actions than scanning, keeping events across restarts, plugins in looking up many books), ~~M4B tools~~ (done,
 [ADR 0042](../decisions/0042-audiobook-tools.md); try long real books and remote storage. Open: deleting
 made files and a limit on their space, moving saved places when tracks are reordered, two-pass loudness),
 read-along.

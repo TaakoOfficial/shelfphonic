@@ -86,6 +86,33 @@ impl Outbound {
         self.fetch_within(address, "Shelfphonic", headers, &|_| true).await
     }
 
+    /// Sends one request and hands back the answer before its body is read, so that a large
+    /// one can be taken a piece at a time. No redirect is followed: what is sent may hold
+    /// secrets. As with [`Outbound::exchange`], plain `http` only reaches listed networks.
+    pub async fn send(&self, request: http::Request<Vec<u8>>) -> Result<Fetched, FetchError> {
+        let url = Url::parse(&request.uri().to_string()).map_err(|_| OutboundError::BadAddress)?;
+        let rules = if url.scheme() == "http" { self.only_listed() } else { self.clone() };
+        rules.reachable(&url)?;
+        let mut request = reqwest::Request::try_from(request).map_err(|_| OutboundError::BadAddress)?;
+        request.headers_mut().insert(ACCEPT_ENCODING, reqwest::header::HeaderValue::from_static("identity"));
+        let response = tokio::time::timeout(ANSWER_WITHIN, rules.client(&url)?.execute(request))
+            .await
+            .map_err(|_| FetchError::TimedOut)?
+            .map_err(|error| {
+                // The resolver refuses names that lead somewhere private.
+                if format!("{error:?}").contains("NotAllowed") {
+                    let host = url.host_str().unwrap_or_default().to_owned();
+                    FetchError::Refused(OutboundError::NotAllowed(host))
+                } else {
+                    FetchError::Unreachable
+                }
+            })?;
+        if response.headers().get(CONTENT_ENCODING).is_some_and(|value| value != "identity") {
+            return Err(FetchError::Encoded);
+        }
+        Ok(Fetched { response })
+    }
+
     /// Like [`Outbound::fetch`], under the given `User-Agent`, and following a redirect
     /// only where `follow` allows.
     pub async fn fetch_within(

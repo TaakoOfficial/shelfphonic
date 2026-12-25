@@ -15,32 +15,37 @@ pub struct Known<'a> {
 }
 
 /// Lower case without accents, punctuation or extra space.
-fn key(text: &str) -> String {
+pub fn title_key(text: &str) -> String {
     fold(text).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// "Shelley, Mary" is Mary Shelley. No other reordering, and no initials filled in.
 fn person(name: &str) -> String {
     match name.split_once(',') {
-        Some((last, first)) => key(&format!("{first} {last}")),
-        None => key(name),
+        Some((last, first)) => title_key(&format!("{first} {last}")),
+        None => title_key(name),
     }
 }
 
+/// Whether two names are the same person's, however each is ordered.
+pub fn same_person(a: &str, b: &str) -> bool {
+    person(a) == person(b)
+}
+
 fn joined(title: &str, subtitle: Option<&str>) -> String {
-    key(&format!("{title} {}", subtitle.unwrap_or_default()))
+    title_key(&format!("{title} {}", subtitle.unwrap_or_default()))
 }
 
 fn same_book(known: &Known, found: &Match) -> bool {
-    let title = key(known.title);
+    let title = title_key(known.title);
     if title.is_empty() {
         return false;
     }
     let subtitles_agree = match (known.subtitle, found.subtitle.as_deref()) {
-        (Some(a), Some(b)) => key(a) == key(b),
+        (Some(a), Some(b)) => title_key(a) == title_key(b),
         _ => true,
     };
-    let titles_agree = (title == key(&found.title) && subtitles_agree)
+    let titles_agree = (title == title_key(&found.title) && subtitles_agree)
         || joined(known.title, known.subtitle) == joined(&found.title, found.subtitle.as_deref());
     let found_people: Vec<String> = found.authors.iter().map(|a| person(a)).collect();
     titles_agree && !known.authors.is_empty() && {
@@ -65,7 +70,7 @@ pub fn certain(known: &Known, found: &[Match]) -> Option<usize> {
 pub fn best(known: &Known, found: &[Match]) -> Option<usize> {
     certain(known, found)
         .or_else(|| found.iter().position(|m| same_book(known, m)))
-        .or_else(|| found.iter().position(|m| key(&m.title) == key(known.title)))
+        .or_else(|| found.iter().position(|m| title_key(&m.title) == title_key(known.title)))
         .or_else(|| (!found.is_empty()).then_some(0))
 }
 

@@ -31,6 +31,7 @@ mod matching;
 mod metadata;
 mod metrics;
 mod opds;
+mod plugins;
 mod podcasts;
 mod progress;
 mod reading;
@@ -90,6 +91,7 @@ pub struct App {
     streams: streams::Streams,
     content: content::Content,
     webhooks: webhooks::Webhooks,
+    plugins: Arc<plugins::Plugins>,
     mail: email::Mailer,
     /// One place for each password recovery being worked on.
     recovering: Arc<tokio::sync::Semaphore>,
@@ -134,6 +136,7 @@ impl App {
         }
         import::clear(&config.imports_dir()).context("cannot remove old uploads")?;
         let db = Db::open(&config.database_path()).await?;
+        let plugins = Arc::new(plugins::Plugins::new(&config, db.clone())?);
         let app = Arc::new(Self {
             auth: Auth::new(db.clone(), &config.key_path(), &config.secrets_key_path())?
                 .serving(config.public_address(), Outbound::new(config.oidc_networks()?))
@@ -155,8 +158,9 @@ impl App {
             podcasts: podcasts::Podcasts::new(&config)?,
             koreader: koreader::Sync::default(),
             streams: streams::Streams::default(),
-            content: content::Content::new(&config)?,
+            content: content::Content::new(&config, plugins.clone())?,
             webhooks: webhooks::Webhooks::new(&config)?,
+            plugins,
             mail: email::Mailer::new(&config)?,
             recovering: Arc::new(tokio::sync::Semaphore::new(8)),
             recoveries: auth::Limiter::default(),
@@ -164,6 +168,7 @@ impl App {
             db,
         });
         tokio::spawn(webhooks::work(Arc::downgrade(&app)));
+        tokio::spawn(plugins::schedule(Arc::downgrade(&app)));
         ereaders::forget_interrupted(&app).await.map_err(|e| anyhow::anyhow!("{e}"))?;
         email::start(&app);
         let recovered = app.jobs.recover().await?;

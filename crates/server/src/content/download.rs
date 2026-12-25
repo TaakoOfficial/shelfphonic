@@ -255,7 +255,7 @@ async fn limits(db: &mut SqliteConnection, viewer: &Viewer, about: &About) -> Re
          FROM content_downloads",
     )
     .bind(&viewer.user_id)
-    .bind(about.id)
+    .bind(about.id.as_ref())
     .bind(now_ms() - DAY_MS)
     .fetch_one(db)
     .await?;
@@ -298,7 +298,7 @@ pub async fn queue(app: &App, viewer: &Viewer, new: NewDownload) -> Result<Strin
         "SELECT state, folder FROM content_downloads
          WHERE provider = ? AND item_id = ? AND library_id = ? AND state IN ('queued', 'downloading', 'done')",
     )
-    .bind(about.id)
+    .bind(about.id.as_ref())
     .bind(&new.item_id)
     .bind(&new.library_id)
     .fetch_all(&app.db.write)
@@ -323,7 +323,7 @@ pub async fn queue(app: &App, viewer: &Viewer, new: NewDownload) -> Result<Strin
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
-    .bind(about.id)
+    .bind(about.id.as_ref())
     .bind(&new.item_id)
     .bind(&plan.title)
     .bind(plan.authors.join(", "))
@@ -368,10 +368,12 @@ pub async fn dismiss(app: &App, viewer: &Viewer, id: &str) -> Result<()> {
 fn target(folder: &Path, about: &About, item_id: &str, plan: &Plan) -> PathBuf {
     let author = plan.authors.first().map_or("Unknown author", String::as_str);
     // Sources that number their books may have the same title twice.
-    let number = if item_id.bytes().all(|b| b.is_ascii_digit()) { item_id } else { "" };
-    let label = format!(" ({} {number}", about.name);
+    // Only a short number: a plugin chooses its ids, and the name has to fit.
+    let numbered = item_id.len() <= 20 && item_id.bytes().all(|b| b.is_ascii_digit());
+    let number = if numbered { item_id } else { "" };
+    let label = format!(" ({} {number}", file_name(&about.name, 60));
     let label = format!("{})", label.trim_end());
-    let title = file_name(&plan.title, 150 - label.len());
+    let title = file_name(&plan.title, 150usize.saturating_sub(label.len()));
     folder.join(file_name(author, 100)).join(format!("{title}{label}"))
 }
 

@@ -2151,6 +2151,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/metadata/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plugins that details of books can be looked up with */
+        get: operations["metadata_metadata_sources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/metadata/plugins/{plugin}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The cover a metadata plugin has for a match, to look at before choosing it */
+        get: operations["metadata_plugin_cover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/narrators": {
         parameters: {
             query?: never;
@@ -2182,6 +2216,190 @@ export interface paths {
         post?: never;
         /** Remove the sign-in provider */
         delete: operations["provider_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Installed plugins */
+        get: operations["plugins_list"];
+        put?: never;
+        /**
+         * Read a plugin's description, to decide about it
+         * @description Nothing is sent to the plugin and it is given nothing until it is approved.
+         */
+        post: operations["plugins_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a plugin, with its settings and secret */
+        delete: operations["plugins_remove"];
+        options?: never;
+        head?: never;
+        /** Turn a plugin on or off */
+        patch: operations["plugins_update"];
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant a plugin what its description asks for */
+        post: operations["plugins_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Have an export plugin make a file of the catalogue */
+        post: operations["plugins_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Have an import plugin read a list of books
+         * @description Answers with the books named and which of them are here. Nothing is changed.
+         */
+        post: operations["plugins_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a plugin's description again
+         * @description If it now asks for anything more, it waits for approval again.
+         */
+        post: operations["plugins_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run an automation now */
+        post: operations["plugins_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give a plugin a new signing secret */
+        post: operations["plugins_renew_secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Fill in a plugin's settings */
+        put: operations["plugins_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask a plugin whether it is there
+         * @description Answers with how it went in `last_call`.
+         */
+        post: operations["plugins_test"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2879,6 +3097,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/works/{id}/plugin-cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give a book the cover a metadata plugin has. Scans then leave the cover alone. */
+        put: operations["metadata_use_plugin_cover"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/works/{id}/plugin-matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search a metadata plugin for a book, to copy details from */
+        get: operations["metadata_plugin_matches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3048,6 +3300,11 @@ export interface components {
          * @enum {string}
          */
         AppPasswordPurpose: "opds" | "koreader";
+        ApprovedPlugin: {
+            plugin: components["schemas"]["Plugin"];
+            /** @description Signs every request to the plugin. Given only the first time it is approved. */
+            secret?: string | null;
+        };
         AudioFile: {
             /** Format: int64 */
             duration_ms?: number | null;
@@ -3292,6 +3549,8 @@ export interface components {
             kind: components["schemas"]["ContentKind"];
             name: string;
             note: string;
+            /** @description Added by a plugin, and turned on and off with it. */
+            plugin: boolean;
             search_by: components["schemas"]["SearchBy"][];
         };
         ContentResults: {
@@ -3688,6 +3947,11 @@ export interface components {
         ImportChoices: {
             people?: components["schemas"]["PersonChoice"][];
         };
+        ImportPreview: {
+            books: components["schemas"]["WantedBook"][];
+            /** @description What the list might be called. */
+            name: string;
+        };
         /** @description What an import did, or what it would do. */
         ImportReport: {
             /** @description False for a trial run, which changes nothing. */
@@ -3713,6 +3977,14 @@ export interface components {
             already: number;
             /** @description Addresses that may not be connected to. */
             refused: number;
+        };
+        /** @description A book of this library that answers to one the file named. */
+        ImportedBook: {
+            /** @description What to put in a list. */
+            edition_id: string;
+            library_id: string;
+            title: string;
+            work_id: string;
         };
         Issue: {
             code: components["schemas"]["IssueCode"];
@@ -3740,6 +4012,16 @@ export interface components {
         };
         /** @enum {string} */
         JobState: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+        /** @enum {string} */
+        Kind: "metadata" | "content" | "notifications" | "automation" | "export" | "import";
+        /** @description How the latest request to a plugin went. */
+        LastCall: {
+            /** Format: int64 */
+            at: number;
+            error?: string | null;
+            ok: boolean;
+            operation: string;
+        };
         Layout: {
             /** @description Every section, in the order shown. */
             sections: components["schemas"]["Section"][];
@@ -4109,6 +4391,10 @@ export interface components {
             /** @description Books whose editions move into this one. */
             work_ids: string[];
         };
+        MetadataSource: {
+            id: string;
+            name: string;
+        };
         NamedRef: {
             id: string;
             name: string;
@@ -4169,6 +4455,10 @@ export interface components {
             /** @description The browser's `PublicKeyCredential`, with binary values as base64url. */
             credential: Record<string, never>;
             name: string;
+        };
+        NewPlugin: {
+            /** @description Where the plugin listens. Its description is read from `manifest` below it. */
+            address: string;
         };
         NewPodcast: {
             /** @description Download new episodes to the server. */
@@ -4310,6 +4600,11 @@ export interface components {
             keep_email?: boolean;
             new_password: string;
         };
+        /**
+         * @description One thing a plugin may be given or allowed to do. Nothing else is possible.
+         * @enum {string}
+         */
+        Permission: "metadata.search" | "content.search" | "events.books.added" | "events.scan.finished" | "events.request.created" | "events.request.answered" | "events.backup.failed" | "libraries.read" | "libraries.scan" | "catalog.read" | "files.import";
         PersonChoice: {
             action: components["schemas"]["Action"];
             source_id: string;
@@ -4354,6 +4649,69 @@ export interface components {
             /** @description `local`, `s3`, `webdav`, `download` (the server's copy of an episode) or `feed`. */
             kind: string;
             library?: string | null;
+        };
+        Plugin: {
+            /** @description The scheme and host of its address. The rest may hold a token. */
+            address?: string | null;
+            /** Format: int64 */
+            created_at: number;
+            description: string;
+            /** @description Names the description that approval would be given to. */
+            digest: string;
+            /** Format: int32 */
+            every_minutes?: number | null;
+            export_file_name?: string | null;
+            id: string;
+            kinds: components["schemas"]["Kind"][];
+            last_call?: components["schemas"]["LastCall"] | null;
+            name: string;
+            /** @description Everything it asks for. Once approved, this is what it has. */
+            permissions: components["schemas"]["Permission"][];
+            /** @description The plugin's own name for itself, the same across versions. */
+            plugin_key: string;
+            /** @description Secret settings that have a value. */
+            secrets_set: string[];
+            settings: components["schemas"]["Setting"][];
+            status: components["schemas"]["Status"];
+            /** @description What has been chosen. Secrets are never included. */
+            values: {
+                [key: string]: unknown;
+            };
+            version: string;
+        };
+        PluginApproval: {
+            /** @description The `digest` of the description that was looked at. */
+            digest: string;
+        };
+        PluginCoverChoice: {
+            /** @description A match's `id`. */
+            match_id: string;
+            plugin: string;
+        };
+        /** @description One book a plugin says might be the one searched for. */
+        PluginMatch: {
+            authors?: string[];
+            description?: string | null;
+            genres?: string[];
+            has_cover?: boolean;
+            /** @description How the plugin names it. */
+            id: string;
+            /** Format: int64 */
+            published_year?: number | null;
+            subtitle?: string | null;
+            title: string;
+        };
+        PluginPatch: {
+            enabled: boolean;
+        };
+        PluginSecret: {
+            secret: string;
+        };
+        PluginSettings: {
+            /** @description A value for each setting. A secret left out stays as it is. */
+            values: {
+                [key: string]: unknown;
+            };
         };
         Podcast: {
             author: string;
@@ -4636,6 +4994,13 @@ export interface components {
             groups?: components["schemas"]["Group"][];
             match: components["schemas"]["MatchMode"];
         };
+        /** @description What became of the actions a plugin asked for. */
+        RunReport: {
+            /** @description What was asked for and not done, and why. */
+            refused: string[];
+            /** @description Libraries that are now being scanned. */
+            scanned: string[];
+        };
         /** @enum {string} */
         RunState: "looking" | "done" | "cancelled";
         S3Keys: {
@@ -4794,6 +5159,19 @@ export interface components {
             code?: string | null;
             current_password: string;
         };
+        Setting: {
+            /** @description What applies until something else is chosen. Never for a secret. */
+            default?: unknown;
+            help?: string | null;
+            key: string;
+            label: string;
+            /** @description What a `choice` can be. */
+            options?: string[];
+            required?: boolean;
+            type: components["schemas"]["SettingType"];
+        };
+        /** @enum {string} */
+        SettingType: "text" | "secret" | "number" | "boolean" | "choice";
         SetupRequest: {
             password: string;
             setup_token?: string | null;
@@ -4848,6 +5226,8 @@ export interface components {
             narrators: components["schemas"]["Listened"][];
             streaks: components["schemas"]["Streaks"];
         };
+        /** @enum {string} */
+        Status: "pending" | "on" | "off" | "needs_settings" | "incompatible";
         StorageHealth: {
             /** Format: int64 */
             checked_at: number;
@@ -4989,6 +5369,12 @@ export interface components {
         WaitingRequests: {
             /** Format: int64 */
             open: number;
+        };
+        WantedBook: {
+            authors: string[];
+            found?: components["schemas"]["ImportedBook"] | null;
+            /** @description As the file named it. */
+            title: string;
         };
         WebDavLogin: {
             password: string;
@@ -10488,6 +10874,89 @@ export interface operations {
             };
         };
     };
+    metadata_metadata_sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetadataSource"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_plugin_cover: {
+        parameters: {
+            query: {
+                /** @description A match's `id`. */
+                match_id: string;
+            };
+            header?: never;
+            path: {
+                plugin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     books_narrators: {
         parameters: {
             query?: never;
@@ -10577,6 +11046,611 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    plugins_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPlugin"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginPatch"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginApproval"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovedPlugin"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_import: {
+        parameters: {
+            query: {
+                /** @description The name of the chosen file. */
+                file_name: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreview"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunReport"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_renew_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSecret"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginSettings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plugins_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };
@@ -12517,6 +13591,131 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_use_plugin_cover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginCoverChoice"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_plugin_matches: {
+        parameters: {
+            query: {
+                /** @description Which plugin to ask. */
+                plugin: string;
+                /** @description Sent to the plugin. */
+                title: string;
+                /** @description Sent to the plugin. */
+                author?: string | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginMatch"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

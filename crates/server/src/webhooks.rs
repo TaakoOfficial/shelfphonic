@@ -1,4 +1,5 @@
-//! Tells addresses that an administrator gave about things that happen. See ADR 0033.
+//! Tells addresses that an administrator gave about things that happen. See ADR 0033. Each
+//! event is also offered to the plugins approved for it.
 //!
 //! [`Webhooks::emit`] never waits: it puts the event on a bounded queue. One task sorts
 //! events into a bounded queue for each webhook, and each of those is emptied by its own
@@ -22,6 +23,7 @@ use crate::App;
 use crate::config::Config;
 use crate::db::{new_id, now_ms};
 use crate::error::{AppError, Result};
+use crate::plugins;
 use crate::secrets::Secrets;
 
 const MAX_WEBHOOKS: i64 = 20;
@@ -171,21 +173,22 @@ fn secret_owner(id: &str) -> String {
     format!("webhook-secret:{id}")
 }
 
-fn new_secret() -> Result<String> {
+/// A signing secret, marked with what it is for.
+pub fn new_secret(prefix: &str) -> Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(AppError::internal)?;
-    Ok(format!("whsec_{}", blake3::Hash::from(bytes).to_hex()))
+    Ok(format!("{prefix}{}", blake3::Hash::from(bytes).to_hex()))
 }
 
 /// `sha256=` and the HMAC of the timestamp, a dot and the body.
-fn signature(secret: &str, timestamp: i64, body: &str) -> String {
+pub fn signature(secret: &str, timestamp: i64, body: &str) -> String {
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
     let tag = hmac::sign(&key, format!("{timestamp}.{body}").as_bytes());
     let hex: String = tag.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
     format!("sha256={hex}")
 }
 
-fn shown(url: &str) -> Option<String> {
+pub fn shown(url: &str) -> Option<String> {
     let url = Url::parse(url).ok()?;
     let host = url.host_str()?;
     let port = url.port().map(|port| format!(":{port}")).unwrap_or_default();
@@ -309,7 +312,7 @@ pub async fn get(app: &App, id: &str) -> Result<Webhook> {
 pub async fn create(app: &App, name: &str, url: &str, events: &[Event]) -> Result<(Webhook, String)> {
     let hooks = &app.webhooks;
     let (name, url, events) = (check_name(name)?, hooks.check_url(url)?, check_events(events)?);
-    let (id, secret) = (new_id(), new_secret()?);
+    let (id, secret) = (new_id(), new_secret("whsec_")?);
     let sealed_url = hooks.secrets.seal(url.as_bytes(), &url_owner(&id)).map_err(AppError::internal)?;
     let sealed = hooks.secrets.seal(secret.as_bytes(), &secret_owner(&id)).map_err(AppError::internal)?;
     let added = sqlx::query(
@@ -366,7 +369,7 @@ pub async fn update(app: &App, id: &str, change: Change) -> Result<Webhook> {
 
 /// Replaces the signing secret and returns the new one, which is never shown again.
 pub async fn renew_secret(app: &App, id: &str) -> Result<String> {
-    let secret = new_secret()?;
+    let secret = new_secret("whsec_")?;
     let sealed =
         app.webhooks.secrets.seal(secret.as_bytes(), &secret_owner(id)).map_err(AppError::internal)?;
     let done = sqlx::query("UPDATE webhooks SET secret = ? WHERE id = ?")
@@ -506,6 +509,8 @@ pub async fn work(app: Weak<App>) {
     let mut queues: HashMap<String, mpsc::Sender<Job>> = HashMap::new();
     while let Some(emitted) = events.recv().await {
         let Some(strong) = app.upgrade() else { return };
+        // Plugins approved to be told of it, each through its own queue.
+        plugins::deliver_events(&strong, emitted.event.name(), emitted.at, &emitted.data).await;
         let hooks: std::result::Result<Vec<Subscription>, _> =
             sqlx::query_as("SELECT id, events FROM webhooks WHERE enabled").fetch_all(&strong.db.read).await;
         drop(strong);

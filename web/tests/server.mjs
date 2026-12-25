@@ -476,21 +476,24 @@ standIn.unref();
 const { port } = /** @type {import('node:net').AddressInfo} */ (standIn.address());
 writeFileSync(join(import.meta.dirname, '.issuer'), `http://127.0.0.1:${port}/idp`);
 
+const listen = process.env.E2E_PORT ?? '14284';
 const binary = resolve(import.meta.dirname, '../../target/debug/shelfphonic');
 const server = spawn(binary, [], {
 	stdio: 'inherit',
 	env: {
 		...process.env,
 		SHELFPHONIC_DATA_DIR: join(root, 'data'),
-		SHELFPHONIC_LISTEN: '127.0.0.1:14284',
+		SHELFPHONIC_LISTEN: `127.0.0.1:${listen}`,
 		// Passkeys need a name, not a number. Some tests open the app at this one.
-		SHELFPHONIC_PUBLIC_URL: 'http://localhost:14284',
+		SHELFPHONIC_PUBLIC_URL: `http://localhost:${listen}`,
 		SHELFPHONIC_OIDC_ALLOW: '127.0.0.1',
 		SHELFPHONIC_OPENLIBRARY_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OPENLIBRARY_COVERS_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OUTBOUND_ALLOW: '127.0.0.1',
 		// The email tests run a mail server on this machine.
 		SHELFPHONIC_SMTP_ALLOW: '127.0.0.1',
+		// The plugin test runs the example plugin on this machine.
+		SHELFPHONIC_PLUGIN_ALLOW: '127.0.0.1',
 		// The webhook test receives on this machine.
 		SHELFPHONIC_WEBHOOK_ALLOW: '127.0.0.1',
 		SHELFPHONIC_GUTENBERG_MIRROR_URL: `http://127.0.0.1:${port}`,

@@ -83,6 +83,8 @@ account to run.
   your scripts, limited to reading if you like
 - Signed [webhooks](docs/user-guide.md#webhooks) when books arrive, requests are made or answered,
   or a backup fails
+- [Plugins](docs/user-guide.md#plugins), run as separate services, for more sources of details and
+  books, notifications, automations and import or export formats, with permissions you approve
 - [Email](docs/user-guide.md#email), once an SMTP server is set up: send books to a Kindle or
   other e-reader, be told about answered requests and new episodes, and reset a forgotten password
 - [Scheduled database backups](docs/installation/README.md#scheduled-backups) with integrity
@@ -125,6 +127,8 @@ Before letting other computers reach it, read
 - Tested support for OPDS reading apps
 - Webhooks have only been tried against stand-in receivers, not real services. What is waiting to
   be sent is lost on a restart, and nothing is formatted for a particular chat service.
+- Plugins can't add kinds of storage, and only the [example](examples/plugins/shelf-folder) has been
+  tried against the server
 - Kobo's built-in sync ([why](docs/decisions/0021-koreader-sync.md#kobo)), and KOReader sync tried on
   a real device
 - Pages after the first in "solid" CBR comics of the older RAR 4 kind, pages in CB7 comics packed

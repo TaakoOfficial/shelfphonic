@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { api, ok, type Match, type WorkDetail } from '#lib/api/client.ts';
+	import {
+		api,
+		ok,
+		type Match,
+		type MetadataSource,
+		type PluginMatch,
+		type WorkDetail
+	} from '#lib/api/client.ts';
 	import Cover from '#lib/components/Cover.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -9,16 +16,31 @@
 
 	interface Props {
 		work: WorkDetail;
+		/** Whether Open Library may be asked. */
 		enabled: boolean;
+		/** Plugins that may be asked. */
+		plugins: MetadataSource[];
 		/** Called after something was applied to the book. */
 		onapplied: () => Promise<void>;
 	}
-	let { work, enabled, onapplied }: Props = $props();
+	let { work, enabled, plugins, onapplied }: Props = $props();
+
+	/** Open Library is the one with no id. */
+	const sources = $derived([...(enabled ? [{ id: '', name: 'Open Library' }] : []), ...plugins]);
+	let picked = $state<string>();
+	const source = $derived(sources.find((s) => s.id === picked) ?? sources[0]);
+	/** Where the matches shown came from. */
+	let from = $state({ id: '', name: '' });
+	/** A match from either kind of source, with what its cover is asked for by. */
+	type Found = Omit<Match, 'cover_id'> & {
+		cover_id?: number | string | null;
+		description?: string | null;
+	};
 
 	let title = $state(untrack(() => work.title));
 	let author = $state(untrack(() => work.authors[0]?.name ?? ''));
-	let matches = $state<Match[] | null>(null);
-	let chosen = $state<{ match: Match; description: string | null } | null>(null);
+	let matches = $state<Found[] | null>(null);
+	let chosen = $state<{ match: Found; description: string | null } | null>(null);
 	/** The fields to take from the chosen match. */
 	let take = $state<string[]>([]);
 	const searching = new Task();
@@ -27,10 +49,28 @@
 	function search(event: SubmitEvent) {
 		event.preventDefault();
 		applying.done = '';
+		const asked = source;
+		if (!asked) return;
 		void searching.run(async () => {
 			chosen = null;
-			const params = { path: { id: work.id }, query: { title, author: author || null } };
-			matches = await ok(api.GET('/api/v1/works/{id}/matches', { params }));
+			matches = null;
+			from = asked;
+			const path = { id: work.id };
+			const query = { title, author: author || null };
+			if (!asked.id) {
+				matches = await ok(api.GET('/api/v1/works/{id}/matches', { params: { path, query } }));
+				return;
+			}
+			const params = { path, query: { ...query, plugin: asked.id } };
+			const found: PluginMatch[] = await ok(
+				api.GET('/api/v1/works/{id}/plugin-matches', { params })
+			);
+			matches = found.map((m) => ({
+				...m,
+				authors: m.authors ?? [],
+				genres: m.genres ?? [],
+				cover_id: m.has_cover ? m.id : null
+			}));
 		});
 	}
 
@@ -70,11 +110,15 @@
 
 	const locked = (key: string) => work.locked_fields.includes(key);
 
-	const compare = (match: Match) =>
+	const compare = (match: Found) =>
 		searching.run(async () => {
-			const params = { path: { id: work.id, match_id: match.id } };
-			const detail = await ok(api.GET('/api/v1/works/{id}/matches/{match_id}', { params }));
-			chosen = { match, description: detail.description ?? null };
+			let description = match.description ?? null;
+			if (!from.id) {
+				const params = { path: { id: work.id, match_id: match.id } };
+				const detail = await ok(api.GET('/api/v1/works/{id}/matches/{match_id}', { params }));
+				description = detail.description ?? null;
+			}
+			chosen = { match, description };
 			// Only gaps are filled unless the person says otherwise.
 			take = rows.filter((row) => !row.now && !locked(row.key)).map((row) => row.key);
 			if (match.cover_id && !work.cover && !locked('cover')) take.push('cover');
@@ -99,9 +143,12 @@
 				if (Object.keys(body).length > 0) {
 					await ok(api.PATCH('/api/v1/works/{id}', { params: { path }, body }));
 				}
-				if (coverId) {
+				if (typeof coverId === 'number') {
 					const choice = { cover_id: coverId };
 					await ok(api.PUT('/api/v1/works/{id}/cover', { params: { path }, body: choice }));
+				} else if (coverId) {
+					const choice = { plugin: from.id, match_id: coverId };
+					await ok(api.PUT('/api/v1/works/{id}/plugin-cover', { params: { path }, body: choice }));
 				}
 			} finally {
 				// The text may have been saved even if the cover could not be.
@@ -115,7 +162,7 @@
 
 <section class="mt-12 border-t border-line pt-6">
 	<h2 class="title-section">Look up details</h2>
-	{#if !enabled}
+	{#if sources.length === 0}
 		<p class="mt-2 text-soft">
 			Looking up details online is off.
 			{#if session.user?.role === 'admin'}
@@ -126,18 +173,32 @@
 		</p>
 	{:else}
 		<p class="mt-2 text-soft">
-			Searching sends the title and author below to Open Library, an outside service.
+			Searching sends the title and author below to {source?.id
+				? `the ${source.name} plugin`
+				: 'Open Library, an outside service'}.
 		</p>
 		<form class="mt-4 flex flex-wrap items-end gap-3" onsubmit={search}>
+			{#if sources.length > 1}
+				<label class="flex flex-col gap-1.5 font-medium">
+					Look in
+					<select class="field" bind:value={() => source?.id ?? '', (v) => (picked = v)}>
+						{#each sources as option (option.id)}
+							<option value={option.id}>{option.name}</option>
+						{/each}
+					</select>
+				</label>
+			{/if}
 			<div class="min-w-48 flex-1">
 				<Field label="Search title" bind:value={title} maxlength={300} required />
 			</div>
 			<div class="min-w-48 flex-1">
 				<Field label="Search author" bind:value={author} maxlength={200} />
 			</div>
-			<button class="button" disabled={searching.busy}>Search Open Library</button>
+			<button class="button" disabled={searching.busy}>Search {source?.name}</button>
 		</form>
-		{#if searching.busy}<p class="mt-3 text-soft" role="status">Asking Open Library…</p>{/if}
+		{#if searching.busy}
+			<p class="mt-3 text-soft" role="status">Asking {from.name}…</p>
+		{/if}
 		{#if searching.error}<div class="mt-4"><Notice>{searching.error}</Notice></div>{/if}
 		{#if applying.error}<div class="mt-4"><Notice>{applying.error}</Notice></div>{/if}
 		{#if applying.done}<div class="mt-4"><Notice tone="done">{applying.done}</Notice></div>{/if}
@@ -211,11 +272,13 @@
 								</figure>
 								<figure class="w-28">
 									<img
-										src="/api/v1/metadata/covers/{chosen.match.cover_id}"
-										alt="Cover found on Open Library"
+										src={from.id
+											? `/api/v1/metadata/plugins/${from.id}/cover?match_id=${encodeURIComponent(chosen.match.id)}`
+											: `/api/v1/metadata/covers/${chosen.match.cover_id}`}
+										alt="Cover found on {from.name}"
 										class="aspect-2/3 w-full rounded-md bg-raised object-cover"
 									/>
-									<figcaption class="mt-1 text-sm text-soft">Open Library</figcaption>
+									<figcaption class="mt-1 text-sm text-soft">{from.name}</figcaption>
 								</figure>
 							</div>
 						</li>

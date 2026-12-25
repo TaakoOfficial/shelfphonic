@@ -2,6 +2,7 @@
 //! requests it asks for. Its recordings are kept at the Internet Archive, which is asked for
 //! one file at a time, under the application's name.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,12 +19,16 @@ use super::{
 };
 use crate::config::Config;
 
+const NAME: &str = "LibriVox";
+
 static ABOUT: About = About {
-    id: "librivox",
-    name: "LibriVox",
+    id: Cow::Borrowed("librivox"),
+    name: Cow::Borrowed(NAME),
     kind: ContentKind::Audiobooks,
-    note: "Public domain audiobooks read by volunteers. A title search matches the start of \
+    note: Cow::Borrowed(
+        "Public domain audiobooks read by volunteers. A title search matches the start of \
            the title; an author search, the whole family name.",
+    ),
     search_by: &[SearchBy::Title, SearchBy::Author],
     daily_limit: 50,
 };
@@ -135,14 +140,8 @@ pub struct Librivox {
 
 impl Librivox {
     pub fn new(config: &Config, outbound: &Outbound) -> anyhow::Result<Self> {
-        let service = Service::new(
-            outbound,
-            ABOUT.name,
-            &config.librivox_url,
-            "SHELFPHONIC_LIBRIVOX_URL",
-            SPACING,
-            ARCHIVE,
-        )?;
+        let service =
+            Service::new(outbound, NAME, &config.librivox_url, "SHELFPHONIC_LIBRIVOX_URL", SPACING, ARCHIVE)?;
         Ok(Self { service, cache: Mutex::default() })
     }
 
@@ -172,9 +171,7 @@ impl Librivox {
                 body
             }
         };
-        serde_json::from_slice::<Books>(&body)
-            .map(|found| found.books)
-            .map_err(|_| Failure::Unusable(ABOUT.name))
+        serde_json::from_slice::<Books>(&body).map(|found| found.books).map_err(|_| Failure::Unusable(NAME))
     }
 
     /// An address the API gives for a file, if it is at the source or the Internet Archive.
@@ -191,7 +188,7 @@ impl Librivox {
 
 #[async_trait]
 impl ContentProvider for Librivox {
-    fn about(&self) -> &'static About {
+    fn about(&self) -> &About {
         &ABOUT
     }
 
@@ -215,18 +212,18 @@ impl ContentProvider for Librivox {
 
     async fn plan(&self, id: &str) -> Result<Plan, Failure> {
         if !is_id(id) {
-            return Err(Failure::NotFound(ABOUT.name));
+            return Err(Failure::NotFound(NAME));
         }
         let books = self.ask(&[("id", id), ("extended", "1"), ("coverart", "1")]).await?;
-        let book = books.into_iter().find(|b| b.id == id).ok_or(Failure::NotFound(ABOUT.name))?;
-        let title = clean(&book.title).and_then(|t| short(&t)).ok_or(Failure::Unusable(ABOUT.name))?;
+        let book = books.into_iter().find(|b| b.id == id).ok_or(Failure::NotFound(NAME))?;
+        let title = clean(&book.title).and_then(|t| short(&t)).ok_or(Failure::Unusable(NAME))?;
         if book.sections.is_empty() || book.sections.len() > MAX_SECTIONS {
-            return Err(Failure::Unusable(ABOUT.name));
+            return Err(Failure::Unusable(NAME));
         }
         let width = book.sections.len().to_string().len().max(2);
         let mut files = Vec::with_capacity(book.sections.len() + 1);
         for (index, section) in book.sections.iter().enumerate() {
-            let url = self.address(&section.listen_url).ok_or(Failure::Unusable(ABOUT.name))?;
+            let url = self.address(&section.listen_url).ok_or(Failure::Unusable(NAME))?;
             // Counted here so that no two files get one name.
             let name = format!("{:0width$}", index + 1);
             let name = match short(&section.title) {

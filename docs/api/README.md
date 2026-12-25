@@ -15,13 +15,21 @@ token works once. Browsers receive theirs in an HttpOnly cookie. Other clients p
 **API keys.** A script sends `Authorization: Bearer shp_…` instead, a
 [key](../user-guide.md#api-keys) its owner made. It reaches `…/auth/me` and the parts for the
 library, podcasts, lists, listening, requests, content, matching, scans and statistics, with its
-owner's permissions. Everything about accounts and signing in, `…/imports`, `…/webhooks`, `…/email` and `…/ereaders` answer
+owner's permissions. Everything about accounts and signing in, `…/imports`, `…/webhooks`, `…/plugins`, `…/email` and `…/ereaders` answer
 403 `api_key_not_allowed`, and a read-only key answers 403 `api_key_read_only` to anything but
 `GET` and `HEAD`. An unknown, expired or revoked key answers 401. Keys are made and revoked at
 `/api/v1/auth/api-keys` by a signed-in person.
 
 **Webhooks.** `/api/v1/webhooks` manages them, for administrators; the
 [guide](../user-guide.md#webhooks) describes what is sent.
+
+**Plugins.** `/api/v1/plugins` manages [plugins](../user-guide.md#plugins), for administrators:
+`POST` with an `address` reads one, `…/{id}/approve` takes the `digest` of the description that was
+read and answers with the signing secret, once; `…/settings`, `…/refresh`, `…/secret`, `…/test`,
+`…/run`, `…/export` and `…/import` do what their names say. `GET /api/v1/metadata/plugins` and
+`GET /api/v1/works/{id}/plugin-matches` look up details with one, and content plugins appear among
+the content sources as `plugin:<id>`. This is not what a plugin itself implements: that is in the
+[author guide](../development/plugins.md).
 
 **Two-step sign-in.** For an account that has it, `POST /api/v1/auth/login` answers 401
 `code_required` to a right password; send it again with `code`, an authenticator or recovery

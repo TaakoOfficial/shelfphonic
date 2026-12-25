@@ -33,6 +33,7 @@ Server modules:
 | `smart` | Smart collections; the rules themselves are compiled in `catalog` |
 | `statistics` | A person's own numbers, from listening sessions and finished books |
 | `import` | Reads an Audiobookshelf backup and matches its people and books to those here |
+| `plugins` | [Plugins](../decisions/0044-plugins.md): their descriptions, approval, signed calls and what their answers may do |
 | `jobs` | Durable queue, cancel, pause, resume, crash recovery |
 | `api` | Native `/api/v1` handlers. Thin: parse, authorize, call a module |
 | `opds` | The OPDS catalogue for reading apps. Writes Atom and JSON; asks `catalog` and `auth` for everything |

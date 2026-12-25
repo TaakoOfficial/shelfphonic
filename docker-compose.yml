@@ -43,6 +43,8 @@ services:
       SHELFPHONIC_OIDC_ALLOW: ${SHELFPHONIC_OIDC_ALLOW:-}
       # Addresses on your own network that webhooks may be sent to.
       SHELFPHONIC_WEBHOOK_ALLOW: ${SHELFPHONIC_WEBHOOK_ALLOW:-}
+      # Addresses on your own network that plugins may be at.
+      SHELFPHONIC_PLUGIN_ALLOW: ${SHELFPHONIC_PLUGIN_ALLOW:-}
       # Addresses on your own network that the mail server may be at.
       SHELFPHONIC_SMTP_ALLOW: ${SHELFPHONIC_SMTP_ALLOW:-}
       # Addresses on your own network that a podcast feed may be at.

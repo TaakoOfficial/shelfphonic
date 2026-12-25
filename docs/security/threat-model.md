@@ -139,7 +139,13 @@ shell access to the host is out of scope.
 | Audio tools used to change or destroy the media | Sources are only opened to be read; new files are built in a hidden folder of the output folder and renamed to a folder that did not exist; every path part comes from a cleaned name; see [ADR 0042](../decisions/0042-audiobook-tools.md) | Done |
 | A file that takes over FFmpeg while a new file is made | Decoding and encoding can write no file. Only putting together writes, one new file up to a size limit; on Linux Landlock allows that file alone | Done on Linux, as far as the kernel allows |
 | Audio jobs used to exhaust the server, or reach other books | *Edit book details* and access to the book, checked on each request; downloading also needs *Download files*; one worker, 20 jobs waiting, one per book, caps on length, output and stalls; duplicates reported only among books the viewer sees | Done, but see the accepted risk on space |
-| Malicious plugin | WebAssembly isolation, declared permissions | Later |
+| A plugin reaching the host's files, credentials or database | No plugin code runs in the server or is started by it. A plugin is a service asked over HTTP and given no path, key or access to the database; see [ADR 0044](../decisions/0044-plugins.md) | Done |
+| A plugin given more than it was approved for | Nothing is sent before an administrator approves the exact description shown; a closed list of permissions, checked at every request; asking for more removes the approval | Done |
+| A plugin's answers used to harm the server or its users | Caps on size, time, count and requests at once; text cleaned and shown as text; covers decoded and re-encoded; content files named by the server, their first bytes checked, and no address of the plugin's choosing fetched; the only action is a scan, limited and audited | Done |
+| A plugin address used to reach the private network | The guarded client with its own allow list, no redirects, plain http only to listed addresses | Done |
+| Forged or replayed request to a plugin | HMAC-SHA-256 over time and body; the plugin has to check it | Done, plugin's part |
+| A failing or slow plugin holding up the server | Events are queued and never waited for; bounded queues; four requests at once; left alone after repeated failures | Done |
+| Plugin addresses, secrets and settings read from a copy of the database | Sealed with `secrets.key`, bound to the plugin; secret settings are never returned | Done |
 
 ## Accepted risks
 
@@ -201,3 +207,9 @@ shell access to the host is out of scope.
 - The administrator can point the server at any public address as the provider, and learns from
   the error whether it answered.
 - An administrator can reset anyone else's second step, and can already set their password.
+
+- A plugin sees what its permissions cover and can send it anywhere. Approving one is trusting its
+  author and whoever runs it. The server does not isolate the plugin's own process: run it as
+  another user or in a container without the data and media folders.
+- Books from a content plugin join a library and are parsed like any other file.
+- What a plugin says when it fails is shown to whoever asked, so it could mislead them.

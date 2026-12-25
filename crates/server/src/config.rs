@@ -125,6 +125,11 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_WEBHOOK_ALLOW", value_delimiter = ',', global = true)]
     pub webhook_allow: Vec<String>,
 
+    /// Private addresses that plugins may be at. Public addresses are reached without being
+    /// listed, over https. Plain http only reaches listed ones.
+    #[arg(long, env = "SHELFPHONIC_PLUGIN_ALLOW", value_delimiter = ',', global = true)]
+    pub plugin_allow: Vec<String>,
+
     /// Private addresses that the outgoing mail server may be at. Public addresses are
     /// reached without being listed, with TLS. Sending without TLS only reaches listed ones.
     #[arg(long, env = "SHELFPHONIC_SMTP_ALLOW", value_delimiter = ',', global = true)]
@@ -328,6 +333,7 @@ impl Config {
         self.podcast_networks()?;
         self.oidc_networks()?;
         self.webhook_networks()?;
+        self.plugin_networks()?;
         self.smtp_networks()?;
         self.public_url = self.public_url.take().map(|u| u.trim().to_owned()).filter(|u| !u.is_empty());
         if self.public_url.is_some() {
@@ -371,6 +377,10 @@ impl Config {
 
     pub fn webhook_networks(&self) -> anyhow::Result<Vec<IpNet>> {
         networks("SHELFPHONIC_WEBHOOK_ALLOW", &self.webhook_allow)
+    }
+
+    pub fn plugin_networks(&self) -> anyhow::Result<Vec<IpNet>> {
+        networks("SHELFPHONIC_PLUGIN_ALLOW", &self.plugin_allow)
     }
 
     pub fn smtp_networks(&self) -> anyhow::Result<Vec<IpNet>> {

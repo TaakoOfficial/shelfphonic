@@ -19,6 +19,7 @@ use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
 use crate::metadata::Match;
 
+pub use confidence::{same_person, title_key};
 pub use worker::work;
 
 /// The most books one run takes. Open Library asks not to be used for bulk copying.

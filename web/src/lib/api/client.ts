@@ -51,6 +51,11 @@ export type Destination = Schemas['Destination'];
 export type QueuedBook = Schemas['QueuedBook'];
 export type BookRequest = Schemas['BookRequest'];
 export type RequestCandidate = Schemas['RequestCandidate'];
+export type Plugin = Schemas['Plugin'];
+export type PluginSetting = Schemas['Setting'];
+export type PluginMatch = Schemas['PluginMatch'];
+export type MetadataSource = Schemas['MetadataSource'];
+export type ImportPreview = Schemas['ImportPreview'];
 
 export class ApiError extends Error {
 	constructor(

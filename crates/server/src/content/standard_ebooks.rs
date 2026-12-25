@@ -2,6 +2,7 @@
 //! feeds are for its supporters, who sign in with an email address, which this server does
 //! not hold or send. So the newest releases are what can be offered.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,12 +20,16 @@ use super::{
 };
 use crate::config::Config;
 
+const NAME: &str = "Standard Ebooks";
+
 static ABOUT: About = About {
-    id: "standard_ebooks",
-    name: "Standard Ebooks",
+    id: Cow::Borrowed("standard_ebooks"),
+    name: Cow::Borrowed(NAME),
     kind: ContentKind::Ebooks,
-    note: "Only the newest releases, which is the feed Standard Ebooks opens to everyone. \
+    note: Cow::Borrowed(
+        "Only the newest releases, which is the feed Standard Ebooks opens to everyone. \
            Its whole catalogue is for its supporters.",
+    ),
     search_by: &[SearchBy::Any],
     daily_limit: 100,
 };
@@ -152,7 +157,7 @@ impl StandardEbooks {
         Ok(Self {
             service: Service::new(
                 outbound,
-                ABOUT.name,
+                NAME,
                 &config.standard_ebooks_url,
                 "SHELFPHONIC_STANDARD_EBOOKS_URL",
                 SPACING,
@@ -173,7 +178,7 @@ impl StandardEbooks {
         let body = self.service.read(&url, MAX_FEED, WITHIN).await?;
         let entries = parse(&String::from_utf8_lossy(&body));
         if entries.is_empty() {
-            return Err(Failure::Unusable(ABOUT.name));
+            return Err(Failure::Unusable(NAME));
         }
         let entries = Arc::new(entries);
         *feed = Some((Instant::now(), entries.clone()));
@@ -183,7 +188,7 @@ impl StandardEbooks {
 
 #[async_trait]
 impl ContentProvider for StandardEbooks {
-    fn about(&self) -> &'static About {
+    fn about(&self) -> &About {
         &ABOUT
     }
 
@@ -211,8 +216,8 @@ impl ContentProvider for StandardEbooks {
 
     async fn plan(&self, id: &str) -> Result<Plan, Failure> {
         let entries = self.entries().await?;
-        let entry = entries.iter().find(|e| e.id == id).ok_or(Failure::NotFound(ABOUT.name))?;
-        let url = Url::parse(&entry.epub).map_err(|_| Failure::Unusable(ABOUT.name))?;
+        let entry = entries.iter().find(|e| e.id == id).ok_or(Failure::NotFound(NAME))?;
+        let url = Url::parse(&entry.epub).map_err(|_| Failure::Unusable(NAME))?;
         Ok(Plan {
             title: entry.title.clone(),
             authors: entry.authors.clone(),
