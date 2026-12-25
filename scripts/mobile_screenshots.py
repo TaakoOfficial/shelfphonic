@@ -291,6 +291,9 @@ class Android:
     def capture(self, path):
         path.write_bytes(self.adb("exec-out", "screencap", "-p"))
 
+    def log(self):
+        return self.adb("logcat", "-d", "-s", "flutter", check=False).decode(errors="replace")
+
 
 class Ios:
     host = "127.0.0.1"
@@ -326,6 +329,12 @@ class Ios:
 
     def capture(self, path):
         self.simctl("io", self.device, "screenshot", "--type=png", str(path))
+
+    def log(self):
+        return self.simctl(
+            "spawn", self.device, "log", "show", "--last", "25m", "--style", "compact",
+            "--predicate", 'process == "Runner"',
+        ).decode(errors="replace")  # fmt: skip
 
 
 @contextlib.contextmanager
@@ -390,7 +399,16 @@ def main():
             f"--dart-define=DEMO_USER={USER}",
             f"--dart-define=DEMO_PASSWORD={PASSWORD}",
         ]  # fmt: skip
-        return subprocess.run(command, cwd=ROOT / "mobile", timeout=1500).returncode
+        if args.platform == "ios":
+            command.append("--verbose")
+        try:
+            return subprocess.run(command, cwd=ROOT / "mobile", timeout=1500).returncode
+        except subprocess.TimeoutExpired:
+            # What the phone shows and what the app said, to tell where it stopped.
+            print("The test did not finish in time.", file=sys.stderr, flush=True)
+            phone.capture(out / "hang.png")
+            print(phone.log()[-30000:], file=sys.stderr, flush=True)
+            return 1
 
 
 if __name__ == "__main__":

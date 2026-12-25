@@ -111,6 +111,8 @@ void main() {
       );
       await covers(3);
       await shot('03-search');
+      // The screenshot took the focus away, and typing goes nowhere without it.
+      await tap(find.byKey(const Key('search')));
       await tester.enterText(find.byKey(const Key('search')), '');
       await see(find.text('Continue listening'));
       await covers(5);
