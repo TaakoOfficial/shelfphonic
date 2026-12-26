@@ -238,6 +238,20 @@ describe('reading along', () => {
 		expect([narrator.chapter, narrator.clips.length, narrator.index]).toEqual([2, 1, 0]);
 	});
 
+	test('is not dropped by the page arriving while play waits for it', async () => {
+		const { narrator, page } = setup();
+		let arrive = () => {};
+		page.arriving = new Promise<void>((done) => (arrive = done));
+		const playing = narrator.play();
+		// The page reports the move as it lands, before anything waiting on it goes on.
+		page.chapter = 2;
+		narrator.wandered();
+		arrive();
+		await playing;
+		expect(narrator.playing).toBe(true);
+		expect(page.spoken).toBe('d');
+	});
+
 	test('waits for a page on its way before starting from it', async () => {
 		const { narrator, page } = setup();
 		let arrive = () => {};

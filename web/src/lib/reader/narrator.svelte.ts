@@ -270,9 +270,17 @@ export class Narrator {
 	async #cueFromPage(): Promise<boolean> {
 		const stage = this.#setting.stage();
 		if (!stage) return false;
+		// Arriving somewhere counts as the person having moved, so the turn is taken only once the
+		// page is there. Otherwise play pressed while it loads would be dropped.
+		let arriving;
+		do {
+			arriving = stage.settled();
+			await arriving;
+		} while (arriving !== stage.settled());
+		if (this.playing || this.#closed) return false;
+		// Something else chose where to play from in the meantime.
+		if (this.#cued && !this.#moved) return true;
 		const turn = ++this.#turn;
-		await stage.settled();
-		if (turn !== this.#turn) return false;
 		const { chapter: from, offset } = stage;
 		for (let chapter = from; chapter < this.#setting.chapters.length; chapter++) {
 			if (!this.#narrated(chapter)) continue;
