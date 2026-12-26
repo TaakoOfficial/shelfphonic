@@ -33,7 +33,7 @@ pub use metadata::{
     MetadataSource, PluginMatch, Unanswered, cover as metadata_cover, providers as metadata_providers,
     search as metadata_search, search_many as metadata_search_many,
 };
-pub use storage::PluginStorage;
+pub use storage::{PluginStorage, key as path_key};
 pub use tools::{ImportPreview, export, import};
 
 use manifest::Manifest;

@@ -97,10 +97,16 @@ fn size_of(size: Option<u64>) -> Option<u64> {
     size.filter(|&size| i64::try_from(size).is_ok())
 }
 
+/// A name as a plugin may give it: parts joined by `/`. A backslash is refused on every system,
+/// since it is a separator to some and part of a name to others.
+pub fn key(raw: &str) -> Option<ObjectKey> {
+    ObjectKey::new(raw).ok().filter(|_| !raw.contains('\\'))
+}
+
 /// The folder a name that can't be used was in, if that much of it can be.
 fn folder_of(path: &str) -> Option<String> {
     let (parent, _) = path.rsplit_once('/')?;
-    ObjectKey::new(parent).ok().map(|key| key.as_str().to_owned())
+    key(parent).map(|key| key.as_str().to_owned())
 }
 
 impl PluginStorage {
@@ -189,12 +195,12 @@ impl PluginStorage {
         loop {
             pages += 1;
             for file in page.files {
-                let entry = match ObjectKey::new(file.path.as_str()) {
-                    Ok(key) if key.as_str().split('/').any(|part| part.starts_with('.')) => continue,
-                    Ok(key) if key.as_str().split('/').count() > MAX_DEPTH => {
+                let entry = match key(&file.path) {
+                    Some(key) if key.as_str().split('/').any(|part| part.starts_with('.')) => continue,
+                    Some(key) if key.as_str().split('/').count() > MAX_DEPTH => {
                         gap(folder_of(key.as_str()), "folders are nested too deeply")
                     }
-                    Ok(key) => {
+                    Some(key) => {
                         if !seen.insert(key.clone()) {
                             continue;
                         }
@@ -209,7 +215,7 @@ impl PluginStorage {
                             }
                         }
                     }
-                    Err(_) => gap(folder_of(&file.path), "a name there can't be used"),
+                    None => gap(folder_of(&file.path), "a name there can't be used"),
                 };
                 if matches!(entry, ListEntry::Unreadable { .. }) {
                     gaps += 1;
@@ -230,7 +236,7 @@ impl PluginStorage {
                     let _ = tx.send(gap(None, "too much of it can't be read")).await;
                     return;
                 }
-                let prefix = ObjectKey::new(folder).ok().map(|key| key.as_str().to_owned());
+                let prefix = key(&folder).map(|key| key.as_str().to_owned());
                 if tx.send(gap(prefix, "the plugin can't read it")).await.is_err() {
                     return;
                 }

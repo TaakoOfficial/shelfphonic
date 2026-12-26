@@ -2,7 +2,7 @@
 
 use axum::extract::State;
 use serde::Deserialize;
-use shelfphonic_storage::{ObjectKey, StorageProvider};
+use shelfphonic_storage::StorageProvider;
 use utoipa::ToSchema;
 
 use super::libraries::{Library, load_one};
@@ -11,6 +11,7 @@ use crate::audit;
 use crate::auth::extract::{Admin, ClientInfo};
 use crate::db::{self, Conn, new_id, now_ms};
 use crate::error::{AppError, ErrorBody, Result};
+use crate::plugins::path_key;
 use crate::plugins::{Permission, Status};
 
 #[derive(Deserialize, ToSchema)]
@@ -38,7 +39,7 @@ fn unusable(reason: impl std::fmt::Display) -> AppError {
 /// Asks the plugin, to see that the folder is there.
 pub(super) async fn check(app: &Shared, new: &NewPluginFolder) -> Result<CheckedFolder> {
     let folder = new.folder.trim().trim_matches('/').to_owned();
-    if !folder.is_empty() && ObjectKey::new(folder.as_str()).is_err() || folder.len() > 1024 {
+    if !folder.is_empty() && path_key(&folder).is_none() || folder.len() > 1024 {
         return Err(AppError::invalid("invalid_folder", "Enter a folder such as books/audio, or nothing."));
     }
     let plugin = app.plugins.get(&new.plugin).await?;
