@@ -75,13 +75,28 @@
 			m.memory_used_bytes != null && m.memory_total_bytes != null
 				? `${size(m.memory_used_bytes)} of ${size(m.memory_total_bytes)}`
 				: UNMEASURED;
+		const container: [string, string][] = [];
+		if (m.container_processors != null) {
+			const limit = m.container_processors.toLocaleString(undefined, { maximumFractionDigits: 2 });
+			container.push(['Container CPU limit', `${limit} processors`]);
+		}
+		if (m.container_memory_limit_bytes != null) {
+			const limit = size(m.container_memory_limit_bytes);
+			container.push([
+				'Container memory',
+				m.container_memory_used_bytes == null
+					? `Limited to ${limit}`
+					: `${size(m.container_memory_used_bytes)} of ${limit}`
+			]);
+		}
 		return [
 			['Uptime', uptime(report.uptime_seconds)],
 			['Version', report.version],
 			[m.processors ? `CPU, ${count(m.processors, 'processor')}` : 'CPU', percent(m.cpu_percent)],
 			['Memory', memory],
 			['Server CPU, of one processor', percent(m.server_cpu_percent)],
-			['Server memory', size(m.server_memory_bytes)]
+			['Server memory', size(m.server_memory_bytes)],
+			...container
 		];
 	});
 

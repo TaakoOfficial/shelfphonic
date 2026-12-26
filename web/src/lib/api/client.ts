@@ -11,6 +11,7 @@ export type Annotation = Schemas['Annotation'];
 export type Anchor = Schemas['Anchor'];
 export type Font = Schemas['Font'];
 export type Goals = Schemas['Goals'];
+export type ReadingTime = Schemas['ReadingTime'];
 export type Colour = Schemas['Colour'];
 export type ReadingProgress = Schemas['ReadingProgress'];
 export type Chapter = Schemas['Chapter'];

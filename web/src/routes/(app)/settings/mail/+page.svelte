@@ -8,6 +8,8 @@
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { Task } from '#lib/task.svelte.ts';
+	import BounceMailbox from './BounceMailbox.svelte';
+	import Bounces from './Bounces.svelte';
 
 	let { data } = $props();
 	const stored = $derived(data.mail.settings);
@@ -142,6 +144,9 @@
 		<button class="button button-main self-start" disabled={saving.busy}>Save</button>
 	</form>
 </section>
+
+<BounceMailbox mailbox={data.returned.mailbox} />
+<Bounces bounces={data.returned.bounces} />
 
 {#if stored}
 	<section class="mt-10 border-t border-line pt-6">

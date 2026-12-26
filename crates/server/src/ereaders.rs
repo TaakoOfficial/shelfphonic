@@ -20,7 +20,9 @@ use crate::auth::Viewer;
 use crate::catalog::{self, EditionKind, FileLocation};
 use crate::db::{new_id, now_ms};
 use crate::delivery::{content_type, storage_error};
+use crate::email::bounces;
 use crate::email::smtp::{self, Failure};
+use crate::email::text::Language;
 use crate::email::{self, BOOK_WITHIN, BOOKS_WAITING, GOOD_FOR_MS, RETRY_AFTER, message};
 use crate::error::{AppError, Result};
 
@@ -39,6 +41,9 @@ const SHOWN: i64 = 20;
 const SENT: &[&str] = &["epub", "kepub", "pdf", "mobi", "azw3", "fb2", "fbz", "cbz", "cbr", "cb7"];
 /// What Amazon's service takes by email.
 const KINDLE_SENT: &[&str] = &["epub", "pdf"];
+
+const BOUNCING: &str =
+    "Mail to this address has bounced, so nothing more is sent to it until that is cleared.";
 
 #[derive(Debug, Serialize, FromRow, ToSchema)]
 pub struct Ereader {
@@ -224,6 +229,9 @@ pub async fn send(app: &App, viewer: &Viewer, device_id: &str, edition_id: &str)
             .fetch_optional(&app.db.read)
             .await?
             .ok_or_else(no_device)?;
+    if bounces::blocked(&app.db, &address).await? {
+        return Err(AppError::conflict("address_bounces", BOUNCING));
+    }
     let max = u64::try_from(settings.max_attachment_mb).unwrap_or(0) * 1024 * 1024;
     let book = book(app, viewer, edition_id, max).await?;
     check_kindle(&address, &book.file.format)?;
@@ -373,6 +381,9 @@ async fn attempt(app: &App, id: &str) -> std::result::Result<(), Failure> {
     if !kept {
         return Err(stopped("The device was removed.".into()));
     }
+    if bounces::blocked(&app.db, &address).await.map_err(gone)? {
+        return Err(stopped(BOUNCING.into()));
+    }
     let ready = email::current(app)
         .await
         .map_err(gone)?
@@ -393,11 +404,15 @@ async fn attempt(app: &App, id: &str) -> std::result::Result<(), Failure> {
         content_type: content_type(format),
         bytes,
     };
-    let text = "Sent to your reading device by Shelfphonic.\n";
-    let letter = message::build(&ready.from, &address, &book.title, text, Some(file))
+    let language = Language::of(&app.db, &user_id).await.map_err(gone)?;
+    let letter = message::build(&ready.from, &address, &book.title, language.book(), Some(file))
         .ok_or_else(|| stopped("The message could not be built.".into()))?;
     handed_over(app, id, true).await.map_err(gone)?;
-    smtp::send(&app.mail.outbound, &ready.server, &letter, BOOK_WITHIN).await?;
+    if let Err(failure) = smtp::send(&app.mail.outbound, &ready.server, &letter, BOOK_WITHIN).await {
+        bounces::refused(&app.db, &address, &failure).await.map_err(gone)?;
+        return Err(failure);
+    }
+    bounces::sent(&app.db, &letter, &address, Some(id)).await.map_err(gone)?;
     app.instance.sent(book.size);
     Ok(())
 }

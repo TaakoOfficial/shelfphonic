@@ -135,6 +135,9 @@ pub struct Edition {
     pub files: Vec<MediaFile>,
     pub chapters: Vec<Chapter>,
     pub locked_fields: Vec<String>,
+    /// Goes up when the files are reordered, added, removed, merged or split. A player
+    /// sends the number it was given along with positions it reports.
+    pub layout: i64,
 }
 
 #[derive(Debug, Serialize, FromRow, ToSchema)]
@@ -695,6 +698,14 @@ async fn load_editions(pool: &Pool, viewer: &Viewer, work_id: &str) -> Result<Ve
     .fetch_all(pool)
     .await?;
 
+    let layouts: Vec<(String, i64)> = db::query_as(
+        "SELECT m.edition_id, MAX(m.revision) FROM track_moves m JOIN editions e ON e.id = m.edition_id
+         WHERE e.work_id = ? GROUP BY m.edition_id",
+    )
+    .bind(work_id)
+    .fetch_all(pool)
+    .await?;
+
     let progress: Vec<(String, i64, bool, i64)> = db::query_as(
         "SELECT p.edition_id, p.position_ms, p.finished, p.updated_at
          FROM progress p JOIN editions e ON e.id = p.edition_id
@@ -738,6 +749,7 @@ async fn load_editions(pool: &Pool, viewer: &Viewer, work_id: &str) -> Result<Ve
             files: files.extract_if(.., |f| f.edition_id == row.id).collect(),
             chapters: chapters.extract_if(.., |c| c.edition_id == row.id).collect(),
             locked_fields: parse_locks(&row.locked_fields),
+            layout: layouts.iter().find(|l| l.0 == row.id).map_or(0, |l| l.1),
             id: row.id,
             kind: row.kind,
             status: row.status,

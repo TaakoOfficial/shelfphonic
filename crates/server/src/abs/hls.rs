@@ -9,11 +9,12 @@ use axum::response::{IntoResponse, Response};
 use super::{Reply, Shared};
 use crate::App;
 use crate::auth::extract::ClientInfo;
-use crate::catalog::{self, FileLocation};
+use crate::catalog;
 use crate::error::{AppError, Result};
 use crate::nodes::{self, Access, Convert, Wanted};
 use crate::podcasts::apps;
 use crate::streams::Held;
+use crate::transcode::Playable;
 use crate::{listening, transcode};
 
 pub const SEGMENT_MS: i64 = 10_000;
@@ -112,7 +113,7 @@ pub(crate) async fn single(
     app: &App,
     user: &str,
     held: Held,
-    file: FileLocation,
+    what: Playable,
     duration_ms: Option<i64>,
     name: &str,
 ) -> Result<Response> {
@@ -120,7 +121,7 @@ pub(crate) async fn single(
         None => {
             let duration = match duration_ms.filter(|&d| d > 0) {
                 Some(duration) => duration,
-                None => transcode::duration(app, user, &file).await?,
+                None => transcode::duration(app, user, &what).await?,
             };
             if !fits([duration]) {
                 return Err(too_long());
@@ -129,7 +130,7 @@ pub(crate) async fn single(
         }
         Some((last, number)) => {
             let start = number.checked_mul(SEGMENT_MS).ok_or_else(gone)?;
-            let segment = transcode::segment(app, user, file, start, length(last), start).await?;
+            let segment = transcode::segment(app, user, &what, start, length(last), start).await?;
             Ok(held.over(segment))
         }
     }
@@ -150,10 +151,10 @@ async fn answer(app: &Shared, asking: &nodes::Asking<'_>, id: &str, name: &str) 
     let wanted = wanted(name)?;
 
     if let Some((viewer, session)) = apps::streaming(&app.db, &app.auth, id).await? {
-        let episode = apps::episode(&app.db, &viewer, &session.episode_id).await?;
-        let copy = apps::copy(app, &episode).await?.ok_or_else(gone)?;
+        apps::episode(&app.db, &viewer, &session.episode_id).await?;
+        let what = crate::podcasts::playable(app, &session.episode_id).await?;
         let held = app.streams.claim(&viewer, &session.episode_id)?;
-        return single(app, &viewer.user_id, held, copy, None, name).await;
+        return single(app, &viewer.user_id, held, what, None, name).await;
     }
     let (viewer, edition_id, files) = listening::recording(&app.db, &app.auth, id).await?;
     let held = app.streams.claim(&viewer, &edition_id)?;
@@ -173,7 +174,8 @@ async fn answer(app: &Shared, asking: &nodes::Asking<'_>, id: &str, name: &str) 
             if let Some(elsewhere) = nodes::hand_over(app, &viewer, asking, Some(&held), wanted) {
                 return Ok(held.over(elsewhere));
             }
-            let segment = transcode::segment(app, &viewer.user_id, file, start, length(last), at).await?;
+            let what = Playable::File(file);
+            let segment = transcode::segment(app, &viewer.user_id, &what, start, length(last), at).await?;
             Ok(held.over(segment))
         }
     }

@@ -27,7 +27,10 @@
 </script>
 
 <svelte:head><title>Lists – {instance.name}</title></svelte:head>
-<h1 class="title-page mb-6">Lists</h1>
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+	<h1 class="title-page">Lists</h1>
+	<a class="button" href="/notes">Notes and highlights</a>
+</div>
 
 {#each groups as group (group.kind)}
 	<section class="mb-10" aria-labelledby="{group.kind}-heading">

@@ -23,6 +23,7 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// The parts of `/api/v1` a key reaches, by their first segment. A part that isn't here is
 /// refused, so that a new one is closed to keys until somebody decides otherwise.
 const OPEN_TO_KEYS: &[&str] = &[
+    "annotations",
     "audio-jobs",
     "authors",
     "content",

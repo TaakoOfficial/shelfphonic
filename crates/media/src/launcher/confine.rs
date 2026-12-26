@@ -145,6 +145,9 @@ mod linux {
         "/etc/ld.so.cache",
         "/etc/ld.so.preload",
         "/etc/alternatives",
+        // Which fonts there are, for drawing a PDF's page. The fonts themselves are in /usr.
+        "/etc/fonts",
+        "/var/cache/fontconfig",
         "/etc/ld-musl-x86_64.path",
         "/etc/ld-musl-aarch64.path",
         "/dev/urandom",
@@ -184,10 +187,13 @@ mod linux {
         }
         rustix::stdio::dup2_stdin(file)?;
         let mut name = OsString::from("file:");
-        name.push(input);
+        name.push(&input);
         for arg in &mut order.args {
             if *arg == name {
                 *arg = "file:/proc/self/fd/0".into();
+            } else if Path::new(arg) == input {
+                // Poppler takes a plain path.
+                *arg = "/proc/self/fd/0".into();
             }
         }
         order.read = Some("/proc/self/fd/0".into());

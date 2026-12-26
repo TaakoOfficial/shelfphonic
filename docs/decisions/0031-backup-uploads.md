@@ -1,4 +1,4 @@
-# 0031. Encrypted backups in an S3 bucket
+# 0031. Encrypted backups in an S3 bucket or a WebDAV folder
 
 ## Context
 
@@ -36,4 +36,25 @@ Whoever takes over the machine has it. Encryption keeps them unreadable, not saf
 a key without delete permission with versioning or object lock does that, and the installation
 guide says so.
 
-Only S3 is supported. Other services are reached through the folder and a sync tool.
+Other services than S3 and WebDAV are reached through the folder and a sync tool.
+
+## A WebDAV folder
+
+A third, equally independent place, for the many who have a Nextcloud or a NAS and no bucket. It
+reuses the WebDAV client of libraries, with its outbound rules, sign-in and messages.
+
+**Set in the web interface.** Unlike the bucket, the address, user name and password are entered
+by an administrator under **Settings, Backups** and the password is sealed with `secrets.key`, as a
+library's is. It is never returned, and has to be typed again when the address or user name
+change. API keys don't reach it, and changes are in the audit log. The public key and the schedule
+stay in the environment, so nothing can be sent until the person with the machine has set both.
+
+The cost, compared with the bucket: someone who takes over an administrator's account can send
+future copies elsewhere or stop them. They get only what is encrypted to the owner's key, and that
+account can already download the database from the server, so nothing new can be read.
+
+**Writing.** The file is sent under its name with `.part` added, moved into place, and its size
+read back, so a copy that is cut off is never taken for a whole one. Redirects are not followed.
+An upload has six hours. There are no chunked uploads, so a server or proxy that limits the size
+of one request limits the size of the database that can be sent. Retention removes only files
+with our names from that folder, and can be turned off.

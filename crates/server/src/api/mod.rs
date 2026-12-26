@@ -5,6 +5,7 @@ mod annotations;
 mod api_keys;
 mod app_passwords;
 mod audiobooks;
+mod backups;
 mod bookmarks;
 mod content;
 mod dashboard;
@@ -58,6 +59,8 @@ use utoipa_axum::routes;
 
 use crate::App;
 use crate::error::AppError;
+
+pub(crate) use reading::BookFormat;
 
 type Shared = Arc<App>;
 
@@ -152,10 +155,18 @@ fn accounts(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(account::confirm_email))
         .routes(routes!(account::remove_email))
         .routes(routes!(account::set_notifications))
+        .routes(routes!(account::set_email_language))
+        .routes(routes!(account::clear_own_bounce))
         .routes(routes!(account::recover))
         .routes(routes!(account::reset_password))
         .routes(routes!(email::settings, email::save, email::remove))
         .routes(routes!(email::test))
+        .routes(routes!(email::bounce_page))
+        .routes(routes!(email::clear_bounce))
+        .routes(routes!(email::save_mailbox, email::remove_mailbox))
+        .routes(routes!(email::check_mailbox))
+        .routes(routes!(backups::get_destination, backups::save_destination, backups::remove_destination))
+        .routes(routes!(backups::test_destination))
         .routes(routes!(ereaders::list, ereaders::add))
         .routes(routes!(ereaders::history))
         .routes(routes!(ereaders::remove))
@@ -213,6 +224,7 @@ fn catalog(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(files::stream))
         .routes(routes!(files::converted))
         .routes(routes!(files::converted_hls))
+        .routes(routes!(podcasts::converted))
         .routes(routes!(podcasts::converted_hls))
         .routes(routes!(imports::upload))
         .routes(routes!(imports::preview))
@@ -240,10 +252,12 @@ fn personal(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(progress::get, progress::report, progress::forget))
         .routes(routes!(reading::get, reading::report, reading::forget))
         .routes(routes!(reading::open))
+        .routes(routes!(reading::time))
         .routes(routes!(reading::file))
         .routes(routes!(reading::resource))
         .routes(routes!(reading::page))
         .routes(routes!(annotations::all, annotations::add))
+        .routes(routes!(annotations::everything))
         .routes(routes!(annotations::export))
         .routes(routes!(annotations::change, annotations::remove))
         .routes(routes!(listening::history))
@@ -408,6 +422,7 @@ mod tests {
             .collect();
         let expected = [
             "auth",
+            "backup-destination",
             "dashboard",
             "email",
             "ereaders",
@@ -417,6 +432,7 @@ mod tests {
             "made-files",
             "oidc",
             "plugins",
+            "reading-time",
             "setup",
             "users",
             "webhooks",

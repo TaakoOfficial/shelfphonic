@@ -208,6 +208,28 @@ impl Outbound {
             .read_timeout(Duration::from_secs(60))
             .build()?)
     }
+
+    /// As `client`, but without a limit on how long an answer may take to start, which for an
+    /// upload is as long as sending it takes. The caller sets its own limit. `root` is where
+    /// the settings lead, and nothing else is connected to.
+    pub(crate) fn upload_client(&self, url: &Url, root: &Url) -> Result<reqwest::Client, OutboundError> {
+        // As for every request that carries a sign-in in plain text.
+        let listed;
+        let rules = if root.scheme() == "http" {
+            listed = self.only_listed();
+            &listed
+        } else {
+            self
+        };
+        rules.reachable(url)?;
+        Ok(reqwest::Client::builder()
+            .dns_resolver(Resolver(rules.clone()))
+            .redirect(Policy::none())
+            .no_proxy()
+            .https_only(url.scheme() == "https")
+            .connect_timeout(Duration::from_secs(10))
+            .build()?)
+    }
 }
 
 /// Services of cloud providers that hand out credentials or control the machine, and that

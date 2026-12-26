@@ -47,7 +47,7 @@ account to run. Larger installations can keep the database in
 - [Pages or continuous scrolling](docs/user-guide.md#how-the-page-looks) for books of running text, with line spacing,
   margins and font to choose, including fonts you upload
 - [Highlights, notes and bookmarks](docs/user-guide.md#highlights-notes-and-bookmarks) that only
-  you can see, exported as Markdown or JSON
+  you can see, made offline too, listed across books and exported as Markdown or JSON
 - [Offline copies](docs/user-guide.md#without-a-connection) of books and podcast episodes in the
   browser, removed when you sign out. Tried in Chromium only.
 - [Audiobook tools](docs/user-guide.md#audiobook-tools): edit chapters and track order, a report of gaps,
@@ -57,7 +57,7 @@ account to run. Larger installations can keep the database in
   misspellings
 - Smart collections that fill themselves from rules you save
 - Your own statistics: time listened, streaks, books finished, favourite authors and narrators,
-  and [goals](docs/user-guide.md#goals) for books a year and listening a day
+  and [goals](docs/user-guide.md#goals) for books a year and reading or listening a day
 - Corrections that scans never undo, and that survive moving or renaming files
 - [Looking up details](docs/user-guide.md#looking-up-details) and covers on Open Library, for one
   book or many, with your review before anything changes, off until you turn it on
@@ -117,7 +117,7 @@ Before letting other computers reach it, read
 | EPUB, KEPUB | Yes | Title, people, series, cover and more |
 | FB2, also zipped (`.fb2.zip`, `.fbz`) | Yes | Title, people, series, cover and more |
 | MOBI, AZW3 | Yes | Title, authors, cover and more |
-| PDF | Yes | Title, authors, description and page count; no cover |
+| PDF | Yes | Title, authors, description, page count; first page as cover (needs Poppler) |
 | CBZ, CBR, CB7 | Yes | Folder and file name, first page as cover, page count |
 | TXT, HTML and others | No | |
 
@@ -134,8 +134,7 @@ Before letting other computers reach it, read
 - The queue and series autoplay haven't been tried on a locked phone, which may not start the next
   book until you look at it
 - Tested support for OPDS reading apps
-- Webhooks have only been tried against stand-in receivers, not real services. What is waiting to
-  be sent is lost on a restart, and nothing is formatted for a particular chat service.
+- Webhooks have only been tried against stand-in receivers, not real services. Nothing is formatted for a particular chat service.
 - Plugins can't add kinds of storage, and only the [example](examples/plugins/shelf-folder) has been
   tried against the server
 - Kobo's built-in sync ([why](docs/decisions/0021-koreader-sync.md#kobo)), and KOReader sync tried on
@@ -145,17 +144,17 @@ Before letting other computers reach it, read
 - Searching the whole of Standard Ebooks, which is open to its supporters only. The sources of free
   books have only been tried against stand-ins, not the real services.
 - Converting video podcast episodes a browser can't play
-- Trying email with real mail services and e-readers; it has only been tried against stand-ins.
-  Bounces are not seen, and there are no notifications to phones.
-- MOBI and AZW3 books using Amazon's HUFF/CDIC compression can't be read in the browser
+- Trying email, bounce reports and e-readers with real mail services; they have only been tried
+  against stand-ins. There are no notifications to phones.
 - Remote storage besides S3 and WebDAV. Folders your system has mounted do work.
-- WebDAV has been tested with rclone 1.70.3. Nextcloud and NAS servers are still untested.
+- WebDAV libraries have been tested with rclone 1.70.3, and backup copies only against a stand-in.
+  Nextcloud and NAS servers are still untested.
 - Passkeys have only been tried with Chromium's virtual authenticator, and provider sign-in only
   against a test provider
 - Looking up details from providers other than Open Library. Looking up many books at once has
   only been tried against stand-ins, not the real service.
 - Age ratings from online sources or from FB2, MOBI and PDF files, and ratings for podcasts
-- A sandbox for FFmpeg on Windows and macOS
+- A sandbox for FFmpeg and pdftoppm on Windows and macOS
   ([what they get](docs/decisions/0024-media-tool-launcher.md#what-is-not-covered))
 - Tested offline copies in Safari, Firefox or on real phones, and downloads that carry on after the
   tab is closed

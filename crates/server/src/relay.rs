@@ -1,6 +1,7 @@
 //! Offers one remote file to FFprobe and FFmpeg on this machine, so that they fetch only the
 //! parts they look at. It listens on the loopback address, at a path nobody can guess, for
-//! as long as the file is being read.
+//! as long as the file is being read. The file is in storage, or at an address a feed gave,
+//! which only the guarded outbound client goes to.
 
 use std::net::Ipv4Addr;
 use std::sync::{Arc, OnceLock};
@@ -10,8 +11,11 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use bytes::Bytes;
 use futures::stream::{self, StreamExt};
-use shelfphonic_storage::{ObjectKey, ObjectMeta, StorageProvider};
+use shelfphonic_storage::{
+    ByteRange, ByteStream, FetchError, Fetched, ObjectKey, ObjectMeta, Outbound, StorageProvider,
+};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
@@ -24,9 +28,83 @@ pub struct Relay {
 }
 
 #[derive(Clone)]
+enum Holds {
+    Stored(Arc<dyn StorageProvider>, ObjectKey),
+    Address(Outbound, Arc<str>),
+}
+
+/// Why something at an address can't be passed on. None of these holds the address.
+#[derive(Debug, thiserror::Error)]
+pub enum RemoteError {
+    #[error(transparent)]
+    Fetch(#[from] FetchError),
+    #[error("the server answered with error {0}")]
+    Status(u16),
+    #[error("the server can't send parts of a file")]
+    NoRanges,
+    #[error("the file is larger than the server takes")]
+    TooLarge,
+    #[error("the server sent a web page instead")]
+    WebPage,
+}
+
+/// Asks for part of what is at an address, and only takes an answer that is that part.
+/// Returns it with the size of the whole.
+async fn part_of(outbound: &Outbound, address: &str, part: ByteRange) -> Result<(Fetched, u64), RemoteError> {
+    let range = format!("bytes={}-{}", part.start, part.end - 1);
+    let found = outbound.fetch(address, &[("range", &range)]).await?;
+    match found.status() {
+        206 => {}
+        200 => return Err(RemoteError::NoRanges),
+        other => return Err(RemoteError::Status(other)),
+    }
+    if found.header("content-type").is_some_and(|kind| kind.starts_with("text/html")) {
+        return Err(RemoteError::WebPage);
+    }
+    // "bytes 5-9/100"
+    let total = found
+        .header("content-range")
+        .and_then(|value| value.strip_prefix(&format!("bytes {}-", part.start)))
+        .and_then(|rest| rest.split_once('/')?.1.parse().ok())
+        .ok_or(RemoteError::NoRanges)?;
+    Ok((found, total))
+}
+
+/// The body of an answer, and no more of it than was asked for.
+fn pieces(found: Fetched, length: u64) -> ByteStream {
+    stream::unfold((found, length), |(mut found, left)| async move {
+        if left == 0 {
+            return None;
+        }
+        match found.chunk().await {
+            Ok(Some(mut piece)) => {
+                piece.truncate(usize::try_from(left).unwrap_or(usize::MAX));
+                let left = left - piece.len() as u64;
+                Some((Ok::<Bytes, std::io::Error>(piece), (found, left)))
+            }
+            Ok(None) => None,
+            Err(error) => Some((Err(std::io::Error::other(error.to_string())), (found, 0))),
+        }
+    })
+    .boxed()
+}
+
+impl Holds {
+    async fn read(&self, part: Option<ByteRange>, size: u64) -> Result<ByteStream, String> {
+        match self {
+            Self::Stored(storage, key) => storage.read(key, part).await.map_err(|e| e.to_string()),
+            Self::Address(outbound, address) => {
+                let part = part.unwrap_or(ByteRange { start: 0, end: size });
+                let (found, _) = part_of(outbound, address, part).await.map_err(|e| e.to_string())?;
+                Ok(pieces(found, part.end - part.start))
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Offered {
-    storage: Arc<dyn StorageProvider>,
-    key: ObjectKey,
+    holds: Holds,
     size: u64,
     path: Arc<str>,
     failure: Arc<OnceLock<String>>,
@@ -34,19 +112,28 @@ struct Offered {
 
 impl Relay {
     pub async fn open(storage: Arc<dyn StorageProvider>, meta: &ObjectMeta) -> std::io::Result<Self> {
+        Self::offer(Holds::Stored(storage, meta.key.clone()), meta.size).await
+    }
+
+    /// Offers what is at an address, if its server sends parts and it is at most `limit`
+    /// bytes. Every part asked for is fetched through the guarded client.
+    pub async fn remote(outbound: Outbound, address: &str, limit: u64) -> Result<Self, RemoteError> {
+        let (_, size) = part_of(&outbound, address, ByteRange { start: 0, end: 1 }).await?;
+        if size > limit {
+            return Err(RemoteError::TooLarge);
+        }
+        let holds = Holds::Address(outbound, address.into());
+        Self::offer(holds, size).await.map_err(|_| RemoteError::Fetch(FetchError::Unreachable))
+    }
+
+    async fn offer(holds: Holds, size: u64) -> std::io::Result<Self> {
         let mut secret = [0u8; 32];
         getrandom::fill(&mut secret).map_err(|e| std::io::Error::other(e.to_string()))?;
         let path = format!("/{}", blake3::hash(&secret).to_hex());
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let url = format!("http://{}{path}", listener.local_addr()?);
         let failure = Arc::new(OnceLock::new());
-        let offered = Offered {
-            storage,
-            key: meta.key.clone(),
-            size: meta.size,
-            path: path.into(),
-            failure: failure.clone(),
-        };
+        let offered = Offered { holds, size, path: path.into(), failure: failure.clone() };
         let router = Router::new().fallback(answer).with_state(offered);
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, router).await;
@@ -93,10 +180,10 @@ async fn answer(State(offered): State<Offered>, uri: Uri, headers: HeaderMap) ->
     if length == 0 {
         return (status, described).into_response();
     }
-    let found = match offered.storage.read(&offered.key, part).await {
+    let found = match offered.holds.read(part, size).await {
         Ok(found) => found,
         Err(error) => {
-            let _ = offered.failure.set(error.to_string());
+            let _ = offered.failure.set(error);
             return StatusCode::BAD_GATEWAY.into_response();
         }
     };

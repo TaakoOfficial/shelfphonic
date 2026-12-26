@@ -25,6 +25,11 @@ Mary Shelley/
 - Audio lying directly in a library's top folder is one book per file.
 - An ebook beside an audiobook's tracks becomes a second edition of that book.
 - A book keeps its place in Shelfphonic when you move or rename its files.
+- A book that is nothing but PDFs, and has no picture in its folder, gets a picture of its first
+  page as its cover. That needs Poppler's `pdftoppm` on the server; the container image has it.
+  A PDF locked with a password gets none. The picture is not drawn again if the file later changes,
+  and never replaces a cover the book already has. After installing Poppler on a server that had
+  none, use **Read every file again** for each library.
 
 ### Calibre libraries
 
@@ -101,11 +106,14 @@ On an audiobook's page, **Audiobook tools** opens one of its audiobook editions.
   twice. **Check the files** reads every file to the end, to find damage and exact doubles.
 - **Chapters** can be renamed, retimed, added and removed. Times count from the start of the book,
   such as `1:02:03`. Leave an end empty to run up to the next chapter.
-- **Track order** moves tracks up and down; their chapters move with them. Saved places and
-  bookmarks are times in the book, so they may point elsewhere afterwards.
+- **Track order** moves tracks up and down; their chapters move with them. So do everyone's places,
+  bookmarks and listening history, which keep pointing at the same audio. The same happens when a
+  scan finds tracks added, removed or merged into one file, though a place in audio that is gone
+  can only be estimated.
 - Saved chapters and order are kept through later scans. **Restore from the files** undoes them.
 - **Combine into one M4B** makes a single file with chapters, details and the cover. The audio is
-  encoded again; **Even out the loudness** helps when tracks differ in volume.
+  encoded again. **Even out the loudness** brings the book as a whole to a usual level for spoken
+  audio. It reads the book twice, so it takes longer. Differences between tracks mostly stay.
 - **Write details into copies** keeps each track's audio as it is and writes details, chapters and
   the cover into a copy of it. Ogg, Opus and WAV copies get no cover. Nothing can be written into
   WMA files; combine those into an M4B instead.
@@ -194,8 +202,10 @@ place is kept in the browser and sent when it returns. The last half minute coun
 
 To keep a place, choose the bookmark button in the player, name it and choose **Add**. It is
 marked where you were when you opened the panel. Choose a bookmark to go there. Bookmarks are
-yours alone, belong to one recording, and are the same ones phone apps show. Making or seeing them
-needs a connection.
+yours alone, belong to one recording, and are the same ones phone apps show. Without a connection
+you can see, make, rename and remove them in a book [kept on the device](#without-a-connection);
+they are sent when the connection returns. A removal made later than an offline change stays, and
+if two devices named the same second, both names are kept.
 
 **Settings, Listening history** shows how long you listened each day, and to what, here and in
 apps. Only you can see it. Time is counted by the clock, so half an hour at double speed is half
@@ -205,6 +215,11 @@ If your browser can't play a file, the server converts it to MP3 as you listen, 
 you're at. Jumping takes a moment longer then. Nothing extra is stored, and the file is never
 changed. If converting fails too, or too many are being converted at once, the player says so and
 offers the file. Apps and downloads always get the original.
+
+The same goes for a podcast episode the browser can't play, whether or not the server has
+downloaded it, though video is not converted. Without a copy the server reads the publisher's file
+as it converts, so the publisher's server must be able to send parts of a file, and the file must
+be within the size allowed for a download.
 
 **WMA.** No browser or phone plays Windows Media Audio, so these files are converted from the start,
 in the browser and in apps, and need converting to be turned on. They can't be kept in the browser
@@ -277,8 +292,8 @@ Books of running text (EPUB, MOBI, AZW3 and FB2) have more under the settings bu
 
 These choices stay on the device.
 
-To use your own font, choose **Add a font** and pick a TrueType (`.ttf`), OpenType (`.otf`) or
-WOFF file of 5 MB at most. WOFF2 files aren't accepted. You can keep ten. They are yours alone,
+To use your own font, choose **Add a font** and pick a TrueType (`.ttf`), OpenType (`.otf`),
+WOFF or WOFF2 file of 5 MB at most. You can keep ten. They are yours alone,
 kept on the server, so they are there on your other devices, and you remove them in the same place.
 A font you have used on a device also works there without a connection. Check that the font's
 licence allows this use.
@@ -288,7 +303,8 @@ licence allows this use.
 In a book of running text (EPUB, MOBI, AZW3 or FB2), select some words and choose one of the four
 colours, or **Add note**. With a keyboard or screen reader, open **Notes and highlights** at the
 top, choose **Highlight a sentence**, pick one from the page, and choose a colour. **Bookmark this
-page** is in the same list. PDFs and comics have page bookmarks, under **Bookmarks**.
+page** is in the same list. PDFs work the same way, a page at a time; a scanned page without text
+has no words to select. Comics have page bookmarks only, under **Bookmarks**.
 
 The list is in the order of the book. From it, **Go to** jumps to a place, and you can write or
 change a note, change a highlight's colour, or remove it. Pressing a highlight in the text opens
@@ -299,8 +315,18 @@ when its files are moved or replaced. If a new file no longer has the highlighte
 keeps your note and the quote and says the passage can't be found. Removing a missing book from
 the library removes them too.
 
-Without a connection, a [kept copy](#without-a-connection) shows the highlights and notes it last
-saw. Adding, changing and removing them needs the server.
+**Notes**, in the sidebar, or **Notes and highlights** at the top of **Lists**, shows highlights,
+notes and ebook bookmarks from all your books, newest first. Search the words of a passage, note or
+title, show only highlights, notes or bookmarks, or one colour, and choose **Go to** to open the
+book there. Audiobook bookmarks stay in the player. This list needs a connection.
+
+Without a connection, you can still add, change and remove them in a
+[kept copy](#without-a-connection). They are saved in this browser, marked **Waiting to be sent**,
+and sent when the connection returns. If another device changed the same note meanwhile, both
+texts are kept. A note that another device changed isn't removed by an older removal. If something
+was removed elsewhere, your change to it isn't saved, and the app shows you what you had written
+until you choose **Dismiss**. Changes not yet sent stay in the browser even if you sign out, and go
+when you next sign in there.
 
 ## Podcasts
 
@@ -351,7 +377,8 @@ browser allows. Play or read from there, or remove one or all.
 When the server can't be reached the app opens on that page. What is kept plays and reads as usual,
 and so does what is kept and [queued](#what-plays-next).
 Your places and listening are saved and sent when the connection returns, and the latest thing you
-did still counts, on whichever device. Anything not kept needs the server: a book already playing
+did still counts, on whichever device. [Highlights, notes and bookmarks](#highlights-notes-and-bookmarks)
+can be changed too. Anything not kept needs the server: a book already playing
 carries on as far as your browser has loaded it.
 
 The copies are yours alone in this browser:
@@ -409,7 +436,12 @@ a half-typed word with a mistake in it.
 The chart button at the top opens your own numbers; nobody else can see them.
 
 - **Time listened**, by day, week (from Monday) or month, from audiobooks played here or in apps.
-  Reading time isn't recorded.
+- **Time read**, from books read in this web reader. It counts the time between one thing you do in
+  the book and the next (turning a page, scrolling, tapping or pressing a key), if they are no more
+  than three minutes apart and the tab is the one in front. A book left open adds nothing, and nor
+  does the time after your last action. So it can be a little less than you really read, for
+  instance if one page takes you more than three minutes. Reading in the mobile app, in other
+  apps or on an e-reader is not counted.
 - **Streaks**: days in a row with at least a minute of listening. The current one isn't broken
   until a whole day passes without any.
 - **Books finished**, listened to or read. A book counts once. Marking it unfinished takes it off.
@@ -420,13 +452,16 @@ these numbers.
 
 ### Goals
 
-At the top of the statistics page, **Set a goal** takes a number of books to finish each year,
-minutes to listen each day, or both. Leave a field empty for no goal. Only you see them.
+At the top of the statistics page, **Set a goal** takes a number of books to finish each year and
+minutes to listen or to read each day, any of them. Leave a field empty for no goal. Only you see
+them.
 
 - A book counts in the year you first finished it, whether you read it, heard it or marked it as
   finished.
-- The daily goal counts listening only, since time spent reading isn't recorded. It also says on
-  how many of the last seven days you reached today's goal.
+- A daily goal says on how many of the last seven days you reached today's goal. The reading goal
+  also shows your streak: days in a row with that much reading, today not breaking it until the day
+  is over. Past days are measured against today's goal.
+- Listening counts towards the listening goal only, and reading towards the reading goal only.
 
 ## Moving from Audiobookshelf
 
@@ -576,8 +611,8 @@ Open an episode to play it, queue it, read its notes or download it. Video episo
 only. Podcasts are added in the web app.
 
 **Formats your phone can't play.** WMA, and OGG or Opus on an iPhone, are converted by the server
-as you listen. If converting is turned off, or the server has no copy of an episode, the app says
-so. These can't be downloaded to that phone.
+as you listen. If converting is turned off, the app says so. These can't be downloaded to that
+phone.
 
 **Reading.** Choose **Read** on a book. EPUB and the other formats the web reader opens, PDF and
 comics all work, your place is shared with the web reader, and a downloaded ebook reads without a
@@ -676,7 +711,8 @@ Administrators also have **Activity, Server**, which updates every few seconds:
 - **Background work**, **database** engine, speed and size, **stream errors** and **failed requests**.
 
 Only what was measured is shown. "Not measured" means the system gave no answer. In a container,
-processor and memory are those of the whole host. A bandwidth peak is the fastest five seconds.
+processor and memory are those of the whole host; on Linux, a lower processor or memory limit of
+the container is shown beside them. A bandwidth peak is the fastest five seconds.
 The record of traffic and failures is kept for
 [`SHELFPHONIC_HISTORY_DAYS`](configuration/README.md) days and names no account, book or address.
 
@@ -845,6 +881,27 @@ Under **Settings, Email and e-readers**, type your address and your password, th
 arrives there. Only a confirmed address is used. There you also choose what to be told about:
 a book you asked for being answered, or new podcast episodes (at most 20 messages a day). Nothing
 is chosen to begin with.
+
+Under **Language of email** choose English, Español, Français or Deutsch for what is sent to you
+and your e-readers. The app itself is in English only.
+
+### Mail that didn't arrive
+
+If the mail server refuses an address when a message is sent, Shelfphonic notes it. A server can
+also accept a message and report later, by mail to the sender, that it couldn't deliver it. To read
+those reports, an administrator enters the IMAP server, user name, password and folder (usually
+`INBOX`) of the sender's mailbox under **Settings, Mail server, Mailbox for bounce reports**. It is
+read every five minutes, and **Read it now** tries it at once. Nothing there is changed.
+
+An address that doesn't exist or is switched off is marked as not working, and nothing more is sent
+to it, not even a password reset link, until it is cleared. Other failures, such as a full mailbox
+or a message taken for spam, are listed but mail is still sent. You see your own addresses under
+**Settings, Email and e-readers** and administrators see all under **Settings, Mail server**; both
+can clear one.
+
+Not every failure can be seen: some mail servers write reports in their own form, some services
+report only on their own site, and a message put in a junk folder is not a bounce. No real mail
+provider has been tried.
 
 ### Sending to a Kindle or other e-reader
 

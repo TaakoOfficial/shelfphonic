@@ -10,7 +10,7 @@
 	interface Props {
 		edition: string;
 		store: Annotations;
-		/** A PDF or comic, where pages are bookmarked and nothing is highlighted. */
+		/** A comic, where pages are bookmarked and nothing is highlighted. */
 		paged: boolean;
 		/** Ids whose words are not in the book any more. */
 		missing: ReadonlySet<string>;
@@ -48,10 +48,10 @@
 		problem = null;
 		editing = null;
 		look();
-		dialog?.showModal();
+		if (!dialog?.open) dialog?.showModal();
 		const found = store.list.find((a) => a.id === id);
 		if (!found) return;
-		if (edit && !store.offline) start(found);
+		if (edit) start(found);
 		await tick();
 		const item = dialog?.querySelector<HTMLElement>(`[data-id="${found.id}"]`);
 		item?.scrollIntoView({ block: 'nearest' });
@@ -105,53 +105,59 @@
 
 	{#if store.offline}
 		<p class="mb-3 text-sm text-soft" role="status">
-			You're offline. What was saved with this copy can be read, but adding or changing it needs a
-			connection.
+			You're offline. Changes are saved on this device and sent when the connection returns.
 		</p>
 	{/if}
 	{#if store.error}
 		<div class="mb-3"><Notice>{store.error}</Notice></div>
 	{/if}
-
-	{#if !store.offline}
-		<div class="mb-3 flex flex-wrap items-center gap-2">
-			{#if here}
-				<p class="text-sm text-soft" role="status">This page is bookmarked.</p>
-			{:else}
-				<button class="button" onclick={bookmark}>Bookmark this page</button>
-			{/if}
-			{#if !paged}
-				<button
-					class="button"
-					aria-expanded={offered !== null}
-					onclick={() => (offered = offered ? null : sentences())}
-				>
-					Highlight a sentence
-				</button>
-			{/if}
+	{#each store.problems as trouble (trouble.id)}
+		<div class="mb-3">
+			<Notice>
+				{trouble.message}
+				{#if trouble.text}<span class="block break-words">“{trouble.text}”</span>{/if}
+			</Notice>
+			<button class="button mt-1" onclick={() => store.dismiss(trouble.id)}>Dismiss</button>
 		</div>
-		{#if offered}
-			<ul class="mb-3 border-b border-line pb-3" aria-label="Sentences on this page">
-				{#each offered as sentence (sentence.start)}
-					<li>
-						<button
-							class="line-clamp-2 w-full rounded-lg px-2 py-2.5 text-left hover:bg-raised"
-							onclick={() => {
-								close();
-								onsentence(sentence);
-							}}
-						>
-							{sentence.text}
-						</button>
-					</li>
-				{:else}
-					<li class="text-sm text-soft">No sentence begins on this page.</li>
-				{/each}
-			</ul>
+	{/each}
+
+	<div class="mb-3 flex flex-wrap items-center gap-2">
+		{#if here}
+			<p class="text-sm text-soft" role="status">This page is bookmarked.</p>
+		{:else}
+			<button class="button" onclick={bookmark}>Bookmark this page</button>
 		{/if}
+		{#if !paged}
+			<button
+				class="button"
+				aria-expanded={offered !== null}
+				onclick={() => (offered = offered ? null : sentences())}
+			>
+				Highlight a sentence
+			</button>
+		{/if}
+	</div>
+	{#if offered}
+		<ul class="mb-3 border-b border-line pb-3" aria-label="Sentences on this page">
+			{#each offered as sentence (sentence.start)}
+				<li>
+					<button
+						class="line-clamp-2 w-full rounded-lg px-2 py-2.5 text-left hover:bg-raised"
+						onclick={() => {
+							close();
+							onsentence(sentence);
+						}}
+					>
+						{sentence.text}
+					</button>
+				</li>
+			{:else}
+				<li class="text-sm text-soft">No sentence begins on this page.</li>
+			{/each}
+		</ul>
 	{/if}
 
-	{#if !store.loaded}
+	{#if !store.loaded && store.list.length === 0}
 		{#if !store.error && !store.offline}
 			<p class="text-soft" role="status">Loading…</p>
 		{/if}
@@ -165,7 +171,9 @@
 		<ul aria-label={title}>
 			{#each store.list as a (a.id)}
 				<li data-id={a.id} class="border-t border-line py-3">
-					<p id="about-{a.id}" class="text-sm text-soft">{heading(a)}</p>
+					<p id="about-{a.id}" class="text-sm text-soft">
+						{heading(a)}{store.waiting.has(a.id) ? ' · Waiting to be sent' : ''}
+					</p>
 					{#if a.anchor?.quote}
 						<blockquote class="quote line-clamp-4" data-colour={a.colour}>
 							{a.anchor.quote}
@@ -206,30 +214,28 @@
 						>
 							{looking === a.id ? 'Looking…' : 'Go to'}
 						</button>
-						{#if !store.offline}
-							{#if editing !== a.id}
-								<button class="button" aria-describedby="about-{a.id}" onclick={() => start(a)}>
-									{a.note ? 'Edit note' : 'Add note'}
-								</button>
-							{/if}
-							{#if a.colour}
-								<select
-									class="field"
-									aria-label="Highlight colour"
-									aria-describedby="about-{a.id}"
-									value={a.colour}
-									onchange={(event) =>
-										store.change(a.id, { colour: event.currentTarget.value as Colour })}
-								>
-									{#each COLOURS as [colour, label] (colour)}
-										<option value={colour}>{label}</option>
-									{/each}
-								</select>
-							{/if}
-							<button class="button" aria-describedby="about-{a.id}" onclick={() => remove(a)}>
-								Remove
+						{#if editing !== a.id}
+							<button class="button" aria-describedby="about-{a.id}" onclick={() => start(a)}>
+								{a.note ? 'Edit note' : 'Add note'}
 							</button>
 						{/if}
+						{#if a.colour}
+							<select
+								class="field"
+								aria-label="Highlight colour"
+								aria-describedby="about-{a.id}"
+								value={a.colour}
+								onchange={(event) =>
+									store.change(a.id, { colour: event.currentTarget.value as Colour })}
+							>
+								{#each COLOURS as [colour, label] (colour)}
+									<option value={colour}>{label}</option>
+								{/each}
+							</select>
+						{/if}
+						<button class="button" aria-describedby="about-{a.id}" onclick={() => remove(a)}>
+							Remove
+						</button>
 					</div>
 				</li>
 			{/each}

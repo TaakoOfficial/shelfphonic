@@ -434,8 +434,10 @@ async fn a_downloaded_episode_can_be_converted() {
     let (podcast, _, one) = show(&server, &host).await;
     let start = format!("/api/items/{podcast}/play/{one}");
     let forced = play_request(json!({ "forceTranscode": true }));
-    // Without a copy there is nothing to convert.
-    assert_eq!(status(&server, Method::POST, &start, &server.admin, Some(forced.clone())).await, 400);
+    // Without a copy it is converted as it is read from the publisher.
+    let session = server.app(Method::POST, &start, &server.admin, Some(forced.clone())).await.ok();
+    assert!((session["duration"].as_f64().unwrap() - 24.0).abs() < 1.0, "{}", session["duration"]);
+    playable(&server, &session, 3, 24.0).await;
 
     assert_eq!(server.post(&format!("/episodes/{one}/download"), json!({})).await.status, 202);
     wait_for_download(&server, &one, "done").await;

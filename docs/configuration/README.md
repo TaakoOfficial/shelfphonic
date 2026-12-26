@@ -11,7 +11,7 @@ the browser.
 | `SHELFPHONIC_BACKUP_INTERVAL_HOURS` | `0` | Hours between [verified database snapshots](../installation/README.md#scheduled-backups), 1 to 8760. Zero disables the schedule. |
 | `SHELFPHONIC_BACKUP_KEEP` | `7` | Number of scheduled snapshots to keep, 1 to 365. Older copies are removed after the next successful backup. |
 | `SHELFPHONIC_BACKUP_COPY_DIR` | none | An existing folder that gets an [encrypted copy](../installation/README.md#encrypted-copies-in-a-second-folder) of each scheduled snapshot. |
-| `SHELFPHONIC_BACKUP_RECIPIENT` | none | The age public key the copies are encrypted to. Set together with a folder or a bucket. |
+| `SHELFPHONIC_BACKUP_RECIPIENT` | none | The age public key the copies are encrypted to. Needed for a folder, a bucket, or a [WebDAV folder](../installation/README.md#encrypted-copies-in-a-webdav-folder), which is set in the web interface. |
 | `SHELFPHONIC_BACKUP_S3_ENDPOINT` | none | The S3 server that gets an [encrypted copy](../installation/README.md#encrypted-copies-in-an-s3-bucket) of each scheduled snapshot. Set with the bucket and both keys. |
 | `SHELFPHONIC_BACKUP_S3_BUCKET` | none | The bucket. |
 | `SHELFPHONIC_BACKUP_S3_PREFIX` | none | A folder in the bucket. |
@@ -48,7 +48,8 @@ the browser.
 | `SHELFPHONIC_WATCH_DELAY` | `30` | Seconds a library folder must be quiet after a change before it is scanned, up to 3600. A folder that never goes quiet is scanned after ten times this. `0` turns watching off. |
 | `SHELFPHONIC_MAX_TRANSCODES` | `4` | Audio files converted at once for browsers that can't play them, up to 64. Each uses about one FFmpeg process. `0` turns converting off. |
 | `SHELFPHONIC_FFPROBE`, `SHELFPHONIC_FFMPEG` | `ffprobe`, `ffmpeg` | Where to find FFmpeg |
-| `SHELFPHONIC_TOOL_SANDBOX` | `true` | On Linux, shuts FFmpeg and FFprobe off from other files, the network and new processes, as far as the kernel allows; the log says at start how far that is. Limits on time and memory stay when this is `false`. See [ADR 0024](../decisions/0024-media-tool-launcher.md). |
+| `SHELFPHONIC_PDFTOPPM` | `pdftoppm` | Where to find Poppler's `pdftoppm`, which draws the cover of a PDF book that has none. Without it such books have no cover, and the log says so at start. See [ADR 0026](../decisions/0026-ebook-details.md#pdf-covers). |
+| `SHELFPHONIC_TOOL_SANDBOX` | `true` | On Linux, shuts FFmpeg, FFprobe and pdftoppm off from other files, the network and new processes, as far as the kernel allows; the log says at start how far that is. Limits on time and memory stay when this is `false`. See [ADR 0024](../decisions/0024-media-tool-launcher.md). |
 | `SHELFPHONIC_LOG` | `info` | Level, or a filter such as `info,shelfphonic_server=debug` |
 | `SHELFPHONIC_LOG_FORMAT` | `text` | `text` or `json` |
 
@@ -174,6 +175,7 @@ to Shelfphonic does not open it.
 | `shelfphonic_backup_last_success_timestamp_seconds` | Unix time when the latest verified scheduled snapshot began, zero until one is known |
 | `shelfphonic_backup_copy_last_success_timestamp_seconds` | Unix time of the snapshot in the latest encrypted copy, zero until one is known |
 | `shelfphonic_backup_upload_last_success_timestamp_seconds` | The same for the latest copy in the backup bucket |
+| `shelfphonic_backup_webdav_last_success_timestamp_seconds` | The same for the latest copy in the WebDAV folder |
 | `shelfphonic_backup_failures_total` | Scheduled backup and retention failures since startup |
 | `shelfphonic_start_time_seconds`, `shelfphonic_build_info` | When it started, and which version |
 

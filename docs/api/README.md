@@ -75,7 +75,14 @@ permission. `GET`, `PUT` and `DELETE` on `…/editions/{id}/reading` hold the pl
 for listening.
 
 **Bookmarks.** `GET /api/v1/editions/{id}/bookmarks`, and `PUT` or `DELETE` on
-`…/bookmarks/{seconds}`. There is one to each second of a recording.
+`…/bookmarks/{seconds}`. There is one to each second of a recording. For a change made a while
+ago, send `age_ms` and, for a rename, `base` (the old name); a delete can name what it saw with
+`seen`.
+
+**Highlights and notes.** `…/editions/{id}/annotations` lists and adds them; `…/{annotation}`
+changes and removes. `GET /api/v1/annotations` searches them across books. To send changes made
+offline, choose the `id` when adding, send `base_note` with a new `note`, and `seen` (the
+`updated_at` last seen) when deleting. See [ADR 0034](../decisions/0034-annotations.md).
 
 **Lists.** `/api/v1/lists` holds collections and playlists; `kind` and `library` filter it. An
 entry is an edition id. To reorder, `PATCH` the list with all its `edition_ids` in the new order.

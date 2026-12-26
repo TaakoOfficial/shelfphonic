@@ -4,20 +4,29 @@
 	import { api, messageOf, ok, type Goals } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { count } from '#lib/format.ts';
-	import { booksInYear, daysMet, goalOf, minutesOn } from '#lib/goals.ts';
+	import {
+		asListened,
+		booksInYear,
+		daysMet,
+		goalOf,
+		minutesOn,
+		readingStreaks
+	} from '#lib/goals.ts';
 
 	interface Props {
 		goals: Goals;
 		days: { day: string; listened_ms: number }[];
+		readDays: { day: string; read_ms: number }[];
 		finishedAt: number[];
 		/** `YYYY-MM-DD`, here. */
 		today: string;
 	}
-	let { goals, days, finishedAt, today }: Props = $props();
+	let { goals, days, readDays, finishedAt, today }: Props = $props();
 
 	let saved = $state.raw(untrack(() => goals));
 	let books = $state(untrack(() => goals.books_per_year?.toString() ?? ''));
 	let minutes = $state(untrack(() => goals.minutes_per_day?.toString() ?? ''));
+	let reading = $state(untrack(() => goals.reading_minutes_per_day?.toString() ?? ''));
 	let editing = $state(false);
 	let busy = $state(false);
 	let problem = $state('');
@@ -26,7 +35,7 @@
 	const year = $derived(today.slice(0, 4));
 	const shown = $derived.by(() => {
 		const list: { name: string; value: number; target: number; text: string; note: string }[] = [];
-		const { books_per_year, minutes_per_day } = saved;
+		const { books_per_year, minutes_per_day, reading_minutes_per_day } = saved;
 		if (books_per_year) {
 			const done = booksInYear(finishedAt, today);
 			list.push({
@@ -48,6 +57,18 @@
 				note: `${done >= minutes_per_day ? 'Reached. ' : ''}Reached on ${daysMet(days, today, minutes_per_day)} of the last 7 days.`
 			});
 		}
+		if (reading_minutes_per_day) {
+			const read = asListened(readDays);
+			const done = minutesOn(read, today);
+			const { current, longest } = readingStreaks(readDays, today, reading_minutes_per_day);
+			list.push({
+				name: 'Reading today',
+				value: done,
+				target: reading_minutes_per_day,
+				text: `${done.toLocaleString()} of ${count(reading_minutes_per_day, 'minute')}`,
+				note: `${done >= reading_minutes_per_day ? 'Reached. ' : ''}Reached on ${daysMet(read, today, reading_minutes_per_day)} of the last 7 days. Streak: ${count(current, 'day')}, longest ${count(longest, 'day')}.`
+			});
+		}
 		return list;
 	});
 
@@ -56,14 +77,20 @@
 		said = '';
 		const books_per_year = goalOf(books, 1000);
 		const minutes_per_day = goalOf(minutes, 1440);
-		if (books_per_year === undefined || minutes_per_day === undefined) {
+		const reading_minutes_per_day = goalOf(reading, 1440);
+		if (
+			books_per_year === undefined ||
+			minutes_per_day === undefined ||
+			reading_minutes_per_day === undefined
+		) {
 			problem = 'Books are a whole number from 1 to 1,000, and minutes from 1 to 1,440.';
 			return;
 		}
 		busy = true;
 		problem = '';
 		try {
-			saved = await ok(api.PUT('/api/v1/goals', { body: { books_per_year, minutes_per_day } }));
+			const body = { books_per_year, minutes_per_day, reading_minutes_per_day };
+			saved = await ok(api.PUT('/api/v1/goals', { body }));
 			editing = false;
 			said = 'Goals saved.';
 		} catch (error) {
@@ -100,7 +127,8 @@
 		</ul>
 	{:else if !editing}
 		<p class="mt-2 text-soft">
-			Aim for a number of books a year, or some listening each day. Only you see your goals.
+			Aim for a number of books a year, or some reading or listening each day. Only you see your
+			goals.
 		</p>
 	{/if}
 	<p class="sr-only" role="status">{said}</p>
@@ -115,9 +143,14 @@
 				Minutes of listening a day
 				<input class="field mt-1 w-full" inputmode="numeric" bind:value={minutes} />
 			</label>
+			<label class="text-sm text-soft">
+				Minutes of reading a day
+				<input class="field mt-1 w-full" inputmode="numeric" bind:value={reading} />
+			</label>
 			<p class="text-sm text-soft">
 				Leave one empty for no goal. A book counts in the year you first finished it, read or heard.
-				Time spent reading isn't recorded, so daily goals are for listening.
+				Reading counts in this web reader while you turn pages or scroll, not while a book is only
+				left open.
 			</p>
 			{#if problem}<Notice>{problem}</Notice>{/if}
 			<button class="button button-main justify-self-start" disabled={busy}>Save goals</button>

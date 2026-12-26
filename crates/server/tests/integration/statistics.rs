@@ -24,7 +24,7 @@ async fn statistics_are_each_persons_own() {
     let empty = server.send(Method::GET, "/statistics?today=2026-03-10", &reader, None).await.ok();
     assert_eq!(
         empty,
-        json!({ "days": [], "streaks": { "current": 0, "longest": 0 }, "finished_at": [], "finished": [],
+        json!({ "days": [], "read_days": [], "streaks": { "current": 0, "longest": 0 }, "finished_at": [], "finished": [],
                 "authors": [], "narrators": [] })
     );
 

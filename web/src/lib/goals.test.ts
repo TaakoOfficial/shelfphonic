@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { booksInYear, daysMet, goalOf, minutesOn } from './goals.ts';
+import { booksInYear, daysMet, goalOf, minutesOn, readingStreaks } from './goals.ts';
 
 const days = [
 	{ day: '2025-12-28', listened_ms: 3_600_000 },
@@ -26,6 +26,16 @@ describe('goals', () => {
 		expect(daysMet(days, '2026-01-02', 30)).toBe(3);
 		expect(daysMet(days, '2026-01-02', 40)).toBe(2);
 		expect(daysMet(days, '2026-01-09', 30)).toBe(0);
+	});
+
+	it('counts reading streaks by the goal, which today need not have reached yet', () => {
+		const read = days.map((d) => ({ day: d.day, read_ms: d.listened_ms }));
+		// 31 December, 1 January (a little short of 30 minutes), 2 January.
+		expect(readingStreaks(read, '2026-01-02', 29)).toEqual({ current: 3, longest: 3 });
+		expect(readingStreaks(read, '2026-01-02', 30)).toEqual({ current: 1, longest: 1 });
+		expect(readingStreaks(read, '2026-01-03', 29)).toEqual({ current: 3, longest: 3 });
+		expect(readingStreaks(read, '2026-01-04', 29)).toEqual({ current: 0, longest: 3 });
+		expect(readingStreaks([], '2026-01-04', 1)).toEqual({ current: 0, longest: 0 });
 	});
 
 	it('reads a goal from a field', () => {

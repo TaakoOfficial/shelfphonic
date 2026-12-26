@@ -8,7 +8,7 @@ use serde::Serialize;
 use sysinfo::{Disks, ProcessesToUpdate, System};
 use utoipa::ToSchema;
 
-use super::lock;
+use super::{cgroup, lock};
 
 /// A network drive that has gone away can hold up the system's own answer.
 const DISKS: Duration = Duration::from_secs(5);
@@ -25,6 +25,13 @@ pub struct Machine {
     pub server_memory_bytes: Option<u64>,
     /// Percent of one processor that the server itself used over the last interval.
     pub server_cpu_percent: Option<f32>,
+    /// Processors the container is limited to, such as 1.5. Only on Linux, and only when it is
+    /// fewer than the machine has. The figures above are of the whole machine.
+    pub container_processors: Option<f64>,
+    /// The container's memory limit, when it is less than the machine has.
+    pub container_memory_limit_bytes: Option<u64>,
+    /// Memory counted against that limit, without file caches that can be dropped.
+    pub container_memory_used_bytes: Option<u64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -64,6 +71,9 @@ fn read(readings: &mut Readings) -> Machine {
     let measured = readings.times > 1;
     let process = own.and_then(|pid| system.process(pid));
     let total = Some(system.total_memory()).filter(|&total| total > 0);
+    let container =
+        if cfg!(target_os = "linux") { cgroup::read(Path::new("/")) } else { cgroup::Limits::default() };
+    let memory_limit = container.memory_bytes.filter(|&limit| total.is_none_or(|total| limit < total));
     Machine {
         cpu_percent: (measured && !system.cpus().is_empty()).then(|| system.global_cpu_usage()),
         processors: Some(system.cpus().len() as u64).filter(|&n| n > 0),
@@ -71,6 +81,11 @@ fn read(readings: &mut Readings) -> Machine {
         memory_total_bytes: total,
         server_memory_bytes: process.map(sysinfo::Process::memory).filter(|&bytes| bytes > 0),
         server_cpu_percent: process.map(sysinfo::Process::cpu_usage).filter(|_| measured),
+        container_processors: container
+            .processors
+            .filter(|&limit| system.cpus().is_empty() || limit < system.cpus().len() as f64),
+        container_memory_used_bytes: memory_limit.and(container.memory_used_bytes),
+        container_memory_limit_bytes: memory_limit,
     }
 }
 

@@ -64,6 +64,8 @@ for Continue listening and reading. See
 
 **History.** `listening_sessions` has a row for each stretch of listening, in an app or in the
 web player: how long, from where to where, and on which device. `bookmarks` holds a title for a second of an edition.
+`annotations` holds highlights, notes and page bookmarks; `annotation_removals` and
+`bookmark_removals` remember what was removed, so that a late request does not bring it back.
 
 **Two-step sign-in.** `totp` holds an account's authenticator secret, encrypted, with the last
 time step used and the count of wrong codes; `recovery_codes` holds hashes. See
@@ -88,4 +90,4 @@ and `instance_transfer` the bytes sent each month. See
 [ADR 0043](../decisions/0043-hosting-management.md).
 
 Planned tables, not present: `provider_credentials`, `cache_entries`
-(Phase 3); `annotations` (Phase 4).
+(Phase 3).

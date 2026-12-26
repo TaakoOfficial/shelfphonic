@@ -9,10 +9,8 @@ use serde_json::{Value, to_string};
 use sqlx::FromRow;
 
 use super::download::file_name;
-use super::{NoteBlock, folder, no_episode, stored_notes};
-use crate::App;
+use super::{NoteBlock, no_episode, stored_notes};
 use crate::auth::{Auth, Viewer};
-use crate::catalog::FileLocation;
 use crate::db::{Db, now_ms};
 use crate::error::{AppError, Result};
 use crate::listening::utc_day;
@@ -284,28 +282,6 @@ pub async fn streaming(db: &Db, auth: &Auth, id: &str) -> Result<Option<(Viewer,
     let viewer = auth.viewer_of(&sign_in).await?.ok_or_else(ended)?;
     let session = open(db, &viewer, id).await?.ok_or_else(ended)?;
     Ok(Some((viewer, session)))
-}
-
-/// The server's own copy of an episode, if it has one.
-pub async fn copy(app: &App, episode: &Episode) -> Result<Option<FileLocation>> {
-    let kept: bool = db::query_scalar("SELECT download = 'done' FROM episodes WHERE id = ?")
-        .bind(&episode.id)
-        .fetch_optional(&app.db.read)
-        .await?
-        .ok_or_else(no_episode)?;
-    let root = folder(&app.config, &episode.podcast_id);
-    let name = episode.file_name();
-    // A restored backup may name copies that are not there.
-    if !kept || !tokio::fs::try_exists(root.join(&name)).await.unwrap_or(false) {
-        return Ok(None);
-    }
-    Ok(Some(FileLocation {
-        location_id: String::new(),
-        provider: "local".into(),
-        root: root.to_string_lossy().into_owned(),
-        format: name.rsplit_once('.').map_or("", |(_, ending)| ending).to_owned(),
-        path: name,
-    }))
 }
 
 /// Milliseconds the viewer has listened to each podcast.

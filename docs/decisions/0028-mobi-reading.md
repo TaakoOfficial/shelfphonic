@@ -20,10 +20,16 @@ protected.
 **Places.** As in an EPUB. KOReader shares only how far through the book, and Audiobookshelf apps
 can't exchange places in these formats.
 
-**Not covered.** HUFF/CDIC compression, which Amazon's own tools can use: such a book is refused
-with a message saying so. There was no tool at hand to make one to test with. Embedded fonts are
-not used.
+**HUFF/CDIC** (added December 2026), which Amazon's own tools can use, is read too, with a
+decoder of our own. Its tables are the book's, so they are held to bounds: at most 512 records of
+tables, 262,144 phrases, 16 MiB of dictionary and 16 MiB of phrases that had to be unpacked,
+phrases at most 32 deep and never made of themselves, 64 KiB from any one text record (and 32 MB
+in all, as for the other layouts) and 67 million codes decoded in one reading.
+
+**Not covered.** Embedded fonts are not used.
 
 **Checked with.** Books written for the purpose and converted by Calibre 9.21 to the older,
-combined, uncompressed and AZW3 layouts. Small ones are kept as test files. None from Amazon or
-KindleGen has been tried.
+combined, uncompressed and AZW3 layouts. Small ones are kept as test files. No tool at hand writes
+HUFF/CDIC, so the tests repack those books with a writer of their own, and once, by hand, its
+output was read back byte for byte with KindleUnpack's decoder (December 2026). **No book made by
+Amazon or KindleGen, HUFF/CDIC or otherwise, has been tried.**

@@ -13,7 +13,7 @@ pub async fn get(State(app): State<Shared>, viewer: Viewer) -> Result<Private<Go
 
 /// Set or remove your goals
 ///
-/// Both are replaced: one left out or null is removed.
+/// All are replaced: one left out or null is removed.
 #[utoipa::path(put, path = "/goals", tag = "goals", request_body = Goals,
     responses((status = 200, body = Goals), (status = 422, body = ErrorBody)))]
 pub async fn set(

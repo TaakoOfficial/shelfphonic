@@ -30,8 +30,13 @@ A source whose size or time differs from the last scan is refused: a scan comes 
 
 **One M4B.** Each file is decoded to PCM, the server pipes it into one AAC encoder, and a last
 step puts the audio, chapters, details and cover into the container without encoding again. The
-chapters are placed by the measured length of each file, not by what its header claims. Loudness
-normalisation is FFmpeg's `loudnorm` in one pass (I=-18, TP=-2, LRA=11).
+chapters are placed by the measured length of each file, not by what its header claims. 
+
+**Loudness** normalisation is FFmpeg's `loudnorm` in two passes (I=-18, TP=-2, LRA=11). The first
+decodes the whole book and only measures it; the second is given those numbers and asked for one
+linear gain. FFmpeg falls back to adjusting as it goes when that gain would break the peak limit,
+or the book's range is wider than 11 LU. A silent book is left as it is. Measuring means the book
+is decoded twice.
 
 **Details in copies.** Each file is copied without encoding again, with tags, its own chapters and
 the cover where the format holds them. Bare AAC moves into an M4A.
@@ -89,9 +94,29 @@ database. Duplicates are files with the same scan fingerprint, or the same hash 
 among books the viewer can see. Damage and exact doubles need *Check the files*, which decodes
 every file to the end and hashes it.
 
+## Places follow the audio
+
+A place is a time in the book, so changing the order of the files would leave it pointing at other
+audio. Whenever the files of an edition change (a saved order, *Restore from the files*, or a
+scan), the old and new lists of files and lengths are recorded in `track_moves` and, in the same
+transaction, every account's progress, listening history and bookmarks are moved to where their
+audio now is. Progress keeps its time of update, so moving it does not count as a newer action.
+Two bookmarks that land on the same second are kept a second apart.
+
+A player may report a time it measured in the old order. Each edition has a `layout` number that
+goes up with every change; a player that sends the one it used is translated exactly. Otherwise
+the server goes by when the listening happened, or when the app's session began: a session keeps
+the order of tracks it was given until it ends.
+
+A file is followed by what it contains, then by its path. A position in a file that is gone, or
+whose length changed, keeps its distance from the file before it.
+
 ## What is not covered
 
-- Saved places and bookmarks are times in the book. They are not moved when tracks are reordered.
+- An app that starts listening after a change, from a copy it downloaded before, sends times in
+  the old order that nothing marks as such.
+- Regrouping folders so that a book becomes a different edition does not carry places across.
+- Chapters that are locked are not moved by a scan.
 - Made files are never removed unless somebody asks. A folder that was moved deeper, or whose
   marker was deleted, is no longer found.
 - Ogg, Opus and WAV copies get no cover.

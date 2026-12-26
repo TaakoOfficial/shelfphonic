@@ -22,6 +22,7 @@ use crate::auth::Viewer;
 use crate::catalog::{EditionKind, EditionStatus, parse_locks, push_scope};
 use crate::db::now_ms;
 use crate::error::{AppError, Result};
+use crate::moves;
 
 /// Marks of an edition whose chapters or track order a person chose.
 pub const CHAPTERS: &str = "chapters";
@@ -370,7 +371,9 @@ pub async fn save_order(app: &App, viewer: &Viewer, edition_id: &str, input: Tra
     let files: Vec<(&str, i64)> =
         book.files.iter().map(|f| (f.id.as_str(), f.duration_ms.unwrap_or(0))).collect();
     let chapters = follow_files(&book.chapters, &files, &order);
+    let old = moves::layout(&mut tx, edition_id).await?;
     write_order(&mut tx, edition_id, &order).await?;
+    moves::apply(&mut tx, edition_id, &old).await?;
     write_chapters(&mut tx, edition_id, &chapters).await?;
     set_locks(&mut tx, edition_id, &[TRACK_ORDER], &[]).await?;
     tx.commit().await?;

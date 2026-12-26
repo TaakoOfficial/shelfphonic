@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use shelfphonic_media::MediaError;
 use shelfphonic_media::audio::{
-    AudioTools, BYTES_PER_SAMPLE, Container, Encode, Mux, SAMPLE_RATE, metadata_chapters,
+    AudioTools, BYTES_PER_SAMPLE, Container, Encode, Loudness, Mux, SAMPLE_RATE, metadata_chapters,
 };
 use shelfphonic_media::cover::{self, CoverSize};
 use shelfphonic_media::launcher::ToolChild;
@@ -24,6 +24,7 @@ use super::{
 };
 use crate::App;
 use crate::error::AppError;
+use crate::moves;
 use crate::scanner::{ReadFile, build_chapters, order_tracks};
 
 /// How long a tool may go without producing or taking anything.
@@ -399,6 +400,47 @@ fn measured(position: i64, before: &[i64], lengths: &[i64], after: &[i64]) -> i6
     after[index] + (position - before[index]).clamp(0, lengths[index])
 }
 
+/// Decodes every file of the book, one after another, into a tool, and returns how long each
+/// really was. `heard` is told how far into the book it has got.
+async fn feed_book(
+    app: &App,
+    book: &Loaded,
+    tools: &AudioTools,
+    channels: u8,
+    mut into: impl AsyncWriteExt + Unpin,
+    mut heard: impl FnMut(i64),
+) -> Result<Vec<i64>, Failure> {
+    let mut lengths = Vec::new();
+    for (file, start) in book.files.iter().zip(book.offsets()) {
+        let (path, _) = source(app, book, file).await?;
+        lengths.push(feed(tools, &path, file, channels, &mut into, |ms| heard(start + ms)).await?);
+    }
+    // Dropping it here tells the tool that the book has ended.
+    Ok(lengths)
+}
+
+/// The first pass of loudness normalisation. `None` for a book with nothing to measure.
+async fn measure(
+    app: &App,
+    book: &Loaded,
+    tools: &AudioTools,
+    channels: u8,
+    progress: &Progress,
+) -> Result<Option<Loudness>, Failure> {
+    let total = book.duration_ms();
+    let mut meter =
+        tools.measure(channels, total as u64).map_err(|_| fail("FFmpeg could not be started."))?;
+    let report = said(&mut meter);
+    let input = meter.stdin.take().ok_or_else(|| fail("FFmpeg could not be started."))?;
+    feed_book(app, book, tools, channels, input, |ms| progress.set(ms, total, 0, 450)).await?;
+    let measured = ended(&mut meter).await?;
+    let report = report.await.unwrap_or_default();
+    measured.then(|| Loudness::from_report(&report)).flatten().ok_or_else(|| {
+        tracing::warn!(why = report, "cannot measure loudness");
+        fail("The loudness of the book could not be measured.")
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn combine(
     app: &App,
@@ -416,31 +458,26 @@ async fn combine(
     }
     let channels = book.files.iter().map(|f| f.channels.unwrap_or(2).clamp(1, 2)).max().unwrap_or(2) as u8;
     let bitrate_kbps = job.options.bitrate_kbps.unwrap_or(64 * u32::from(channels));
-    let settings =
-        Encode { channels, bitrate_kbps, normalise: job.options.normalise, length_ms: total as u64 };
+    let offsets_before = book.offsets();
+    // Loudness takes a pass over the whole book to measure it before the one that encodes.
+    let (loudness, from) = if job.options.normalise {
+        (measure(app, book, tools, channels, progress).await?, 450)
+    } else {
+        (None, 0)
+    };
+    let settings = Encode { channels, bitrate_kbps, loudness, length_ms: total as u64 };
     // Twice what the bitrate comes to, so that only a runaway is stopped.
     let most = (total as u64 / 1000 + 60) * u64::from(bitrate_kbps) * 250 + EXTRA;
 
     let mut encoder = tools.encode(settings).map_err(|_| fail("FFmpeg could not be started."))?;
     let errors = said(&mut encoder);
-    let (Some(mut input), Some(mut output)) = (encoder.stdin.take(), encoder.stdout.take()) else {
+    let (Some(input), Some(mut output)) = (encoder.stdin.take(), encoder.stdout.take()) else {
         return Err(fail("FFmpeg could not be started."));
     };
     let audio = work.join("audio.aac");
     let mut encoded = tokio::fs::File::create_new(&audio).await.map_err(unwritable)?;
 
-    let offsets_before = book.offsets();
-    let feeding = async {
-        let mut lengths = Vec::new();
-        for (file, &start) in book.files.iter().zip(&offsets_before) {
-            let (path, _) = source(app, book, file).await?;
-            let heard = |ms| progress.set(start + ms, total, 0, 900);
-            lengths.push(feed(tools, &path, file, channels, &mut input, heard).await?);
-        }
-        // Closing it tells the encoder that the book has ended.
-        drop(input);
-        Ok::<_, Failure>(lengths)
-    };
+    let feeding = feed_book(app, book, tools, channels, input, |ms| progress.set(ms, total, from, 900));
     let collecting = async {
         let mut piece = vec![0; CHUNK];
         let mut size = 0u64;
@@ -667,7 +704,9 @@ async fn restore(app: &App, kind: AudioJobKind, book: &Loaded, progress: &Progre
         } else {
             marks(&files)
         };
+        let old = moves::layout(&mut tx, &now.edition_id).await?;
         write_order(&mut tx, &now.edition_id, &order).await?;
+        moves::apply(&mut tx, &now.edition_id, &old).await?;
         write_chapters(&mut tx, &now.edition_id, &chapters).await?;
         set_locks(&mut tx, &now.edition_id, &[], &[TRACK_ORDER]).await?;
     } else {

@@ -1,13 +1,16 @@
 //! The one way a media tool is started. FFmpeg and FFprobe read files that may have been made
 //! to attack them, so each gets an empty environment and an empty folder to stand in. On Unix
 //! it also gets limits on memory, CPU time and writing, and on Linux it can open nothing but
-//! the file it was asked about. See docs/decisions/0024-media-tool-launcher.md.
+//! the file it was asked about. On Windows a Job Object limits the memory of the tool and what
+//! it starts, and the server watches the size of a file being put together.
+//! See docs/decisions/0024-media-tool-launcher.md.
 
 #[cfg(unix)]
 mod confine;
 
 use std::ffi::OsString;
 use std::io;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 
@@ -22,14 +25,45 @@ pub const RUNNER_ARG: &str = "__run-media-tool";
 /// What a tool stopped by `launcher::run` before it began exits with.
 pub const NOT_STARTED: i32 = 126;
 
+/// A tool ready to be given its arguments, with the limits that are put on it as it starts.
+/// Start it with [`ToolChild::spawn`]: the command alone carries none of them on Windows.
+pub struct ToolCommand {
+    command: Command,
+    #[cfg(windows)]
+    memory: u64,
+    /// A file that is being put together, and the most it may grow to.
+    #[cfg(windows)]
+    ceiling: Option<(PathBuf, u64)>,
+}
+
+impl Deref for ToolCommand {
+    type Target = Command;
+
+    fn deref(&self) -> &Command {
+        &self.command
+    }
+}
+
+impl DerefMut for ToolCommand {
+    fn deref_mut(&mut self) -> &mut Command {
+        &mut self.command
+    }
+}
+
+/// How often the size of a file being written is looked at, where the system can't limit it.
+#[cfg(windows)]
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// Owns the tool until it exits or its caller stops waiting. A Windows package manager
 /// may put a forwarding executable on PATH. Killing only that process leaves the actual
 /// decoder running, holding the output pipes open even after a timeout.
 pub struct ToolChild {
-    #[cfg(windows)]
-    child: Box<dyn process_wrap::tokio::ChildWrapper>,
-    #[cfg(not(windows))]
     child: tokio::process::Child,
+    /// The Job Object. Closing it ends everything the tool started.
+    #[cfg(windows)]
+    group: processkit::ProcessGroup,
+    #[cfg(windows)]
+    ceiling: Option<(PathBuf, u64)>,
     /// Only for a command that was given a pipe to read from.
     pub stdin: Option<ChildStdin>,
     pub stdout: Option<ChildStdout>,
@@ -37,21 +71,30 @@ pub struct ToolChild {
 }
 
 impl ToolChild {
-    pub fn spawn(command: Command) -> io::Result<Self> {
+    pub fn spawn(tool: ToolCommand) -> io::Result<Self> {
+        let mut command = tool.command;
         #[cfg(windows)]
-        {
-            use process_wrap::tokio::{CommandWrap, JobObject, KillOnDrop};
-            let mut child = CommandWrap::from(command).wrap(KillOnDrop).wrap(JobObject).spawn()?;
-            let stdin = child.stdin().take();
-            Ok(Self { stdin, stdout: child.stdout().take(), stderr: child.stderr().take(), child })
-        }
+        let (group, mut child) = {
+            let options = processkit::ProcessGroupOptions::default().max_memory(tool.memory);
+            // Fails, and starts nothing, if the limit can't be set.
+            let group = processkit::ProcessGroup::with_options(options).map_err(io::Error::other)?;
+            // Started suspended, so that nothing runs before it is in the job.
+            command.kill_on_drop(true);
+            let child = group.spawn(command).map_err(io::Error::other)?;
+            (group, child)
+        };
         #[cfg(not(windows))]
-        {
-            let mut command = command;
-            let mut child = command.kill_on_drop(true).spawn()?;
-            let stdin = child.stdin.take();
-            Ok(Self { stdin, stdout: child.stdout.take(), stderr: child.stderr.take(), child })
-        }
+        let mut child = command.kill_on_drop(true).spawn()?;
+        Ok(Self {
+            stdin: child.stdin.take(),
+            stdout: child.stdout.take(),
+            stderr: child.stderr.take(),
+            child,
+            #[cfg(windows)]
+            group,
+            #[cfg(windows)]
+            ceiling: tool.ceiling,
+        })
     }
 
     /// What the tool writes about its troubles, if it was given a pipe for it.
@@ -59,7 +102,28 @@ impl ToolChild {
         self.stderr.take()
     }
 
+    /// On Windows, also ends a tool whose file grows past its limit, which is an error
+    /// whether it was caught at it or had finished.
     pub async fn wait(&mut self) -> io::Result<ExitStatus> {
+        #[cfg(windows)]
+        if let Some((path, most)) = &self.ceiling {
+            let too_large = || std::fs::metadata(path).is_ok_and(|m| m.len() > *most);
+            let refused = || io::Error::new(io::ErrorKind::FileTooLarge, "the file grew past its size limit");
+            loop {
+                tokio::select! {
+                    status = self.child.wait() => {
+                        return if too_large() { Err(refused()) } else { status };
+                    }
+                    () = tokio::time::sleep(LOOK_EVERY) => {
+                        if too_large() {
+                            self.group.kill_all().map_err(io::Error::other)?;
+                            self.child.wait().await?;
+                            return Err(refused());
+                        }
+                    }
+                }
+            }
+        }
         self.child.wait().await
     }
 }
@@ -138,7 +202,7 @@ impl Launcher {
     }
 
     /// A command for `tool`, ready for its arguments. Fails if there is no such program.
-    pub fn command(&self, tool: &str, reach: Reach<'_>, limits: Limits) -> io::Result<Command> {
+    pub fn command(&self, tool: &str, reach: Reach<'_>, limits: Limits) -> io::Result<ToolCommand> {
         let tool = find(tool)?;
         let mut command = match &self.runner {
             Some(runner) if cfg!(unix) => {
@@ -178,7 +242,16 @@ impl Launcher {
         }
         command.envs(GIVEN.iter().copied());
         command.current_dir(&self.work_dir).stdin(Stdio::null()).kill_on_drop(true);
-        Ok(command)
+        Ok(ToolCommand {
+            command,
+            #[cfg(windows)]
+            memory: limits.memory,
+            #[cfg(windows)]
+            ceiling: match reach {
+                Reach::Write { write, most, .. } => Some((write.to_owned(), most)),
+                _ => None,
+            },
+        })
     }
 
     /// What the kernel lets the runner enforce, or None where there is no runner.

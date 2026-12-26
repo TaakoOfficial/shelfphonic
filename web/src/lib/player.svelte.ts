@@ -95,6 +95,27 @@ function setting(name: string, fallback: number): number {
 	return Number(localStorage.getItem(name)) || fallback;
 }
 
+const CANT_PLAY_EPISODE = "This browser can't play this episode.";
+
+/** How long a playlist of segments says its recording is, in milliseconds. */
+export function playlistLength(playlist: string): number {
+	const seconds = [...playlist.matchAll(/^#EXTINF:([0-9.]+),/gm)].reduce(
+		(sum, m) => sum + Number(m[1] ?? 0),
+		0
+	);
+	return Math.round(seconds * 1000);
+}
+
+/**
+ * Has the server measure an episode for converting, which also says whether it can.
+ * Returns its length, or throws with the reason.
+ */
+async function measureForConverting(episodeId: string): Promise<number> {
+	const response = await fetch(`/api/v1/episodes/${episodeId}/hls/output.m3u8`);
+	if (!response.ok) throw toError(await response.json().catch(() => undefined), response.status);
+	return playlistLength(await response.text());
+}
+
 /** Asks for one byte, to learn what the server says is wrong. */
 async function whyNotStreaming(episodeId: string): Promise<string> {
 	const stop = new AbortController();
@@ -103,7 +124,7 @@ async function whyNotStreaming(episodeId: string): Promise<string> {
 			headers: { range: 'bytes=0-0' },
 			signal: stop.signal
 		});
-		if (response.ok) return "This browser can't play this episode.";
+		if (response.ok) return CANT_PLAY_EPISODE;
 		return toError(await response.json().catch(() => undefined), response.status).message;
 	} catch {
 		return "The server can't be reached. Check your connection and try again.";
@@ -165,6 +186,7 @@ class Player {
 		start_ms: number;
 		position_ms: number;
 		listened_ms: number;
+		layout?: number;
 		began_at: number;
 		at: number;
 	} | null = null;
@@ -407,7 +429,9 @@ class Player {
 	#measure() {
 		const seconds = this.#audio.duration;
 		const track = this.#tracks[0];
-		if (!this.episode || !track || !Number.isFinite(seconds) || seconds <= 0) return;
+		// A converted stream is only as long as what has arrived of it.
+		if (this.#converting || !this.episode || !track || !Number.isFinite(seconds) || seconds <= 0)
+			return;
 		this.#measured = track.duration = Math.round(seconds * 1000);
 		this.#tellPosition();
 	}
@@ -556,7 +580,8 @@ class Player {
 		if (this.#converts(track)) {
 			this.#from = Math.round(offset * 1000);
 			this.#pending = null;
-			this.#audio.src = `/api/v1/files/${track.id}/converted?start_ms=${this.#from}${this.#direct ? '&direct=true' : ''}`;
+			const kind = this.episode ? 'episodes' : 'files';
+			this.#audio.src = `/api/v1/${kind}/${track.id}/converted?start_ms=${this.#from}${this.#direct ? '&direct=true' : ''}`;
 		} else {
 			this.#from = 0;
 			this.#pending = offset;
@@ -749,6 +774,7 @@ class Player {
 				position_ms: 0,
 				listened_ms: 0,
 				began_at: now - spent,
+				layout: this.edition?.layout,
 				at: now
 			};
 		}
@@ -763,7 +789,7 @@ class Player {
 		this.#savedAt = Date.now();
 		const place = this.#heardTo ?? this.position;
 		if (this.episode) void outbox.played(current, place, this.#measured, finished);
-		else void outbox.report(current, place, finished);
+		else void outbox.report(current, place, finished, this.edition?.layout);
 		if (this.#stretch && this.#stretch.listened_ms >= 1000) {
 			const { id, of, ...stretch } = this.#stretch;
 			if (this.episode) void outbox.heardEpisode(id, { ...stretch, episode_id: of });
@@ -787,12 +813,38 @@ class Player {
 			return; // Offline: carry on from here.
 		}
 		if (id === this.#current() && latest && latest.updated_at > this.#known) {
+			// That position is in the book's present order, which may not be the one loaded here.
+			if (await this.#reordered()) return;
+			if (id !== this.#current()) return;
 			this.#known = latest.updated_at;
 			this.#heardTo = null;
 			this.#go(latest.position_ms);
 			this.#rewind(latest.updated_at);
 			if (this.playing) this.#start();
 		}
+	}
+
+	/** Reopens the book if its tracks have been reordered since it was opened here. */
+	async #reordered(): Promise<boolean> {
+		const { work, edition } = this;
+		if (!work || !edition) return false;
+		const fresh = await ok(
+			api.GET('/api/v1/works/{id}', { params: { path: { id: work.id } } })
+		).catch(() => null);
+		const now = fresh?.editions.find((e) => e.id === edition.id);
+		if (!now || now.layout === edition.layout || edition !== this.edition) return false;
+		// Stopped without saving: this place must not replace the newer one.
+		this.#audio.pause();
+		this.playing = false;
+		const rest = this.#rest;
+		const listed = this.#listed;
+		const sleep = this.sleep;
+		if ((await this.open(work.id, edition.id)) === 'opened') {
+			this.#rest = rest;
+			this.#listed = listed;
+			this.sleep = sleep;
+		}
+		return true;
 	}
 
 	/** Playback uses a cookie that may have expired. Renew it once, then say what is wrong. */
@@ -822,8 +874,23 @@ class Player {
 		}
 		this.#retried = false;
 		if (this.episode) {
+			if (this.#converts(track)) return this.#giveUp(track);
 			const why = await whyNotStreaming(track.id);
-			if (!moved()) this.#stop(why);
+			if (moved()) return;
+			// The episode is there, so it is the format: have the server convert the sound.
+			// Video is left alone.
+			if (why !== CANT_PLAY_EPISODE || track.format.startsWith('video/')) return this.#stop(why);
+			try {
+				const length = await measureForConverting(track.id);
+				if (moved()) return;
+				this.#measured = track.duration = length;
+			} catch (error) {
+				if (!moved()) this.#stop(`${CANT_PLAY_EPISODE} ${messageOf(error)}`);
+				return;
+			}
+			this.#converting = true;
+			this.loading = this.playing;
+			reload();
 			return;
 		}
 		try {

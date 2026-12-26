@@ -22,7 +22,9 @@ use crate::auth::Viewer;
 use crate::catalog::FileLocation;
 use crate::delivery::serve;
 use crate::error::{AppError, Result};
+use crate::relay::{Relay, RemoteError};
 use crate::streams::{Media, Source as PlayedFrom};
+use crate::transcode::Playable;
 
 /// Streams one person may have open: a few devices, and the requests a player overlaps.
 const EACH: usize = 6;
@@ -81,7 +83,8 @@ struct Source {
     downloaded: bool,
 }
 
-pub async fn stream(app: &App, viewer: &Viewer, episode_id: &str, request: &HeaderMap) -> Result<Response> {
+/// An episode, and the server's copy of it if there is one.
+async fn found(app: &App, episode_id: &str) -> Result<(Source, Option<FileLocation>)> {
     let source: Source = db::query_as(
         "SELECT podcast_id, audio_url, audio_type, download = 'done' AS downloaded FROM episodes WHERE id = ?",
     )
@@ -102,8 +105,52 @@ pub async fn stream(app: &App, viewer: &Viewer, episode_id: &str, request: &Head
                 path: name,
                 format,
             };
-            return serve(app, file, "inline", request).await;
+            return Ok((source, Some(file)));
         }
+    }
+    Ok((source, None))
+}
+
+/// What to convert for a player that can't play an episode: the server's copy, or the
+/// episode where the feed says it is.
+pub async fn playable(app: &App, episode_id: &str) -> Result<Playable> {
+    let (source, copy) = found(app, episode_id).await?;
+    Ok(copy.map_or_else(
+        || Playable::Feed { address: source.audio_url, kind: source.audio_type },
+        Playable::File,
+    ))
+}
+
+/// Offers an episode on this machine for FFmpeg to read, fetched part by part.
+pub async fn relay(app: &App, address: &str) -> Result<Relay> {
+    let limit = app.config.podcast_max_episode_mb.saturating_mul(1024 * 1024);
+    Relay::remote(app.podcasts.outbound.clone(), address, limit).await.map_err(|error| {
+        // As for streaming, nothing here may name the host.
+        let (code, message) = match error {
+            RemoteError::NoRanges => (
+                "cannot_convert",
+                "The podcast's server can't send parts of this episode, which converting needs. \
+                 Download it to the server instead.",
+            ),
+            RemoteError::TooLarge => ("cannot_convert", "This episode is larger than the server takes."),
+            other => {
+                if let RemoteError::Fetch(error) = &other {
+                    tracing::debug!(why = %super::refresh::why(error), "cannot convert an episode");
+                }
+                return AppError::upstream(
+                    "feed_unavailable",
+                    "The episode can't be fetched from the podcast's server. Try again later.",
+                );
+            }
+        };
+        AppError::invalid(code, message)
+    })
+}
+
+pub async fn stream(app: &App, viewer: &Viewer, episode_id: &str, request: &HeaderMap) -> Result<Response> {
+    let (source, copy) = found(app, episode_id).await?;
+    if let Some(file) = copy {
+        return serve(app, file, "inline", request).await;
     }
     let place = place(app, viewer)?;
     let asked: Vec<(&str, &str)> = range(request).map(|r| ("range", r)).into_iter().collect();

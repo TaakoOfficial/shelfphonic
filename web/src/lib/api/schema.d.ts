@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your highlights, notes and bookmarks in every book, newest first */
+        get: operations["annotations_everything"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audio-jobs/{id}": {
         parameters: {
             query?: never;
@@ -166,6 +183,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/email/bounces/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send mail to one of your addresses again after it bounced */
+        post: operations["account_clear_own_bounce"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/email/confirm": {
         parameters: {
             query?: never;
@@ -177,6 +211,23 @@ export interface paths {
         put?: never;
         /** Confirm your email address */
         post: operations["account_confirm_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/email/language": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose the language of your mail */
+        put: operations["account_set_email_language"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -699,6 +750,45 @@ export interface paths {
         get: operations["books_authors"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-destination": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where backup copies are sent */
+        get: operations["backups_get_destination"];
+        /** Send backup copies to a WebDAV folder */
+        put: operations["backups_save_destination"];
+        post?: never;
+        /**
+         * Stop sending to the WebDAV folder
+         * @description What is already there stays.
+         */
+        delete: operations["backups_remove_destination"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-destination/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try writing to the folder */
+        post: operations["backups_test_destination"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1229,6 +1319,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/email/bounce-mailbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Read bounce reports from a mailbox */
+        put: operations["email_save_mailbox"];
+        post?: never;
+        /** Forget the bounce mailbox */
+        delete: operations["email_remove_mailbox"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/email/bounce-mailbox/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look in the bounce mailbox now */
+        post: operations["email_check_mailbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/email/bounces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bounced addresses and the mailbox reports come to */
+        get: operations["email_bounce_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/email/bounces/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send to a bounced address again */
+        post: operations["email_clear_bounce"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/email/test": {
         parameters: {
             query?: never;
@@ -1266,6 +1425,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/episodes/{id}/converted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Play an episode as MP3, converted as it is sent, for a player that can't play it.
+         * @description There are no byte ranges: to seek, ask again from another point. Without a copy on the
+         *     server, the episode is read from the podcast's server, which has to be able to send
+         *     parts of it.
+         */
+        get: operations["podcasts_converted"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/episodes/{id}/download": {
         parameters: {
             query?: never;
@@ -1292,9 +1473,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Play the server's copy of an episode as HLS, converted a few seconds at a time, for a
-         *     player that can't play it.
-         * @description Ask for `output.m3u8`. There is nothing to convert until the server has a copy.
+         * Play an episode as HLS, converted a few seconds at a time, for a player that can't play
+         *     it.
+         * @description Ask for `output.m3u8`. Without a copy on the server, the episode is read from the
+         *     podcast's server, which has to be able to send parts of it.
          */
         get: operations["podcasts_converted_hls"];
         put?: never;
@@ -1507,7 +1689,7 @@ export interface paths {
         put?: never;
         /**
          * Add a font
-         * @description The body is the file itself: TrueType, OpenType or WOFF, 5 MB at most. Ten can be kept.
+         * @description The body is the file itself: TrueType, OpenType, WOFF or WOFF2, 5 MB at most. Ten can be kept.
          */
         post: operations["fonts_add"];
         delete?: never;
@@ -1578,7 +1760,7 @@ export interface paths {
         get: operations["goals_get"];
         /**
          * Set or remove your goals
-         * @description Both are replaced: one left out or null is removed.
+         * @description All are replaced: one left out or null is removed.
          */
         put: operations["goals_set"];
         post?: never;
@@ -2742,6 +2924,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reading-time/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Record time spent reading
+         * @description The web reader's own count of a stretch in which you were turning pages or scrolling.
+         */
+        put: operations["reading_time"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/requests": {
         parameters: {
             query?: never;
@@ -3432,7 +3634,10 @@ export interface components {
         AddEditions: {
             edition_ids: string[];
         };
-        /** @description A place in running text (EPUB, FB2, MOBI, AZW3). */
+        /**
+         * @description A place in words: running text (EPUB, FB2, MOBI, AZW3), or the text of one page of a PDF,
+         *     where `chapter` is the page counted from zero and `chapter_path` is empty.
+         */
         Anchor: {
             /** Format: int64 */
             chapter: number;
@@ -3472,11 +3677,22 @@ export interface components {
         };
         /** @description What can be changed. Leave out what should stay as it is. */
         AnnotationChange: {
+            /**
+             * @description The note that `note` was written over, for a change made without a connection. If the
+             *     note has been changed meanwhile, both are kept.
+             */
+            base_note?: string | null;
             colour?: components["schemas"]["Colour"] | null;
             note?: string | null;
         };
         /** @enum {string} */
         AnnotationKind: "highlight" | "bookmark";
+        AnnotationPage: {
+            /** @description Newest first. */
+            items: components["schemas"]["FoundAnnotation"][];
+            /** @description How many match, on every page together. */
+            total: number;
+        };
         ApiKey: {
             /** Format: int64 */
             created_at: number;
@@ -3579,6 +3795,47 @@ export interface components {
             track_order_locked: boolean;
             work_id: string;
         };
+        BackupDestination: {
+            folder?: components["schemas"]["BackupFolder"] | null;
+            /**
+             * @description Whether the server is set to take scheduled snapshots and has a public key to encrypt
+             *     them to. Without both, nothing can be sent.
+             */
+            ready: boolean;
+        };
+        BackupFolder: {
+            address: string;
+            /**
+             * Format: int64
+             * @description When the snapshot that the newest copy there holds was taken. Null until one was
+             *     sent or found there since the server started.
+             */
+            copied_at?: number | null;
+            /** @description Why the last attempt since the server started failed. */
+            error?: string | null;
+            /** @description Whether a password is stored and can still be read. */
+            has_password: boolean;
+            /** @description Whether old copies are removed there. */
+            prune: boolean;
+            username: string;
+        };
+        BackupFolderInput: {
+            /** @description The folder, which has to exist, such as `https://cloud.example.com/dav/backups`. */
+            address: string;
+            /**
+             * @description Leave out to keep the stored one, which is only done while the address and the user
+             *     name stay as they are.
+             */
+            password?: string | null;
+            prune: boolean;
+            /** @description Left empty, with the password, for a server that asks for neither. */
+            username?: string;
+        };
+        BackupTestResult: {
+            error?: string | null;
+            /** @description A file could be written there and removed again. */
+            ok: boolean;
+        };
         Bandwidth: {
             /** Format: double */
             interval_seconds?: number | null;
@@ -3669,7 +3926,77 @@ export interface components {
             title: string;
         };
         BookmarkTitle: {
+            /**
+             * Format: int64
+             * @description How long ago this was done, for a change sent late. Then a removal made since stands,
+             *     and a name given on another device is kept beside this one.
+             */
+            age_ms?: number | null;
+            /** @description With `age_ms`: the name that was changed, or nothing for a new bookmark. */
+            base?: string | null;
+            /**
+             * Format: int64
+             * @description The `layout` of the edition the second was measured in, if the player has it.
+             */
+            layout?: number | null;
             title: string;
+        };
+        /** @description An address that mail did not reach. */
+        Bounce: {
+            address: string;
+            /** @description Whether nothing more is sent to the address until this is cleared. */
+            blocked: boolean;
+            /** @description The delivery status code, such as `5.1.1`, where one was given. */
+            code?: string | null;
+            /** @description What was said about it. Only administrators are shown this. */
+            detail: string;
+            /** Format: int64 */
+            first_at: number;
+            /** Format: int64 */
+            last_at: number;
+            /**
+             * @description `refused` by the mail server when given the message, or a delivery `report` that came
+             *     back later.
+             */
+            source: string;
+            /** Format: int64 */
+            times: number;
+        };
+        /** @description What an administrator set up. The password is never given back. */
+        BounceMailbox: {
+            /** Format: int64 */
+            checked_at?: number | null;
+            enabled: boolean;
+            /** @description Why the last look failed. */
+            error?: string | null;
+            folder: string;
+            /** @description Whether the stored password can still be read. */
+            has_password: boolean;
+            host: string;
+            /** Format: int32 */
+            port: number;
+            security: components["schemas"]["MailboxSecurity"];
+            username: string;
+        };
+        BounceMailboxInput: {
+            enabled: boolean;
+            /** @description Usually `INBOX`. */
+            folder: string;
+            host: string;
+            /**
+             * @description Leave out to keep the stored one, which is only done while the server, the port, the
+             *     security and the user name stay as they are.
+             */
+            password?: string | null;
+            /** Format: int32 */
+            port: number;
+            security: components["schemas"]["MailboxSecurity"];
+            username: string;
+        };
+        BouncePage: {
+            /** @description Newest first. */
+            bounces: components["schemas"]["Bounce"][];
+            mailbox?: components["schemas"]["BounceMailbox"] | null;
         };
         Branding: {
             /**
@@ -3748,6 +4075,12 @@ export interface components {
         };
         ChaptersInput: {
             chapters: components["schemas"]["ChapterInput"][];
+        };
+        ClearAddress: {
+            address: string;
+        };
+        ClearBounce: {
+            address: string;
         };
         /** @enum {string} */
         Colour: "yellow" | "green" | "blue" | "pink";
@@ -3927,6 +4260,12 @@ export interface components {
             isbn?: string | null;
             kind: components["schemas"]["EditionKind"];
             language?: string | null;
+            /**
+             * Format: int64
+             * @description Goes up when the files are reordered, added, removed, merged or split. A player
+             *     sends the number it was given along with positions it reports.
+             */
+            layout: number;
             locked_fields: string[];
             narrators: components["schemas"]["NamedRef"][];
             /**
@@ -3975,6 +4314,10 @@ export interface components {
             address?: string | null;
             /** @description Whether this server sends mail. Without it an address can't be confirmed. */
             available: boolean;
+            /** @description Those of your addresses, your e-readers' included, that mail did not reach. */
+            bounces: components["schemas"]["OwnBounce"][];
+            /** @description The language mail to this account is written in. */
+            language: components["schemas"]["Language"];
             notifications: components["schemas"]["NotificationPreferences"];
             /** @description An address waiting for its code. */
             pending?: string | null;
@@ -4129,7 +4472,7 @@ export interface components {
         Font: {
             /** Format: int64 */
             created_at: number;
-            /** @description `ttf`, `otf` or `woff`. */
+            /** @description `ttf`, `otf`, `woff` or `woff2`. */
             format: string;
             id: string;
             /** @description What its owner calls it. */
@@ -4139,6 +4482,11 @@ export interface components {
              * @description Bytes.
              */
             size: number;
+        };
+        FoundAnnotation: {
+            annotation: components["schemas"]["Annotation"];
+            title: string;
+            work_id: string;
         };
         FulfilRequest: {
             /** @description The book in the library that answers it. */
@@ -4155,6 +4503,11 @@ export interface components {
              * @description Minutes of listening in a day, or null for no goal.
              */
             minutes_per_day?: number | null;
+            /**
+             * Format: int64
+             * @description Minutes of reading in a day, or null for no goal.
+             */
+            reading_minutes_per_day?: number | null;
         };
         Group: {
             conditions: components["schemas"]["Condition"][];
@@ -4248,6 +4601,8 @@ export interface components {
         JobState: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
         /** @enum {string} */
         Kind: "metadata" | "content" | "notifications" | "automation" | "export" | "import";
+        /** @enum {string} */
+        Language: "en" | "es" | "fr" | "de";
         /** @description How the latest request to a plugin went. */
         LastCall: {
             /** Format: int64 */
@@ -4394,6 +4749,11 @@ export interface components {
             edition_id: string;
             /**
              * Format: int64
+             * @description The `layout` of the edition the positions were measured in.
+             */
+            layout?: number | null;
+            /**
+             * Format: int64
              * @description Time spent listening in the whole stretch so far.
              */
             listened_ms: number;
@@ -4442,6 +4802,22 @@ export interface components {
         };
         /** @description A reading is `None` where the system doesn't give it. */
         Machine: {
+            /**
+             * Format: int64
+             * @description The container's memory limit, when it is less than the machine has.
+             */
+            container_memory_limit_bytes?: number | null;
+            /**
+             * Format: int64
+             * @description Memory counted against that limit, without file caches that can be dropped.
+             */
+            container_memory_used_bytes?: number | null;
+            /**
+             * Format: double
+             * @description Processors the container is limited to, such as 1.5. Only on Linux, and only when it is
+             *     fewer than the machine has. The figures above are of the whole machine.
+             */
+            container_processors?: number | null;
             /**
              * Format: float
              * @description Percent of all processors in use over the last interval.
@@ -4527,6 +4903,13 @@ export interface components {
             /** @description Leave out or empty for a server that asks for no sign-in. */
             username?: string | null;
         };
+        MailboxCheck: {
+            error?: string | null;
+            /** @description Delivery reports about messages this server sent, read by this look. */
+            reports: number;
+        };
+        /** @enum {string} */
+        MailboxSecurity: "tls" | "none";
         /** @description One book that might be the one searched for. */
         Match: {
             authors: string[];
@@ -4699,6 +5082,11 @@ export interface components {
         NewAnnotation: {
             anchor?: components["schemas"]["Anchor"] | null;
             colour?: components["schemas"]["Colour"] | null;
+            /**
+             * @description Chosen by the client, so that sending it again makes no second one. 16 to 64 letters,
+             *     digits and hyphens. Refused with `annotation_removed` if it was removed meanwhile.
+             */
+            id?: string | null;
             kind: components["schemas"]["AnnotationKind"];
             note?: string;
             /** Format: int64 */
@@ -4879,6 +5267,19 @@ export interface components {
             name: string;
             /** Format: int64 */
             size: number;
+        };
+        /**
+         * @description Mail that did not reach one of your addresses. What the mail server said is only for
+         *     administrators.
+         */
+        OwnBounce: {
+            address: string;
+            /** @description Whether nothing more is sent to the address until this is cleared. */
+            blocked: boolean;
+            /** @description The delivery status code, such as `5.1.1`, where one was given. */
+            code?: string | null;
+            /** Format: int64 */
+            last_at: number;
         };
         /** @description How the signed-in account can be signed in to. */
         OwnSignIn: {
@@ -5116,6 +5517,12 @@ export interface components {
             finished?: boolean | null;
             /**
              * Format: int64
+             * @description The `layout` of the edition the position was measured in, if the player has it. A
+             *     position from before the tracks were reordered is then moved with its audio.
+             */
+            layout?: number | null;
+            /**
+             * Format: int64
              * @description Position in the whole recording, across its files.
              */
             position_ms: number;
@@ -5214,6 +5621,12 @@ export interface components {
             state: components["schemas"]["DownloadState"];
             title: string;
         };
+        ReadDay: {
+            /** @description `YYYY-MM-DD`, where the reader was. */
+            day: string;
+            /** Format: int64 */
+            read_ms: number;
+        };
         ReadingProgress: {
             finished: boolean;
             /**
@@ -5245,6 +5658,21 @@ export interface components {
             /** Format: double */
             fraction: number;
             location: string;
+        };
+        ReadingTime: {
+            /**
+             * Format: int64
+             * @description How long ago the stretch began. It can't hold more reading than that.
+             */
+            began_age_ms: number;
+            /** @description The reader's calendar day, `YYYY-MM-DD`. */
+            day: string;
+            edition_id: string;
+            /**
+             * Format: int64
+             * @description Time spent reading in the whole stretch so far.
+             */
+            read_ms: number;
         };
         /** @description Why a book is suggested: what it has in common with one of yours. */
         Reason: {
@@ -5526,6 +5954,9 @@ export interface components {
             code?: string | null;
             current_password: string;
         };
+        SetLanguage: {
+            language: components["schemas"]["Language"];
+        };
         Setting: {
             /** @description What applies until something else is chosen. Never for a secret. */
             default?: unknown;
@@ -5591,6 +6022,8 @@ export interface components {
             /** @description When each finished book was first finished, newest first. */
             finished_at: number[];
             narrators: components["schemas"]["Listened"][];
+            /** @description Every day with reading in the web reader, oldest first. */
+            read_days: components["schemas"]["ReadDay"][];
             streaks: components["schemas"]["Streaks"];
         };
         /** @enum {string} */
@@ -5913,6 +6346,32 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    annotations_everything: {
+        parameters: {
+            query?: {
+                /** @description Words that must all be in the passage, the note or the book's title. */
+                q?: string;
+                show?: ("highlights" | "notes" | "bookmarks") | null;
+                colour?: components["schemas"]["Colour"] | null;
+                offset?: number;
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationPage"];
+                };
+            };
+        };
+    };
     audiobooks_job: {
         parameters: {
             query?: never;
@@ -6344,6 +6803,35 @@ export interface operations {
             };
         };
     };
+    account_clear_own_bounce: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearBounce"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     account_confirm_email: {
         parameters: {
             query?: never;
@@ -6372,6 +6860,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    account_set_email_language: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetLanguage"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7400,6 +7909,140 @@ export interface operations {
             };
         };
     };
+    backups_get_destination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupDestination"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    backups_save_destination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupFolderInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupDestination"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    backups_remove_destination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    backups_test_destination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupTestResult"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     content_destinations: {
         parameters: {
             query?: never;
@@ -7904,6 +8547,14 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7955,7 +8606,10 @@ export interface operations {
     };
     annotations_remove: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The `updated_at` last seen. If it has changed since, nothing is removed. */
+                seen?: number | null;
+            };
             header?: never;
             path: {
                 id: string;
@@ -7972,6 +8626,14 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8006,6 +8668,14 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8384,6 +9054,14 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -8396,7 +9074,14 @@ export interface operations {
     };
     bookmarks_remove: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The name last seen. If it has changed since, nothing is removed. */
+                seen?: string | null;
+                /** @description How long ago it was removed, for a change sent late. */
+                age_ms?: number;
+                /** @description The `layout` of the edition the second was measured in, if the player has it. */
+                layout?: number | null;
+            };
             header?: never;
             path: {
                 id: string;
@@ -8413,6 +9098,14 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8903,6 +9596,169 @@ export interface operations {
             };
         };
     };
+    email_save_mailbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BounceMailboxInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BounceMailbox"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    email_remove_mailbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    email_check_mailbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailboxCheck"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    email_bounce_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BouncePage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    email_clear_bounce: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearAddress"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     email_test: {
         parameters: {
             query?: never;
@@ -8970,6 +9826,64 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    podcasts_converted: {
+        parameters: {
+            query?: {
+                /** @description Where in the file to begin. */
+                start_ms?: number | null;
+                /** @description Have this server send it, not a streaming node. */
+                direct?: boolean | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12829,6 +13743,45 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reading_time: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadingTime"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {

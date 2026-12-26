@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use shelfphonic_media::cover::CoverSize;
 use utoipa::{IntoParams, ToSchema};
 
-use super::files::SizeParam;
+use super::files::{ConvertQuery, SizeParam};
 use super::{Body, Path, Private, Query, Shared};
 use crate::abs::hls;
 use crate::audit;
@@ -234,10 +234,34 @@ pub async fn stream(
     Ok(app.streams.claim(&viewer, &id)?.over(response))
 }
 
-/// Play the server's copy of an episode as HLS, converted a few seconds at a time, for a
-/// player that can't play it.
+/// Play an episode as MP3, converted as it is sent, for a player that can't play it.
 ///
-/// Ask for `output.m3u8`. There is nothing to convert until the server has a copy.
+/// There are no byte ranges: to seek, ask again from another point. Without a copy on the
+/// server, the episode is read from the podcast's server, which has to be able to send
+/// parts of it.
+#[utoipa::path(get, path = "/episodes/{id}/converted", tag = "podcasts",
+    params(("id" = String, Path), ConvertQuery),
+    responses((status = 200, content_type = "audio/mpeg"), (status = 404, body = ErrorBody),
+              (status = 422, body = ErrorBody), (status = 502, body = ErrorBody),
+              (status = 503, body = ErrorBody)))]
+pub async fn converted(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Path(id): Path<String>,
+    Query(query): Query<ConvertQuery>,
+) -> Result<Response> {
+    apps::episode(&app.db, &viewer, &id).await?;
+    transcode::check_on(&app)?;
+    let held = app.streams.claim(&viewer, &id)?;
+    let what = podcasts::playable(&app, &id).await?;
+    Ok(held.over(transcode::serve(&app, what, query.start_ms.unwrap_or(0)).await?))
+}
+
+/// Play an episode as HLS, converted a few seconds at a time, for a player that can't play
+/// it.
+///
+/// Ask for `output.m3u8`. Without a copy on the server, the episode is read from the
+/// podcast's server, which has to be able to send parts of it.
 #[utoipa::path(get, path = "/episodes/{id}/hls/{name}", tag = "podcasts",
     params(("id" = String, Path), ("name" = String, Path)),
     responses((status = 200, content_type = "application/vnd.apple.mpegurl"), (status = 404, body = ErrorBody),
@@ -247,14 +271,12 @@ pub async fn converted_hls(
     viewer: Viewer,
     Path((id, name)): Path<(String, String)>,
 ) -> Result<Response> {
-    let episode = apps::episode(&app.db, &viewer, &id).await?;
-    let copy = apps::copy(&app, &episode).await?.ok_or_else(|| {
-        AppError::not_found("not_on_server", "The server has no copy of this episode to convert.")
-    })?;
+    apps::episode(&app.db, &viewer, &id).await?;
     // Asked here too, so that the playlist already says why nothing would play.
     transcode::check_on(&app)?;
     let held = app.streams.claim(&viewer, &id)?;
-    hls::single(&app, &viewer.user_id, held, copy, None, &name).await
+    let what = podcasts::playable(&app, &id).await?;
+    hls::single(&app, &viewer.user_id, held, what, None, &name).await
 }
 
 /// Keep a copy of an episode on the server

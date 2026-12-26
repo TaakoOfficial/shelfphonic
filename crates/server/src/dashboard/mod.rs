@@ -3,6 +3,7 @@
 //!
 //! See docs/decisions/0040-administrator-dashboard.md.
 
+mod cgroup;
 mod history;
 mod host;
 mod report;

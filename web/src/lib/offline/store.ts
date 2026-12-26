@@ -34,8 +34,10 @@ export interface Item {
 	/** What the pages showing it need, as the server last said it. */
 	work?: Schemas['WorkDetail'];
 	book?: Schemas['Book'];
-	/** An ebook's highlights and notes, as last seen, to be read without a connection. */
+	/** An ebook's highlights and notes, as last seen, for use without a connection. */
 	annotations?: Schemas['Annotation'][];
+	/** An audiobook's bookmarks, likewise. */
+	bookmarks?: Schemas['Bookmark'][];
 	episode?: Schemas['EpisodeDetail'];
 }
 
@@ -331,6 +333,12 @@ export const remember = (user: string, id: string, place: Place) =>
 export const rememberAnnotations = (user: string, id: string, annotations: Item['annotations']) =>
 	change(id, (item) => {
 		if (item.owner === user) item.annotations = annotations;
+	});
+
+/** Keeps the latest bookmarks with a copy of an audiobook. */
+export const rememberBookmarks = (user: string, id: string, bookmarks: Item['bookmarks']) =>
+	change(id, (item) => {
+		if (item.owner === user) item.bookmarks = bookmarks;
 	});
 
 /*

@@ -3,6 +3,7 @@
 	import { tick, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { api, ok } from '#lib/api/client.ts';
+	import type { components } from '#lib/api/schema.d.ts';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -11,6 +12,7 @@
 	import { Task } from '#lib/task.svelte.ts';
 
 	let { data } = $props();
+	const id = $props.id();
 
 	// Changing the address is proved like changing how the account is signed in to.
 	let address = $state('');
@@ -60,6 +62,30 @@
 			await ok(api.PUT('/api/v1/auth/notifications', { body }));
 			await invalidateAll();
 		}, 'Saved.');
+	}
+
+	const languages: Record<components['schemas']['Language'], string> = {
+		en: 'English',
+		es: 'Español',
+		fr: 'Français',
+		de: 'Deutsch'
+	};
+	let language = $state(untrack(() => data.email.language));
+	const speaking = new Task();
+	function saveLanguage(event: SubmitEvent) {
+		event.preventDefault();
+		void speaking.run(async () => {
+			await ok(api.PUT('/api/v1/auth/email/language', { body: { language } }));
+			await invalidateAll();
+		}, 'Saved.');
+	}
+
+	const clearing = new Task();
+	function clearBounce(address: string) {
+		void clearing.run(async () => {
+			await ok(api.POST('/api/v1/auth/email/bounces/clear', { body: { address } }));
+			await invalidateAll();
+		}, `${address} will be tried again.`);
 	}
 
 	let name = $state('');
@@ -194,6 +220,69 @@
 		</details>
 	{/if}
 </section>
+
+{#if data.email.bounces.length > 0 || clearing.done}
+	<section class="mt-10 border-t border-line pt-6">
+		<h2 class="title-section">Mail that didn't arrive</h2>
+		<p class="mt-2 text-soft">
+			Check the address for mistakes. Once the problem is put right, clear it.
+		</p>
+		<div class="mt-3">
+			{#if clearing.error}<Notice>{clearing.error}</Notice>{/if}
+			{#if clearing.done}<Notice tone="done">{clearing.done}</Notice>{/if}
+		</div>
+		<ul class="mt-2" aria-label="Your addresses that bounced">
+			{#each data.email.bounces as bounce (bounce.address)}
+				<li class="flex flex-wrap items-center justify-between gap-3 border-b border-line py-3">
+					<span class="min-w-0">
+						<span class="font-semibold break-all">{bounce.address}</span>
+						<span class={['block text-sm', bounce.blocked ? 'text-warn' : 'text-soft']}>
+							{bounce.blocked
+								? 'It is marked as not working, so nothing is sent to it.'
+								: 'A message was not delivered. Mail is still sent to it.'}
+							{when(bounce.last_at)}{bounce.code ? `, code ${bounce.code}` : ''}.
+						</span>
+					</span>
+					<button
+						class="button"
+						aria-label="Clear {bounce.address}"
+						onclick={() => clearBounce(bounce.address)}
+						disabled={clearing.busy}
+					>
+						Clear
+					</button>
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}
+
+{#if data.email.available}
+	<section class="mt-10 border-t border-line pt-6">
+		<h2 class="title-section">Language of email</h2>
+		<form class="mt-3 flex max-w-md flex-col gap-3" onsubmit={saveLanguage}>
+			<div class="flex flex-col gap-1.5">
+				<label for="{id}-language" class="font-medium">Send my email in</label>
+				<select
+					id="{id}-language"
+					class="field"
+					aria-describedby="{id}-language-hint"
+					bind:value={language}
+				>
+					{#each Object.entries(languages) as [code, label] (code)}
+						<option value={code} lang={code}>{label}</option>
+					{/each}
+				</select>
+				<p id="{id}-language-hint" class="text-sm text-soft">
+					This is for email only. The app itself is in English.
+				</p>
+			</div>
+			{#if speaking.error}<Notice>{speaking.error}</Notice>{/if}
+			{#if speaking.done}<Notice tone="done">{speaking.done}</Notice>{/if}
+			<button class="button self-start" disabled={speaking.busy}>Save language</button>
+		</form>
+	</section>
+{/if}
 
 <section class="mt-10 border-t border-line pt-6">
 	<h2 class="title-section">Notifications</h2>

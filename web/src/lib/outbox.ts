@@ -5,7 +5,8 @@ import {
 	type EpisodeListening,
 	type ListeningReport,
 	type Progress,
-	type ReadingProgress
+	type ReadingProgress,
+	type ReadingTime
 } from '#lib/api/client.ts';
 import * as store from '#lib/offline/store.ts';
 import { session } from '#lib/session.svelte.ts';
@@ -13,6 +14,8 @@ import { session } from '#lib/session.svelte.ts';
 interface Entry {
 	position_ms: number;
 	finished?: boolean;
+	/** The `layout` of the edition the position was measured in. */
+	layout?: number;
 	/** When it was true, by this device's clock. Only ever compared with that same clock. */
 	at: number;
 }
@@ -42,9 +45,12 @@ export type EpisodeStretch = Omit<EpisodeListening, 'age_ms' | 'began_age_ms'> &
 	at: number;
 };
 
+/** Time spent reading in one stretch so far. */
+export type ReadingStretch = Omit<ReadingTime, 'began_age_ms'> & { began_at: number; at: number };
+
 /**
- * Positions and listening the server has not confirmed yet. They are kept in the browser, so
- * listening without a connection, or closing the tab, loses nothing.
+ * Positions, listening and reading time the server has not confirmed yet. They are kept in the
+ * browser, so listening or reading without a connection, or closing the tab, loses nothing.
  */
 class Outbox {
 	#memory: Record<string, unknown> = {};
@@ -92,8 +98,8 @@ class Outbox {
 		return editionId in this.#read('progress');
 	}
 
-	report(editionId: string, position: number, finished?: boolean): Promise<void> {
-		const entry: Entry = { position_ms: Math.round(position), finished, at: Date.now() };
+	report(editionId: string, position: number, finished?: boolean, layout?: number): Promise<void> {
+		const entry: Entry = { position_ms: Math.round(position), finished, layout, at: Date.now() };
 		this.#write('progress', { ...this.#read('progress'), [editionId]: entry });
 		this.#note(editionId, entry);
 		return this.flush();
@@ -145,6 +151,12 @@ class Outbox {
 		return this.flush();
 	}
 
+	/** Replaces what was last said about this stretch of reading. */
+	readFor(id: string, stretch: ReadingStretch): Promise<void> {
+		this.#write('reading-time', { ...this.#read('reading-time'), [id]: stretch });
+		return this.flush();
+	}
+
 	/** Sends one report at a time, so that they arrive in order. */
 	flush(): Promise<void> {
 		this.#sending ??= this.#send().finally(() => (this.#sending = undefined));
@@ -155,16 +167,19 @@ class Outbox {
 		while (session.user) {
 			// Positions first: they are what another device is waiting for.
 			const sent =
-				(await this.#sendNext<Entry>('progress', async (id, { position_ms, finished, at }) => {
-					const saved = await ok(
-						api.PUT('/api/v1/editions/{id}/progress', {
-							params: { path: { id } },
-							body: { position_ms, finished, age_ms: Math.max(0, Date.now() - at) },
-							keepalive: true // Finishes even if the page is being closed.
-						})
-					);
-					this.onSaved(id, saved);
-				})) ??
+				(await this.#sendNext<Entry>(
+					'progress',
+					async (id, { position_ms, finished, layout, at }) => {
+						const saved = await ok(
+							api.PUT('/api/v1/editions/{id}/progress', {
+								params: { path: { id } },
+								body: { position_ms, finished, layout, age_ms: Math.max(0, Date.now() - at) },
+								keepalive: true // Finishes even if the page is being closed.
+							})
+						);
+						this.onSaved(id, saved);
+					}
+				)) ??
 				(await this.#sendNext<Played>('episode', async (id, { at, ...place }) => {
 					const saved = await ok(
 						api.PUT('/api/v1/episodes/{id}/progress', {
@@ -198,6 +213,19 @@ class Outbox {
 					);
 					this.onRead(id, saved);
 				})) ??
+				(await this.#sendNext<ReadingStretch>(
+					'reading-time',
+					async (id, { edition_id, day, read_ms, began_at }) => {
+						const began_age_ms = Math.max(0, Date.now() - began_at);
+						await ok(
+							api.PUT('/api/v1/reading-time/{id}', {
+								params: { path: { id } },
+								body: { edition_id, day, read_ms, began_age_ms },
+								keepalive: true
+							})
+						);
+					}
+				)) ??
 				(await this.#sendNext<Stretch>('listening', async (id, { began_at, at, ...stretch }) => {
 					const age = (then: number) => Math.max(0, Date.now() - then);
 					await ok(

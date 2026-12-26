@@ -352,3 +352,57 @@ async fn a_whole_book_is_downloaded_as_one_zip() {
     std::fs::remove_file(server.media("lib/Ann/Tides/CD2/01.mp3")).unwrap();
     server.get(&path).await.fails(404, "file_missing");
 }
+
+/// One empty page, 300 by 400 points. Enough for Poppler, which repairs the missing table.
+const ONE_PAGE: &[u8] = b"%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n\
+    2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n\
+    3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>\nendobj\n\
+    trailer\n<</Root 1 0 R>>\n%%EOF\n";
+
+fn paper(server: &Server, folder: &str) {
+    let dir = server.media(folder);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Paper.pdf"), ONE_PAGE).unwrap();
+}
+
+/// Linux, where CI and the container run it, must have it.
+fn has_pdftoppm() -> bool {
+    let found = std::process::Command::new("pdftoppm").arg("-v").output().is_ok();
+    if !found && cfg!(target_os = "linux") {
+        panic!("these tests need Poppler's pdftoppm");
+    }
+    found
+}
+
+#[tokio::test]
+async fn a_pdf_without_a_cover_gets_its_first_page() {
+    let drawn = has_pdftoppm();
+    let server = Server::new().await;
+    paper(&server, "lib/Bare");
+    paper(&server, "lib/Dressed");
+    std::fs::write(server.media("lib/Dressed/cover.jpg"), png(100, 100)).unwrap();
+    server.library("Books", "lib").await;
+
+    let cover = async |title: &str| server.works(&format!("q={title}")).await[0]["cover"].clone();
+    assert_eq!(cover("Dressed").await["width"], 100, "a picture in the folder wins");
+    let bare = cover("Bare").await;
+    if drawn {
+        assert_eq!((&bare["width"], &bare["height"]), (&json!(900), &json!(1200)));
+        let id = server.works("q=Bare").await[0]["id"].as_str().unwrap().to_owned();
+        let version = bare["version"].as_str().unwrap();
+        let file = server.get(&format!("/works/{id}/cover?v={version}")).await;
+        assert_eq!((file.status.as_u16(), &file.bytes[..2]), (200, &[0xff, 0xd8][..]));
+    } else {
+        assert_eq!(bare, json!(null));
+    }
+}
+
+#[tokio::test]
+async fn without_pdftoppm_a_pdf_has_no_cover_and_is_not_at_fault() {
+    let server = Server::fresh(|config| config.pdftoppm = "no-such-pdftoppm".into()).await.set_up().await;
+    paper(&server, "lib/Bare");
+    server.library("Books", "lib").await;
+    let work = server.only_work().await;
+    assert_eq!(work["cover"], json!(null));
+    assert_eq!(work["editions"][0]["files"][0]["error"], json!(null));
+}

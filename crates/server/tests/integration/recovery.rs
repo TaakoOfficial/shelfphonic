@@ -65,7 +65,9 @@ fn backup_copies_need_a_folder_a_public_key_and_a_schedule() {
         // As Compose passes variables that aren't set.
         (Some(""), Some(""), 0, true),
         (Some("x"), None, 24, false),
-        (None, Some(public.as_str()), 24, false),
+        // For the WebDAV folder, which is set up in the web interface.
+        (None, Some(public.as_str()), 24, true),
+        (None, Some(public.as_str()), 0, false),
         (Some("x"), Some(public.as_str()), 0, false),
         (Some("x"), Some("age1nonsense"), 24, false),
         (Some("x"), Some(private.as_str()), 24, false),

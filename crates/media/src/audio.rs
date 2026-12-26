@@ -11,12 +11,12 @@ use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
-use crate::launcher::{Launcher, Limits, NOT_STARTED, Reach, ToolChild};
+use crate::launcher::{Launcher, Limits, NOT_STARTED, Reach, ToolChild, ToolCommand};
 use crate::text::{self, clean, split_people};
 use crate::{BookTags, MediaError, SeriesTag, cover};
 
 mod produce;
-pub use produce::{BYTES_PER_SAMPLE, Container, Encode, Mux, SAMPLE_RATE, metadata_chapters};
+pub use produce::{BYTES_PER_SAMPLE, Container, Encode, Loudness, Mux, SAMPLE_RATE, metadata_chapters};
 
 /// Only plain audio containers. Playlist-style demuxers could open other files.
 const DEMUXERS: &str = "mov,mp3,flac,ogg,wav,aac,asf";
@@ -148,7 +148,7 @@ impl AudioTools {
     }
 
     /// A tool that may get at `source` and nothing else, with the options every call shares.
-    fn command(&self, tool: &str, source: &Source, limits: Limits) -> io::Result<Command> {
+    fn command(&self, tool: &str, source: &Source, limits: Limits) -> io::Result<ToolCommand> {
         let mut command = self.launcher.command(tool, source.reach(), limits)?;
         command.args(["-v", "error", "-max_alloc", MAX_ALLOC]);
         Ok(command)
@@ -166,8 +166,8 @@ impl AudioTools {
 
     /// Starts converting the first audio stream to MP3, from a point in it, on its standard
     /// output. Dropping the child stops it.
-    pub fn convert(&self, path: &Path, start_ms: i64) -> io::Result<ToolChild> {
-        let source = Source::new(Input::File(path))?;
+    pub fn convert<'a>(&self, input: impl Into<Input<'a>>, start_ms: i64) -> io::Result<ToolChild> {
+        let source = Source::new(input.into())?;
         let mut command = self.command(&self.ffmpeg, &source, LONG)?;
         command.args(["-nostdin", "-filter_threads", "1", "-ss", &seconds(start_ms)]);
         source.add_to(&mut command);
@@ -194,13 +194,13 @@ impl AudioTools {
     /// as beginning `at_ms` into a longer recording.
     pub async fn segment(
         &self,
-        path: &Path,
+        input: impl Into<Input<'_>>,
         start_ms: i64,
         length_ms: i64,
         at_ms: i64,
     ) -> Result<Vec<u8>, MediaError> {
         let unavailable = |_| MediaError::ToolUnavailable("ffmpeg");
-        let source = Source::new(Input::File(path))?;
+        let source = Source::new(input.into())?;
         let mut command = self.command(&self.ffmpeg, &source, BRIEF).map_err(unavailable)?;
         command.args(["-nostdin", "-filter_threads", "1"]);
         command.args(["-ss", &seconds(start_ms), "-t", &seconds(length_ms)]);
@@ -253,7 +253,7 @@ fn ran_out(status: ExitStatus) -> bool {
 }
 
 async fn run(
-    mut command: Command,
+    mut command: ToolCommand,
     name: &'static str,
     limit: u64,
     timeout: Duration,
@@ -500,7 +500,7 @@ mod tests {
     }
 
     /// FFmpeg making silence for ever, as a tool that won't stop.
-    fn endless(pace: &[&str], to: &[&str]) -> Command {
+    fn endless(pace: &[&str], to: &[&str]) -> ToolCommand {
         let launcher = Launcher::new(std::env::temp_dir(), None, true);
         let mut command = launcher.command("ffmpeg", Reach::Nothing, BRIEF).expect("these tests need FFmpeg");
         command.args(["-v", "error", "-nostdin"]).args(pace).args(["-f", "lavfi", "-i", "anullsrc"]).args(to);

@@ -71,6 +71,7 @@ function answer(path: string, id: string) {
 		narrators: [],
 		chapters: [],
 		duration_ms: 100_000,
+		layout: 2,
 		files: [
 			id === 'wma'
 				? {
@@ -103,7 +104,7 @@ const { session } = await import('./session.svelte.ts');
 const [speaker] = sounds as [Sound];
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-const saved = () => outbox.report.mock.lastCall as [string, number, boolean?];
+const saved = () => outbox.report.mock.lastCall as [string, number, boolean?, number?];
 const pass = (time: number) => vi.advanceTimersByTimeAsync(time);
 
 /** The browser reads the file, and playing reaches this many seconds into it. */
@@ -160,7 +161,7 @@ describe('stepping back', () => {
 		expect(player.position).toBe(30_000);
 		hear();
 		player.pause();
-		expect(saved()).toEqual(['e-a', 60_000, undefined]);
+		expect(saved()).toEqual(['e-a', 60_000, undefined, 2]);
 	});
 
 	it('saves as usual once the old place is passed', async () => {
@@ -245,7 +246,7 @@ describe('what plays next', () => {
 		nextInSeries.mockResolvedValue(following);
 		await player.open('a');
 		await finish();
-		expect(saved()).toEqual(['e-a', 100_000, true]);
+		expect(saved()).toEqual(['e-a', 100_000, true, 2]);
 		expect(player.work?.id).toBe('q');
 		expect(queue.items).toEqual([]);
 		expect(nextInSeries).not.toHaveBeenCalled();

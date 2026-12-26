@@ -22,7 +22,7 @@ pub struct Font {
     pub id: String,
     /// What its owner calls it.
     pub name: String,
-    /// `ttf`, `otf` or `woff`.
+    /// `ttf`, `otf`, `woff` or `woff2`.
     pub format: String,
     /// Bytes.
     pub size: i64,
@@ -64,7 +64,7 @@ pub async fn add(db: &Db, viewer: &Viewer, name: &str, data: Vec<u8>) -> Result<
     let format = format.ok_or_else(|| {
         AppError::invalid(
             "not_a_font",
-            "That file isn't a font that can be used. Add a TrueType (.ttf), OpenType (.otf) or WOFF file.",
+            "That file isn't a font that can be used. Add a TrueType (.ttf), OpenType (.otf), WOFF or WOFF2 file.",
         )
     })?;
     // Counted in the same statement as the insert, so that uploads at once can't pass the limit.

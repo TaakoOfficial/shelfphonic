@@ -993,6 +993,15 @@ test.describe('reading', () => {
 		await item.getByRole('button', { name: 'Go to' }).click();
 		await expect(frame.getByText('Styled from within.')).toBeInViewport();
 
+		// The list of every book leads back to the words.
+		const address = new URL(page.url()).pathname;
+		await page.goto('/notes?q=keeping');
+		await page.getByRole('link', { name: 'Go to' }).click();
+		await expect(frame.getByText('Styled from within.')).toBeInViewport();
+		// `unmarked` reads the edition from the end of the address.
+		await page.goto(address);
+		await expect(holder).toHaveAttribute('data-page', /\d+\/\d+/);
+
 		// Words that are not in the book are said to be missing, not guessed at.
 		const headers = await signedIn(page.request);
 		const edition = page.url().split('/').at(-1)!;
@@ -1043,7 +1052,11 @@ test.describe('reading', () => {
 
 	test('bookmarks pages of a PDF and a comic, with notes', async ({ page }) => {
 		await signIn(page, 'admin');
-		for (const title of ['Paper', 'Comic']) {
+		for (const [title, listed] of [
+			['Paper', 'Notes and highlights'],
+			['Comic', 'Bookmarks']
+		] as const) {
+			const closing = `Close ${listed.toLowerCase()}`;
 			await page.goto('/library');
 			await page.getByRole('link', { name: new RegExp(title) }).click();
 			await page.getByRole('link', { name: /^(Read|Continue reading|Read again)$/ }).click();
@@ -1053,23 +1066,150 @@ test.describe('reading', () => {
 			await page.keyboard.press('Home');
 			await page.keyboard.press('ArrowRight');
 			await expect(where).toHaveValue('2');
-			await page.getByRole('button', { name: 'Bookmarks' }).click();
+			await page.getByRole('button', { name: listed }).click();
 			await page.getByRole('button', { name: 'Bookmark this page' }).click();
-			const item = page.getByRole('list', { name: 'Bookmarks' }).getByRole('listitem');
+			const item = page.getByRole('list', { name: listed }).getByRole('listitem');
 			await expect(item).toContainText('Page 2');
 			await item.getByRole('button', { name: 'Add note' }).click();
 			await item.getByRole('textbox', { name: 'Note' }).fill('Look again');
 			await item.getByRole('button', { name: 'Save note' }).click();
 			await expect(item).toContainText('Look again');
 			await accessible(page);
-			await page.getByRole('button', { name: 'Close bookmarks' }).click();
+			await page.getByRole('button', { name: closing }).click();
 			await page.keyboard.press('Home');
 			await expect(where).toHaveValue('1');
-			await page.getByRole('button', { name: 'Bookmarks' }).click();
+			await page.getByRole('button', { name: listed }).click();
 			await item.getByRole('button', { name: 'Go to' }).click();
 			await expect(where).toHaveValue('2');
 			await unmarked(page);
 		}
+	});
+
+	test('highlights words in a PDF, and lists them with every other book', async ({ page }) => {
+		await open(page, 'Paper');
+		const where = page.getByRole('slider', { name: 'Place in the book' });
+		await expect(where).toHaveAttribute('aria-valuetext', /Page/);
+		await unmarked(page);
+		await page.reload();
+		await expect(where).toHaveAttribute('aria-valuetext', /Page/);
+		await page.keyboard.press('Home');
+		const canvas = page.locator('#content canvas');
+		await expect(canvas).toHaveAttribute('data-page', '1');
+		const mark = page.locator('#content reader-mark');
+
+		// With a pointer.
+		await page.getByText('Words on the first page').selectText();
+		const selected = page.getByRole('group', { name: 'Selected text' });
+		await selected.getByRole('button', { name: 'Highlight green' }).click();
+		await expect(mark).toHaveText('Words on the first page');
+		await expect(mark).toHaveAttribute('data-colour', 'green');
+		await expect(selected).toBeHidden();
+		await mark.click();
+		const list = page.getByRole('list', { name: 'Notes and highlights' });
+		const item = list.getByRole('listitem').filter({ hasText: 'first page' });
+		await expect(item).toContainText('Highlight · Page 1');
+		await item.getByRole('button', { name: 'Add note' }).click();
+		await item.getByRole('textbox', { name: 'Note' }).fill('Opening words');
+		await item.getByRole('button', { name: 'Save note' }).click();
+		await expect(item.getByText('Opening words')).toBeVisible();
+		await item.getByRole('combobox', { name: 'Highlight colour' }).selectOption('pink');
+		await expect(mark).toHaveAttribute('data-colour', 'pink');
+		await accessible(page);
+		await page.getByRole('button', { name: 'Close notes and highlights' }).click();
+
+		// By keyboard, on the second page.
+		await page.keyboard.press('ArrowRight');
+		await expect(canvas).toHaveAttribute('data-page', '2');
+		await expect(mark).toHaveCount(0);
+		await page.getByRole('button', { name: 'Notes and highlights' }).press('Enter');
+		await page.getByRole('button', { name: 'Highlight a sentence' }).press('Enter');
+		await page
+			.getByRole('list', { name: 'Sentences on this page' })
+			.getByRole('button', { name: 'Words on the second page' })
+			.press('Enter');
+		await expect(selected.getByRole('button', { name: 'Highlight yellow' })).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(mark).toHaveText('Words on the second page');
+
+		// Kept on the server, drawn again, and gone to from another page. The last page was
+		// reached, so the book opens at its beginning.
+		await page.reload();
+		await expect(canvas).toHaveAttribute('data-page', '1');
+		await expect(mark).toHaveText('Words on the first page');
+		await page.getByRole('button', { name: 'Notes and highlights' }).click();
+		await list
+			.getByRole('listitem')
+			.filter({ hasText: 'second page' })
+			.getByRole('button', { name: 'Go to' })
+			.click();
+		await expect(canvas).toHaveAttribute('data-page', '2');
+		await expect(mark).toHaveAttribute('data-colour', 'yellow');
+		await page.getByRole('button', { name: 'Notes and highlights' }).click();
+		await item.getByRole('button', { name: 'Go to' }).click();
+		await expect(canvas).toHaveAttribute('data-page', '1');
+		await expect(mark).toHaveText('Words on the first page');
+
+		// The list of everything, searched and filtered.
+		await page.goto('/notes');
+		const found = page.getByRole('list', { name: 'Notes and highlights' }).getByRole('listitem');
+		await expect(found).toHaveCount(2);
+		await expect(found.first()).toContainText('Paper');
+		await accessible(page);
+		await page
+			.getByRole('searchbox', { name: 'Words in a passage, note or title' })
+			.fill('OPENING');
+		await page.getByRole('button', { name: 'Search', exact: true }).click();
+		await expect(page).toHaveURL(/q=OPENING/);
+		await expect(found).toHaveCount(1);
+		await page.getByRole('combobox', { name: 'Colour' }).selectOption('yellow');
+		await expect(page.getByText('Nothing matches.')).toBeVisible();
+		await page.getByRole('combobox', { name: 'Colour' }).selectOption('');
+		await expect(found).toHaveCount(1);
+		await page.getByRole('combobox', { name: 'Show' }).selectOption('notes');
+		await expect(found).toHaveCount(1);
+		await page.setViewportSize({ width: 320, height: 640 });
+		await accessible(page);
+		expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+		// From the list to the place itself.
+		await found.getByRole('link', { name: 'Go to' }).click();
+		await expect(canvas).toHaveAttribute('data-page', '1');
+		await expect(mark).toHaveText('Words on the first page');
+		await unmarked(page);
+	});
+
+	test('counts only time spent reading towards a daily goal', async ({ page }) => {
+		await page.clock.install();
+		await open(page, 'Hostile');
+		const frame = page.frameLocator('iframe[title="Text of the book"]');
+		await expect(frame.getByRole('heading', { level: 1 })).toBeVisible();
+		// Two pages a minute apart are two minutes of reading; ten minutes away are none.
+		await page.keyboard.press('ArrowRight');
+		for (let minute = 0; minute < 2; minute++) {
+			await page.clock.fastForward('01:00');
+			await page.keyboard.press('ArrowRight');
+		}
+		await page.clock.fastForward('10:00');
+		const sent = page.waitForResponse(
+			(r) => r.request().method() === 'PUT' && r.url().includes('/reading-time/')
+		);
+		await page.keyboard.press('ArrowLeft');
+		expect((await sent).status()).toBe(204);
+		await page.getByRole('link', { name: 'Back to the book' }).click();
+
+		await page.goto('/statistics');
+		const goals = page.getByRole('region', { name: 'Goals' });
+		await goals.getByRole('button', { name: 'Set a goal' }).click();
+		await goals.getByLabel('Minutes of reading a day').fill('1');
+		await goals.getByRole('button', { name: 'Save goals' }).click();
+		// What the other tests read here is a few seconds; the idle ten minutes are not in it.
+		await expect(goals.getByText(/^[23] of 1 minute$/)).toBeVisible();
+		await expect(goals.getByText(/Streak: 1 day, longest 1 day\./)).toBeVisible();
+		await accessible(page);
+		await goals.getByRole('button', { name: 'Change goals' }).click();
+		await goals.getByLabel('Minutes of reading a day').fill('');
+		await goals.getByRole('button', { name: 'Save goals' }).click();
+		await expect(goals.getByRole('button', { name: 'Set a goal' })).toBeVisible();
 	});
 
 	test('sets the type, with a font of your own', async ({ page }) => {
@@ -1130,6 +1270,18 @@ test.describe('reading', () => {
 		await page.getByRole('button', { name: 'Remove the font LiberationSans-Regular' }).click();
 		await expect(page.getByRole('list', { name: 'Your fonts' })).toHaveCount(0);
 		await expect(body).toHaveCSS('font-family', /Georgia/);
+
+		// A real WOFF2, which the server unpacks to check and the browser draws with.
+		await add.setInputFiles(
+			join(
+				import.meta.dirname,
+				'../node_modules/@fontsource-variable/literata/files/literata-latin-wght-normal.woff2'
+			)
+		);
+		await expect(body).toHaveCSS('font-family', /^"?own-/);
+		await expect.poll(loaded).toContainEqual(expect.stringMatching(/own-.* loaded/));
+		await page.getByRole('button', { name: 'Remove the font literata-latin-wght-normal' }).click();
+		await expect(page.getByRole('list', { name: 'Your fonts' })).toHaveCount(0);
 		expect(elsewhere).toEqual([]);
 	});
 
@@ -1921,8 +2073,22 @@ test('subscribes to a podcast, plays it and keeps the place', async ({ page }) =
 		await expect.poll(seconds).toBeGreaterThanOrEqual(31);
 		await bar.getByRole('button', { name: 'Close player' }).click();
 
+		// A browser that can't play it gets it converted, though the server has no copy.
+		const unreadable = { contentType: 'audio/mpeg', body: 'not really audio' };
+		await page.route('**/episodes/*/stream', (route) => route.fulfill(unreadable));
+		const converted = page.waitForRequest(/\/episodes\/[^/]+\/converted\?start_ms=/);
+		await page.getByRole('button', { name: 'Continue', exact: true }).click();
+		await converted;
+		await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(33);
+		// The length is what the server measured, not the sixty seconds of the feed.
+		await expect
+			.poll(async () => Number(await position.getAttribute('max')))
+			.toBeGreaterThan(59_000);
+		await bar.getByRole('button', { name: 'Close player' }).click();
+		await page.unroute('**/episodes/*/stream');
+
 		await page.goto('/settings/listening');
-		await expect(page.getByRole('link', { name: /The first night/ })).toBeVisible();
+		await expect(page.getByRole('link', { name: /The first night/ }).first()).toBeVisible();
 		await accessible(page);
 
 		await page.goto('/podcasts');
@@ -2278,13 +2444,10 @@ test.describe('kept on this device', () => {
 			.toBe(120);
 		await expect(page).toHaveTitle('Hostile – Shelfphonic');
 		await accessible(page);
-		// What was marked can be read here, and not changed.
+		// What was marked is here too.
 		await page.getByRole('button', { name: 'Notes and highlights' }).click();
 		await expect(page.getByText('Read on the train')).toBeVisible();
-		await expect(page.getByText("You're offline. What was saved")).toBeVisible();
-		await expect(
-			page.getByRole('button', { name: /^(Bookmark this page|Remove|Edit note)$/ })
-		).toHaveCount(0);
+		await expect(page.getByText("You're offline. Changes are saved")).toBeVisible();
 		await accessible(page);
 		await page.getByRole('button', { name: 'Close notes and highlights' }).click();
 		await page.getByRole('link', { name: 'Back to the book' }).click();
@@ -2319,6 +2482,161 @@ test.describe('kept on this device', () => {
 		await expect.poll(() => place(book.edition)).toMatch(/^1:/);
 		await expect.poll(() => place(comic.edition)).toBe('2');
 		await request.delete(`${marks}/${marked}`, { headers: other.headers });
+	});
+
+	test('marks kept books with no connection, and sends it all later', async ({
+		page,
+		context,
+		request
+	}) => {
+		const other = await device(request);
+		const [book, comic, alice] = [
+			await other.work('Hostile'),
+			await other.work('Comic'),
+			await other.work('Alice')
+		];
+		const marks = `/api/v1/editions/${book.edition}/annotations`;
+		const pages = `/api/v1/editions/${comic.edition}/annotations`;
+		const heard = `/api/v1/editions/${alice.edition}/bookmarks`;
+		type Kept = { id: string; note: string; colour: string | null; page: number | null };
+		const listed = async (path: string) =>
+			(await (await request.get(path, { headers: other.headers })).json()) as Kept[];
+		const make = async (quote: string, note: string) => {
+			const made = await request.post(marks, {
+				headers: other.headers,
+				data: {
+					kind: 'highlight',
+					colour: 'blue',
+					note,
+					anchor: {
+						chapter: 1,
+						chapter_path: 'two.xhtml',
+						start: 0,
+						end: quote.length,
+						quote
+					}
+				}
+			});
+			return ((await made.json()) as Kept).id;
+		};
+		for (const path of [marks, pages]) {
+			for (const { id } of await listed(path)) {
+				await request.delete(`${path}/${id}`, { headers: other.headers });
+			}
+		}
+		for (const { edition } of [book, comic]) {
+			await request.delete(`/api/v1/editions/${edition}/reading`, { headers: other.headers });
+		}
+		const shared = await make('The Second Part', 'Start');
+		const doomed = await make('Second paragraph 1.', '');
+
+		await ready(page);
+		for (const { id } of [book, comic, alice]) await keep(page, `/book/${id}`);
+		await context.setOffline(true);
+		await page.goto('/downloads');
+		await page.getByRole('link', { name: 'Read Hostile' }).click();
+		const frame = page.frameLocator('iframe[title="Text of the book"]');
+		await expect(frame.getByRole('heading', { name: 'The First Part' })).toBeVisible();
+
+		// A new highlight with a note, and changes to what was there.
+		await frame.getByText('Styled from within.').selectText();
+		const selected = page.getByRole('group', { name: 'Selected text' });
+		await selected.getByRole('button', { name: 'Highlight green' }).click();
+		await expect(frame.locator('reader-mark[data-colour="green"]')).toHaveText(
+			'Styled from within.'
+		);
+		await page.getByRole('button', { name: 'Notes and highlights' }).click();
+		const list = page.getByRole('list', { name: 'Notes and highlights' });
+		const item = (text: string) => list.getByRole('listitem').filter({ hasText: text });
+		const write = async (text: string, button: 'Add note' | 'Edit note', note: string) => {
+			await item(text).getByRole('button', { name: button }).click();
+			// The note being edited no longer shows the words it was found by.
+			await list.getByRole('textbox', { name: 'Note' }).fill(note);
+			await list.getByRole('button', { name: 'Save note' }).click();
+		};
+		await write('Styled from within.', 'Add note', 'Made in a tunnel');
+		await write('The Second Part', 'Edit note', 'Written here');
+		await item('Second paragraph 1.').getByRole('button', { name: 'Remove' }).click();
+		await expect(item('Second paragraph 1.')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Bookmark this page' }).click();
+		await expect(list.getByRole('listitem')).toHaveCount(3);
+		await expect(item('Styled from within.').first()).toContainText('Waiting to be sent');
+		await accessible(page);
+
+		// Nothing is lost by leaving and coming back, still without a connection.
+		await page.reload();
+		await page.getByRole('button', { name: 'Notes and highlights' }).click();
+		await expect(item('Made in a tunnel')).toContainText('Waiting to be sent');
+		await expect(list.getByRole('listitem')).toHaveCount(3);
+		await page.getByRole('button', { name: 'Close notes and highlights' }).click();
+
+		await page.getByRole('link', { name: 'Back to the book' }).click();
+		await page.getByRole('link', { name: 'On this device', exact: true }).click();
+		await page.getByRole('link', { name: 'Read Comic' }).click();
+		await page.getByRole('button', { name: 'Bookmarks' }).click();
+		await page.getByRole('button', { name: 'Bookmark this page' }).click();
+		await expect(page.getByText('This page is bookmarked.')).toBeVisible();
+		await page.getByRole('button', { name: 'Close bookmarks' }).click();
+		await page.getByRole('link', { name: 'Back to the book' }).click();
+
+		await page.getByRole('link', { name: 'On this device', exact: true }).click();
+		await page.getByRole('button', { name: 'Play Alice' }).click();
+		const bar = page.getByRole('region', { name: 'Player' });
+		await bar.getByRole('button', { name: 'Pause' }).click();
+		await bar.getByLabel('Position').fill('20000');
+		await bar.getByRole('button', { name: 'Bookmarks' }).click();
+		await page.getByLabel('Name for 0:20').fill('Heard in a tunnel');
+		await page.getByRole('button', { name: 'Add', exact: true }).click();
+		// Beside what was saved with the copy.
+		await expect(
+			page
+				.getByRole('list', { name: 'Saved bookmarks' })
+				.getByRole('button', { name: /^Heard in a/ })
+		).toBeVisible();
+		await page.keyboard.press('Escape');
+
+		// Meanwhile, another device changes one of the notes too.
+		await request.patch(`${marks}/${shared}`, {
+			headers: other.headers,
+			data: { note: 'Written there' }
+		});
+		expect(await listed(pages)).toEqual([]);
+		await context.setOffline(false);
+
+		await expect.poll(async () => (await listed(pages)).map((a) => a.page)).toEqual([1]);
+		const sent = await listed(marks);
+		expect(sent.map((a) => a.note).sort()).toEqual([
+			'',
+			'Made in a tunnel',
+			'Written there\n\n---\n\nWritten here'
+		]);
+		expect(sent.map((a) => a.id)).not.toContain(doomed);
+		await expect
+			.poll(async () => (await listed(heard)) as unknown)
+			.toContainEqual(expect.objectContaining({ seconds: 20, title: 'Heard in a tunnel' }));
+
+		// A change to what another device removed is not saved, and what was written is shown.
+		await bar.getByRole('button', { name: 'Close player' }).click();
+		await page.goto(`/book/${book.id}/read/${book.edition}`);
+		await page.getByRole('button', { name: 'Notes and highlights' }).click();
+		await expect(item('Written there')).toBeVisible();
+		await context.setOffline(true);
+		await write('Written there', 'Edit note', 'Too late');
+		await request.delete(`${marks}/${shared}`, { headers: other.headers });
+		await context.setOffline(false);
+		await expect(page.getByText('It was removed on another device')).toBeVisible();
+		await expect(page.getByText('“Too late”')).toBeVisible();
+		await expect(item('Written there')).toHaveCount(0);
+		await accessible(page);
+		await page.getByRole('button', { name: 'Dismiss' }).click();
+		await expect(page.getByText('“Too late”')).toBeHidden();
+
+		for (const path of [marks, pages]) {
+			for (const { id } of await listed(path)) {
+				await request.delete(`${path}/${id}`, { headers: other.headers });
+			}
+		}
+		await request.delete(`${heard}/20`, { headers: other.headers });
 	});
 
 	test('scrolls a kept book in your own font with no connection', async ({
@@ -3162,6 +3480,8 @@ async function mailServer() {
 						answer('250 queued');
 					}
 				} else if (/^EHLO/i.test(line)) answer('250 stand-in');
+				// An address that doesn't exist.
+				else if (/^RCPT TO:<nobody@/i.test(line)) answer('550 5.1.1 no such user');
 				else if (/^RCPT TO:/i.test(line)) {
 					to = /<(.*)>/.exec(line)![1]!;
 					answer('250 ok');
@@ -3212,12 +3532,18 @@ test('sends email: a test, books to an e-reader, and a forgotten password', asyn
 		await page.getByLabel('Security', { exact: true }).selectOption('none');
 		await page.getByLabel('Port', { exact: true }).fill(String(mail.port));
 		await page.getByLabel("Sender's address").fill('books@example.com');
-		await page.getByRole('button', { name: 'Save' }).click();
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.getByRole('status')).toContainText('Saved.');
 		await page.getByLabel('Send a test message to').fill('someone@example.com');
 		await page.getByRole('button', { name: 'Send test' }).click();
 		await expect(page.getByText('The mail server accepted the message.')).toBeVisible();
 		await mail.letter('someone@example.com', 'Shelfphonic');
+		await narrow();
+
+		// Nothing is scheduled on this server, so the page says what is missing and offers no form.
+		await page.goto('/settings/backups');
+		await expect(page.getByText('Nothing can be sent yet.')).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
 		await narrow();
 
 		const made = await page.request.post('/api/v1/users', {
@@ -3238,6 +3564,32 @@ test('sends email: a test, books to an e-reader, and a forgotten password', asyn
 
 		await page.goto('/settings/email');
 		await accessible(page);
+		// A mistyped address is refused by the mail server, which the person is told.
+		await page.getByLabel('Email address', { exact: true }).fill('nobody@example.com');
+		await page.getByLabel('Your password').first().fill(PASSWORD);
+		await page.getByRole('button', { name: 'Send a code' }).click();
+		await expect(page.getByText('A code is on its way to that address.')).toBeVisible();
+		await expect(async () => {
+			await page.reload();
+			const returned = page.getByRole('list', { name: 'Your addresses that bounced' });
+			await expect(returned).toContainText('nobody@example.com', { timeout: 1000 });
+		}).toPass();
+		await narrow();
+
+		// An administrator sees it too, and can clear it.
+		await page.context().clearCookies();
+		await signIn(page, 'admin');
+		await page.goto('/settings/mail');
+		const bounced = page.getByRole('list', { name: 'Addresses that bounced' });
+		await expect(bounced).toContainText('5.1.1');
+		await narrow();
+		await page.getByRole('button', { name: 'Clear nobody@example.com' }).click();
+		await expect(page.getByText('nobody@example.com is cleared.')).toBeVisible();
+		await expect(bounced).toHaveCount(0);
+		await page.context().clearCookies();
+		await signIn(page, 'forgetful');
+
+		await page.goto('/settings/email');
 		await page.getByLabel('Email address', { exact: true }).fill('forgetful@example.com');
 		await page.getByLabel('Your password').first().fill(PASSWORD);
 		await page.getByRole('button', { name: 'Send a code' }).click();
@@ -3268,6 +3620,11 @@ test('sends email: a test, books to an e-reader, and a forgotten password', asyn
 		);
 		await narrow();
 
+		await page.getByLabel('Send my email in').selectOption('es');
+		await page.getByRole('button', { name: 'Save language' }).click();
+		await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+		await narrow();
+
 		await page.context().clearCookies();
 		await page.goto('/login');
 		await page.getByRole('link', { name: 'Forgot your password?' }).click();
@@ -3278,6 +3635,7 @@ test('sends email: a test, books to an e-reader, and a forgotten password', asyn
 		await narrow();
 
 		const reset = await mail.letter('forgetful@example.com', '/reset-password#');
+		expect(reset).toContain('Se ha pedido una');
 		const address = `http://localhost:${process.env.E2E_PORT ?? '14284'}/reset-password`;
 		const link = new RegExp(`${address}#\\S+`).exec(reset)![0];
 		await page.goto(link);

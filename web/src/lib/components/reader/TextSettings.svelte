@@ -138,12 +138,12 @@
 	</p>
 {:else}
 	<label class="mt-3 block text-sm text-soft">
-		Add a font (TTF, OTF or WOFF, up to 5 MB)
+		Add a font (TTF, OTF, WOFF or WOFF2, up to 5 MB)
 		<input
 			bind:this={add}
 			type="file"
 			class="mt-1 block w-full text-sm"
-			accept=".ttf,.otf,.woff"
+			accept=".ttf,.otf,.woff,.woff2"
 			disabled={fonts.busy}
 			onchange={(e) => void upload(e.currentTarget)}
 		/>

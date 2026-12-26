@@ -16,6 +16,8 @@ shelfphonic-storage.workspace = true
 age = "0.13"
 anyhow = "1"
 argon2 = "0.6"
+# Reads the mailbox that bounce reports arrive in.
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
 async-trait.workspace = true
 aws-lc-rs = "1"
 axum = { version = "0.8.9", features = ["macros", "ws"] }
@@ -34,6 +36,8 @@ lettre = { version = "0.11.26", default-features = false, features = [
 ] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 md-5 = "0.11"
+# For bounce reports. Its 1.x needs a newer Rust than this project builds with.
+mail-parser = "0.11"
 mime_guess = "2"
 rust-embed = "8.14"
 serde.workspace = true
@@ -44,6 +48,9 @@ sqlx = { version = "0.9.1", default-features = false, features = [
     "derive", "json",
 ] }
 subtle = "2"
+# TLS for the bounce mailbox, checked as lettre checks the mail server.
+rustls-platform-verifier = "0.7"
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # CPU, memory and disk readings for the dashboard, which std can't take without unsafe code.
 sysinfo = { version = "0.38", default-features = false, features = ["system", "disk"] }
 thiserror.workspace = true
@@ -79,6 +86,7 @@ tokio-tungstenite = "0.29"
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+brotli = "9.1.6"
 
 [lints]
 workspace = true

@@ -22,6 +22,17 @@ program that runs the decoder as a child. Killing the forwarder alone can leave 
 running with both pipes open. The launcher assigns the job before the program runs and
 closes it when the operation ends, including on timeout or cancellation.
 
+The job also limits **memory**: the tool and everything it starts may commit 2 GiB together, after
+which its allocations fail. The tool is created suspended, put in the job and only then resumed, so
+no instruction runs without the limit. If the limit can't be set, the tool is not started. The
+`unsafe` calls are in [processkit](https://crates.io/crates/processkit), held to the version that
+was looked over.
+
+Windows job objects have **no limit on the size of a file**. For the one step that writes, the
+server looks at the size of the output file every 50 ms and ends the job when it is over the limit,
+and also fails a tool that finished over it. This is weaker than the Unix limit: the file can
+overshoot by what is written between two looks, and only that one file is watched.
+
 **On Unix**, the server starts itself as a small runner that lowers its own limits and then
 becomes the tool: 2 GiB of address space, 120 seconds of CPU time (an hour for a conversion), no
 growing of any file, 64 open files, no core dump.
@@ -50,11 +61,12 @@ neither problem. It is the server's own program, so nothing has to be installed.
 
 ## What is not covered
 
-- **Windows** uses its job only to manage process lifetime. It has no OS-level memory, CPU,
-  network or filesystem limits for media tools. Memory and CPU limits belong on a job too, but
-  setting them needs a Windows call that is `unsafe` in Rust, which this project does not allow.
-  `win32job` 2.1 does not offer those two limits, and `job-limits` 0.1 only limits processes it
-  starts itself, a moment after they have begun (looked at in December 2026).
+- **Windows** limits memory and lifetime only. There is no limit on processor time (the server's
+  own time limits still apply), none by the system on file size, none on writing other files or
+  reading any the server's user can read, none on the network, on starting processes or on open
+  handles. The 2 GiB is of committed memory, not of address space as on Unix. `win32job` 2.1 offers
+  no memory limit, and `job-limits` 0.1 applies its limits after the process has begun (looked at
+  in December 2026).
 - **macOS** gets the Unix limits only, as far as it honours them (the address space limit
   usually not), and no sandbox. It is not tried in CI.
 - The tool still runs as the server's user, without a namespace of its own.

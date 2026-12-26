@@ -651,3 +651,52 @@ async fn made_files_take_no_more_than_the_limit() {
     assert_eq!(again["state"], "completed", "{again}");
     nothing_left_over(&server);
 }
+
+/// How loud the first audio stream of a file is, in LUFS, over a stretch of it.
+fn loudness(path: &Path, from: u32, seconds: u32) -> f64 {
+    let output = Command::new("ffmpeg")
+        .args(["-hide_banner", "-nostats", "-ss", &from.to_string(), "-t", &seconds.to_string(), "-i"])
+        .arg(path)
+        .args(["-map", "0:a:0", "-af", "loudnorm=print_format=json", "-f", "null", "-"])
+        .output()
+        .expect("these tests need FFmpeg");
+    let said = String::from_utf8_lossy(&output.stderr);
+    let report = &said[said.rfind('{').unwrap()..];
+    let report: Value = serde_json::from_str(&report[..=report.find('}').unwrap()]).unwrap();
+    report["input_i"].as_str().unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn loudness_is_measured_over_the_whole_book_and_then_applied() {
+    let server = Server::new().await;
+    // A quiet part, and one 8 dB quieter still.
+    for (n, volume) in [(1, "-10dB"), (2, "-18dB")] {
+        let path = server.media(&format!("lib/Ann Author/Quiet/{n}.wav"));
+        make(&path, 8, &["-af", &format!("volume={volume}")]);
+    }
+    server.library("Books", "lib").await;
+    let edition = edition(&server.only_work().await);
+    let original = contents(&server.media("lib"));
+
+    let job = run(&server, &edition, json!({ "kind": "combine", "normalise": true })).await;
+    assert_eq!(job["state"], "completed", "{job}");
+    assert_eq!(contents(&server.media("lib")), original);
+    let file = published(&server).join(job["files"][0]["name"].as_str().unwrap());
+    let whole = loudness(&file, 0, 16);
+    assert!((-19.5..=-16.5).contains(&whole), "{whole}");
+    // One gain for the whole book keeps the difference between the parts, which a single
+    // pass, not knowing what is coming, evens out.
+    let difference = loudness(&file, 1, 6) - loudness(&file, 9, 6);
+    assert!((6.5..=9.5).contains(&difference), "{difference}");
+}
+
+#[tokio::test]
+async fn a_silent_book_is_combined_without_normalising() {
+    let server = Server::new().await;
+    let path = server.media("lib/Ann Author/Silence/1.wav");
+    make(&path, 4, &["-af", "volume=0"]);
+    server.library("Books", "lib").await;
+    let edition = edition(&server.only_work().await);
+    let job = run(&server, &edition, json!({ "kind": "combine", "normalise": true })).await;
+    assert_eq!(job["state"], "completed", "{job}");
+}

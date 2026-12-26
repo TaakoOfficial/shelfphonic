@@ -10,7 +10,7 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-use super::support::{PASSWORD, Server, png};
+use super::support::{PASSWORD, Server, audio as sound, png};
 
 #[derive(Clone)]
 struct Page {
@@ -104,7 +104,9 @@ async fn answer(State(host): State<Host>, uri: Uri, headers: HeaderMap) -> Respo
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("bytes="))
-        .and_then(|v| v.split_once('-'));
+        .and_then(|v| v.split_once('-'))
+        // Some hosts send the whole file whatever is asked.
+        .filter(|_| !uri.path().starts_with("/plain/"));
     if let Some((start, end)) = asked {
         let size = page.body.len();
         let start: usize = start.parse().unwrap_or(0);
@@ -463,4 +465,96 @@ async fn a_download_cut_off_by_a_restart_starts_again() {
     let server = server.restart(|config| config.podcast_allow = vec!["127.0.0.1".into()]).await;
     wait_for_download(&server, &episode, "done").await;
     assert_eq!(files(&server), [format!("{episode}.mp3")]);
+}
+
+/// Twenty-five seconds of real audio, as a publisher would serve it.
+fn episode_audio() -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("episode.mp3");
+    sound(&path, 25, &[]);
+    std::fs::read(path).unwrap()
+}
+
+/// One episode whose file is at `path` on the host, not downloaded.
+async fn not_downloaded(host: &Host, server: &Server, path: &str) -> (String, String) {
+    host.feed("/feed", &[("one", 1)]);
+    host.redirect("/one.mp3", path);
+    let podcast = subscribe(server, &host.url("/feed"), json!({})).await;
+    let episode = episodes(server, &podcast).await[0]["id"].as_str().unwrap().to_owned();
+    (podcast, episode)
+}
+
+fn seconds_listed(playlist: &[u8]) -> f64 {
+    let text = std::str::from_utf8(playlist).unwrap();
+    text.lines().filter_map(|l| l.strip_prefix("#EXTINF:")?.trim_end_matches(',').parse::<f64>().ok()).sum()
+}
+
+#[tokio::test]
+async fn converts_an_episode_that_was_never_downloaded() {
+    let host = Host::start().await;
+    host.put("/cdn/one.mp3", "audio/mpeg", episode_audio());
+    let server = server_with(|_| {}).await;
+    let (podcast, episode) = not_downloaded(&host, &server, "/cdn/one.mp3").await;
+    let reader = server.user("reader", &[], false).await;
+
+    let whole = server.send(Method::GET, &format!("/episodes/{episode}/converted"), &reader, None).await;
+    assert_eq!(whole.status, StatusCode::OK, "{}", String::from_utf8_lossy(&whole.bytes));
+    assert_eq!(whole.headers["content-type"], "audio/mpeg");
+    // Twenty-five seconds at 96 kbit/s, and about five from second twenty.
+    assert!((270_000..330_000).contains(&whole.bytes.len()), "{}", whole.bytes.len());
+    let rest = server
+        .send(Method::GET, &format!("/episodes/{episode}/converted?start_ms=20000"), &reader, None)
+        .await;
+    assert!((40_000..80_000).contains(&rest.bytes.len()), "{}", rest.bytes.len());
+
+    let playlist =
+        server.send(Method::GET, &format!("/episodes/{episode}/hls/output.m3u8"), &reader, None).await;
+    assert_eq!(playlist.status, StatusCode::OK);
+    let listed = seconds_listed(&playlist.bytes);
+    assert!((24.0..26.5).contains(&listed), "{listed}");
+    let segment = server.send(Method::GET, &format!("/episodes/{episode}/hls/seg-1.ts"), &reader, None).await;
+    assert_eq!(segment.status, StatusCode::OK);
+    assert_eq!(segment.headers["content-type"], "video/mp2t");
+    assert_eq!(segment.bytes.first(), Some(&0x47), "not MPEG-TS");
+    assert!(files(&server).is_empty(), "nothing is kept");
+    server
+        .send(Method::GET, &format!("/episodes/{episode}/converted"), "", None)
+        .await
+        .fails(401, "unauthorized");
+
+    // An app that asks for converted audio gets it too.
+    let play = format!("/api/items/{podcast}/play/{episode}");
+    let body = json!({ "forceTranscode": true, "deviceInfo": { "deviceId": "d" } });
+    let session = server.app(Method::POST, &play, &reader, Some(body)).await.ok();
+    assert_eq!(session["playMethod"], 2, "{session}");
+    let address = session["audioTracks"][0]["contentUrl"].as_str().unwrap().to_owned();
+    let playlist = server.app(Method::GET, &address, "", None).await;
+    assert!((24.0..26.5).contains(&seconds_listed(&playlist.bytes)));
+    let segment = address.replace("output.m3u8", "end-2.ts");
+    assert_eq!(server.app(Method::GET, &segment, "", None).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn converting_from_a_publisher_keeps_the_rules_for_addresses_and_sizes() {
+    // Where the feed leads, what the answer is, and what it must say.
+    let big = vec![0u8; 1024 * 1024 + 1];
+    for (path, kind, body, status, code) in [
+        ("/plain/one.mp3", "audio/mpeg", episode_audio(), 422, "cannot_convert"),
+        ("/big.mp3", "audio/mpeg", big, 422, "cannot_convert"),
+        ("/page.mp3", "text/html", b"<html></html>".to_vec(), 502, "feed_unavailable"),
+        ("http://10.0.0.1/one.mp3", "audio/mpeg", Vec::new(), 502, "feed_unavailable"),
+        ("http://127.0.0.2/one.mp3", "audio/mpeg", Vec::new(), 502, "feed_unavailable"),
+        ("/gone.mp3", "", Vec::new(), 502, "feed_unavailable"),
+    ] {
+        let host = Host::start().await;
+        if !kind.is_empty() {
+            host.put(path, kind, body);
+        }
+        let server = server_with(|config| config.podcast_max_episode_mb = 1).await;
+        let (_, episode) = not_downloaded(&host, &server, path).await;
+        for address in ["converted", "hls/output.m3u8"] {
+            let reply = server.get(&format!("/episodes/{episode}/{address}")).await;
+            reply.fails(status, code);
+        }
+    }
 }

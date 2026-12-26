@@ -8,9 +8,9 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use shelfphonic_media::MediaError;
-use shelfphonic_media::audio::{AudioTools, Container, Encode, Input, Mux, metadata_chapters};
+use shelfphonic_media::audio::{AudioTools, Container, Encode, Input, Loudness, Mux, metadata_chapters};
 use shelfphonic_media::launcher::{Launcher, Limits, Runner};
+use shelfphonic_media::{MediaError, cover, pdf_cover};
 use tokio::io::AsyncReadExt;
 
 const STAND_IN: &str = "stand-in";
@@ -50,6 +50,28 @@ fn stand_in(what: &OsString, target: Option<&OsString>) {
             let program = std::env::current_exe().expect("the stand-in");
             Command::new(program).args([STAND_IN, "hold-output"]).status().expect("the forwarded tool");
         }
+        // Asks for so many bytes at once, and says whether it got them.
+        #[cfg(windows)]
+        "allocate" => {
+            let mut room = Vec::<u8>::new();
+            said(room.try_reserve_exact(text().parse().expect("a size")).is_ok());
+        }
+        #[cfg(windows)]
+        "forward-allocate" => {
+            let program = std::env::current_exe().expect("the stand-in");
+            Command::new(program).args([STAND_IN, "allocate", text()]).status().expect("the tool");
+        }
+        #[cfg(windows)]
+        "write-too-much" => std::fs::write(path(), vec![0; 2 << 20]).expect("write"),
+        // Goes on long after it should have been stopped, but not until the disk is full.
+        #[cfg(windows)]
+        "write-for-ever" => {
+            let mut file = std::fs::OpenOptions::new().write(true).open(path()).expect("the file");
+            for _ in 0..512 {
+                file.write_all(&vec![0; 1 << 20]).expect("write");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
         #[cfg(windows)]
         "hold-output" => {
             println!("ready");
@@ -86,6 +108,7 @@ async fn tests() {
     run!(
         a_tool_gets_no_environment_and_a_folder_of_its_own,
         a_program_that_is_not_there_is_unavailable,
+        a_pdfs_first_page_is_drawn_or_the_tool_is_said_to_be_missing,
         every_format_is_read_and_converted,
         a_relative_path_and_an_odd_name_are_still_read,
         playlists_in_disguise_open_nothing,
@@ -93,7 +116,12 @@ async fn tests() {
         new_files_are_made_inside_the_same_limits,
     );
     #[cfg(windows)]
-    run!(dropping_a_forwarder_also_stops_the_tool);
+    run!(
+        dropping_a_forwarder_also_stops_the_tool,
+        a_tool_and_what_it_starts_have_limited_memory,
+        ffmpeg_is_held_to_the_memory_limit,
+        a_file_being_put_together_cannot_outgrow_its_limit,
+    );
     #[cfg(target_os = "linux")]
     run!(
         a_tool_can_open_only_what_it_was_asked_about,
@@ -126,6 +154,81 @@ async fn dropping_a_forwarder_also_stops_the_tool() {
     drop(child);
     let end = tokio::time::timeout(Duration::from_secs(3), lines.next_line()).await;
     assert!(end.expect("a descendant kept the pipe open").expect("end of output").is_none());
+}
+
+/// Starts the stand-in as the server starts a tool, and returns what it said.
+#[cfg(windows)]
+async fn started(bench: &Bench, what: &str, target: &str, limits: Limits) -> String {
+    use shelfphonic_media::launcher::{Reach, ToolChild};
+
+    let me = std::env::current_exe().expect("this program");
+    let mut command =
+        bench.launcher.command(me.to_str().expect("path"), Reach::Nothing, limits).expect("a tool");
+    command.args([STAND_IN, what, target]).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = ToolChild::spawn(command).expect("start the stand-in");
+    let mut said = String::new();
+    child.stdout.take().expect("output").read_to_string(&mut said).await.expect("its answer");
+    child.wait().await.expect("an exit");
+    said.trim().to_owned()
+}
+
+/// The stand-in asks for more than it is allowed, and then so does a process it starts.
+#[cfg(windows)]
+async fn a_tool_and_what_it_starts_have_limited_memory() {
+    let bench = Bench::new();
+    let small = Limits { memory: 256 << 20, cpu_seconds: 60 };
+    let large = Limits { memory: 2 << 30, cpu_seconds: 60 };
+    let asked = (512u64 << 20).to_string();
+    for what in ["allocate", "forward-allocate"] {
+        // Shows that it is the limit that refuses, and not the machine.
+        assert_eq!(started(&bench, what, &asked, large).await, "done", "{what}");
+        assert_eq!(started(&bench, what, &asked, small).await, "refused", "{what}");
+    }
+}
+
+/// The real tool: a picture that needs more memory than it may have.
+#[cfg(windows)]
+async fn ffmpeg_is_held_to_the_memory_limit() {
+    use shelfphonic_media::launcher::{Reach, ToolChild};
+
+    let bench = Bench::new();
+    let run = async |memory: u64| {
+        let limits = Limits { memory, cpu_seconds: 60 };
+        let mut command = bench.launcher.command("ffmpeg", Reach::Nothing, limits).expect("FFmpeg");
+        // One frame of 8000 by 8000 is 256 MB as it is, before anything is done with it.
+        command.args(["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=size=8000x8000"]);
+        command.args(["-frames:v", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "-y", "NUL"]);
+        command.stdout(Stdio::null()).stderr(Stdio::null());
+        let mut child = ToolChild::spawn(command).expect("start FFmpeg");
+        child.wait().await.expect("an exit").success()
+    };
+    assert!(run(2 << 30).await, "it works with room");
+    assert!(!run(128 << 20).await, "it fails without");
+}
+
+/// Windows limits no file's size, so the server watches it and ends the tool.
+#[cfg(windows)]
+async fn a_file_being_put_together_cannot_outgrow_its_limit() {
+    use shelfphonic_media::launcher::{Reach, ToolChild};
+
+    let bench = Bench::new();
+    let out = bench.path("out");
+    let me = std::env::current_exe().expect("this program");
+    let me = me.to_str().expect("path");
+    let run = async |what: &str| {
+        std::fs::write(&out, "").expect("a file");
+        let reach = Reach::Write { read: &[], write: &out, most: 1 << 20 };
+        let mut command = bench.launcher.command(me, reach, LIMITS).expect("a tool");
+        command.args([STAND_IN, what]).arg(&out).stdout(Stdio::null());
+        let mut child = ToolChild::spawn(command).expect("start the stand-in");
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(20), child.wait()).await;
+        waited.expect("it is ended").map(|status| status.success()).map_err(|error| error.kind())
+    };
+    assert_eq!(run("write").await, Ok(true));
+    // One that never stops by itself, and one that is over and done before it is looked at.
+    assert_eq!(run("write-for-ever").await, Err(ErrorKind::FileTooLarge));
+    assert!(std::fs::metadata(&out).expect("a file").len() < 512 << 20, "it was stopped in time");
+    assert_eq!(run("write-too-much").await, Err(ErrorKind::FileTooLarge));
 }
 
 struct Bench {
@@ -188,6 +291,62 @@ fn make(path: &Path, args: &[&str]) {
         .status()
         .expect("these tests need FFmpeg");
     assert!(status.success(), "{path:?}");
+}
+
+/// A one page PDF, 300 by 400 points, with a black square on it. The font is not embedded.
+fn page_with_a_square() -> Vec<u8> {
+    let content = "0 0 0 rg 50 50 200 200 re f BT /F1 48 Tf 30 340 Td (Page one) Tj ET";
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>".to_owned(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_owned(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>"
+            .to_owned(),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_owned(),
+        format!("<</Length {}>>stream\n{content}\nendstream", content.len()),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (number, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        write!(out, "{} 0 obj\n{object}\nendobj\n", number + 1).expect("written");
+    }
+    let table = out.len();
+    write!(out, "xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).expect("written");
+    for offset in offsets {
+        writeln!(out, "{offset:010} 00000 n ").expect("written");
+    }
+    write!(out, "trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{table}\n%%EOF\n", objects.len() + 1)
+        .expect("written");
+    out
+}
+
+/// Under the real limits. On Linux, where CI and the container run it, the tool is required;
+/// elsewhere it is tried if it happens to be installed.
+async fn a_pdfs_first_page_is_drawn_or_the_tool_is_said_to_be_missing() {
+    let bench = Bench::new();
+    let book = bench.path("A book, -odd name.pdf");
+    std::fs::write(&book, page_with_a_square()).expect("written");
+
+    let missing = pdf_cover::render(&bench.launcher, "no-such-pdftoppm", &book).await;
+    assert!(matches!(missing, Err(MediaError::ToolUnavailable(_))), "{missing:?}");
+    assert!(!pdf_cover::available(&bench.launcher, "no-such-pdftoppm"));
+    if !pdf_cover::available(&bench.launcher, "pdftoppm") {
+        if cfg!(target_os = "linux") {
+            panic!("these tests need Poppler's pdftoppm");
+        }
+        println!("  pdftoppm is not installed: drawing a page was not tried");
+        return;
+    }
+
+    let picture = pdf_cover::render(&bench.launcher, "pdftoppm", &book).await.expect("a picture");
+    let stored = cover::store(&bench.path("covers"), &picture).expect("a picture that can be used");
+    assert_eq!((stored.width, stored.height), (900, 1200));
+
+    for junk in [&b"%PDF-1.4 and nothing more"[..], b""] {
+        std::fs::write(&book, junk).expect("written");
+        let drawn = pdf_cover::render(&bench.launcher, "pdftoppm", &book).await;
+        assert!(matches!(drawn, Err(MediaError::Corrupt(_))), "{drawn:?}");
+    }
 }
 
 async fn a_tool_gets_no_environment_and_a_folder_of_its_own() {
@@ -352,7 +511,20 @@ async fn new_files_are_made_inside_the_same_limits() {
     // Three seconds of 16-bit mono.
     assert!((250_000..280_000).contains(&pcm.len()), "{}", pcm.len());
 
-    let settings = Encode { channels: 1, bitrate_kbps: 64, normalise: true, length_ms: 60_000 };
+    let mut meter = tools.measure(1, 60_000).expect("FFmpeg starts");
+    let mut input = meter.stdin.take().expect("its input");
+    let mut said = meter.stderr_pipe().expect("its report");
+    let mut report = String::new();
+    let feed = async {
+        input.write_all(&pcm).await.expect("taken");
+        drop(input);
+    };
+    let ((), heard) = tokio::join!(feed, said.read_to_string(&mut report));
+    heard.expect("a report");
+    assert!(meter.wait().await.expect("an exit").success(), "{report}");
+    let loudness = Loudness::from_report(&report).expect("a report").expect("sound");
+
+    let settings = Encode { channels: 1, bitrate_kbps: 64, loudness: Some(loudness), length_ms: 60_000 };
     let mut encoder = tools.encode(settings).expect("FFmpeg starts");
     let mut input = encoder.stdin.take().expect("its input");
     let mut output = encoder.stdout.take().expect("its output");

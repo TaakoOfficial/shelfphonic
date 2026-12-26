@@ -9,7 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::reading::{BookFormat, format_of};
 use super::{Body, Path, Private, Query, Shared};
-use crate::annotations::{self, Annotation, AnnotationChange, NewAnnotation};
+use crate::annotations::{self, Annotation, AnnotationChange, AnnotationPage, Colour, NewAnnotation, Show};
 use crate::auth::Viewer;
 use crate::catalog;
 use crate::delivery::disposition;
@@ -51,22 +51,22 @@ pub async fn all(
 #[utoipa::path(post, path = "/editions/{id}/annotations", tag = "annotations", params(("id" = String, Path)),
     request_body = NewAnnotation,
     responses((status = 200, body = Annotation), (status = 404, body = ErrorBody),
-              (status = 422, body = ErrorBody)))]
+              (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
 pub async fn add(
     State(app): State<Shared>,
     viewer: Viewer,
     Path(id): Path<String>,
     Body(body): Body<NewAnnotation>,
 ) -> Result<Private<Annotation>> {
-    let paged = readable(&app, &viewer, &id).await? != BookFormat::Epub;
-    annotations::add(&app.db, &viewer, &id, paged, body).await.map(Private)
+    let format = readable(&app, &viewer, &id).await?;
+    annotations::add(&app.db, &viewer, &id, format, body).await.map(Private)
 }
 
 /// Change the colour or the note
 #[utoipa::path(patch, path = "/editions/{id}/annotations/{annotation}", tag = "annotations",
     params(("id" = String, Path), ("annotation" = String, Path)), request_body = AnnotationChange,
     responses((status = 200, body = Annotation), (status = 404, body = ErrorBody),
-              (status = 422, body = ErrorBody)))]
+              (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
 pub async fn change(
     State(app): State<Shared>,
     viewer: Viewer,
@@ -77,17 +77,51 @@ pub async fn change(
     annotations::change(&app.db, &viewer, &id, &annotation, body).await.map(Private)
 }
 
+#[derive(Deserialize, IntoParams)]
+pub struct RemoveQuery {
+    /// The `updated_at` last seen. If it has changed since, nothing is removed.
+    seen: Option<i64>,
+}
+
+#[derive(Deserialize, IntoParams)]
+pub struct AllQuery {
+    /// Words that must all be in the passage, the note or the book's title.
+    #[serde(default)]
+    q: String,
+    #[param(inline)]
+    show: Option<Show>,
+    colour: Option<Colour>,
+    #[serde(default)]
+    offset: usize,
+    limit: Option<usize>,
+}
+
+/// Your highlights, notes and bookmarks in every book, newest first
+#[utoipa::path(get, path = "/annotations", tag = "annotations", params(AllQuery),
+    responses((status = 200, body = AnnotationPage)))]
+pub async fn everything(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Query(query): Query<AllQuery>,
+) -> Result<Private<AnnotationPage>> {
+    let limit = query.limit.unwrap_or(50);
+    annotations::everything(&app.db, &viewer, &query.q, query.show, query.colour, query.offset, limit)
+        .await
+        .map(Private)
+}
+
 /// Remove a highlight or bookmark, with its note
 #[utoipa::path(delete, path = "/editions/{id}/annotations/{annotation}", tag = "annotations",
-    params(("id" = String, Path), ("annotation" = String, Path)),
-    responses((status = 204), (status = 404, body = ErrorBody)))]
+    params(("id" = String, Path), ("annotation" = String, Path), RemoveQuery),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 pub async fn remove(
     State(app): State<Shared>,
     viewer: Viewer,
     Path((id, annotation)): Path<(String, String)>,
+    Query(query): Query<RemoveQuery>,
 ) -> Result<StatusCode> {
     readable(&app, &viewer, &id).await?;
-    annotations::remove(&app.db, &viewer, &id, &annotation).await?;
+    annotations::remove(&app.db, &viewer, &id, &annotation, query.seen).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

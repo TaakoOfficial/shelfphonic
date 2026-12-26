@@ -7,7 +7,7 @@ use shelfphonic_media::audio::{AudioInfo, AudioTools, Chapter, Input};
 use shelfphonic_media::cover::{self, StoredCover};
 use shelfphonic_media::text::natural_cmp;
 use shelfphonic_media::{
-    BookTags, EbookInfo, MediaError, calibre, comic, epub, fb2, fingerprint, mobi, naming, pdf,
+    BookTags, EbookInfo, MediaError, calibre, comic, epub, fb2, fingerprint, mobi, naming, pdf, pdf_cover,
 };
 use shelfphonic_storage::{ByteRange, ObjectMeta, StorageError, StorageProvider};
 
@@ -41,6 +41,8 @@ pub struct ReadEdition {
 pub struct ReadBook {
     pub editions: Vec<ReadEdition>,
     pub cover: Option<StoredCover>,
+    /// The cover is a picture of a PDF's first page, which only fills a gap.
+    pub cover_is_page: bool,
     /// What Calibre says about the book, which counts for more than what its files say.
     pub record: Option<BookTags>,
     /// Kept with each edition, to notice when the record changes.
@@ -61,7 +63,12 @@ pub enum ReadFailure {
 }
 
 /// A bad file is recorded, not fatal.
-pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result<ReadBook, ReadFailure> {
+pub async fn read_book(
+    task: &Task,
+    tools: &AudioTools,
+    pdftoppm: &str,
+    covers: &Path,
+) -> Result<ReadBook, ReadFailure> {
     let storage = task.storage.as_ref();
     let copies = storage.capabilities().copies;
     let guessed = naming::from_path(&task.book.name_path);
@@ -74,6 +81,8 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
     });
     let mut editions = Vec::new();
     let mut artwork: Option<Vec<u8>> = None;
+    // A PDF whose first page can stand for the cover, if nothing better is found.
+    let mut drawable: Option<PathBuf> = None;
     for &index in &task.changed {
         let found = &task.book.editions[index];
         let mut files = Vec::new();
@@ -164,6 +173,7 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
                             page_count = info.pages.and_then(|pages| i64::try_from(pages).ok());
                             if only_pdfs {
                                 tags = info.tags;
+                                drawable.get_or_insert_with(|| path.clone());
                             }
                         }
                         Err(error) => record(&mut file, &error),
@@ -203,9 +213,16 @@ pub async fn read_book(task: &Task, tools: &AudioTools, covers: &Path) -> Result
             page_count,
         });
     }
-    let cover = find_cover(task, artwork, covers).await?;
+    let mut cover = find_cover(task, artwork, covers).await?;
+    let mut cover_is_page = false;
+    if cover.is_none()
+        && let Some(path) = drawable
+    {
+        cover = draw_cover(tools, pdftoppm, &path, covers).await;
+        cover_is_page = cover.is_some();
+    }
     let record = calibre.map(|record| record.or(guessed));
-    Ok(ReadBook { editions, cover, record, sidecar })
+    Ok(ReadBook { editions, cover, cover_is_page, record, sidecar })
 }
 
 /// Stored for a record that couldn't be fetched, so that the next scan tries again.
@@ -336,6 +353,19 @@ async fn read_pdf(path: PathBuf) -> Result<pdf::PdfInfo, MediaError> {
     tokio::task::spawn_blocking(move || pdf::read(&path))
         .await
         .map_err(|_| MediaError::Corrupt("the PDF could not be read".into()))?
+}
+
+/// A book goes without a cover if its page can't be drawn; its file is not at fault for that.
+async fn draw_cover(tools: &AudioTools, pdftoppm: &str, path: &Path, dir: &Path) -> Option<StoredCover> {
+    match pdf_cover::render(&tools.launcher, pdftoppm, path).await {
+        Ok(picture) => store_cover(picture, dir).await,
+        // Said once when the server starts.
+        Err(MediaError::ToolUnavailable(_)) => None,
+        Err(error) => {
+            tracing::warn!(file = %path.display(), %error, "cannot draw a cover for a PDF");
+            None
+        }
+    }
 }
 
 async fn find_cover(

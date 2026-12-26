@@ -6,9 +6,12 @@
 //! database, so a restart loses none of it.
 
 use crate::db;
+pub mod bounces;
+pub mod mailbox;
 pub mod message;
 pub mod notify;
 pub mod smtp;
+pub mod text;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -27,6 +30,7 @@ use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
 use crate::secrets::Secrets;
 use smtp::{Failure, Security, Server};
+use text::Language;
 
 const LETTERS_WAITING: i64 = 500;
 pub const BOOKS_WAITING: i64 = 20;
@@ -139,6 +143,8 @@ pub struct Mailer {
     letters: Arc<Notify>,
     books: Arc<Notify>,
     notices: Mutex<HashMap<String, (Instant, u32)>>,
+    /// Held while the bounce mailbox is being read.
+    looking: tokio::sync::Mutex<()>,
 }
 
 impl Mailer {
@@ -150,6 +156,7 @@ impl Mailer {
             letters: Arc::default(),
             books: Arc::default(),
             notices: Mutex::default(),
+            looking: tokio::sync::Mutex::default(),
         })
     }
 
@@ -368,7 +375,7 @@ pub async fn remove(app: &App) -> Result<()> {
 }
 
 /// Sends a message now, once, and says how it went. Works while mail is turned off too.
-pub async fn test(app: &App, to: &str) -> Result<Option<String>> {
+pub async fn test(app: &App, to: &str, language: Language) -> Result<Option<String>> {
     if message::parse_address(to).is_none() {
         return Err(AppError::invalid(
             "invalid_email_address",
@@ -382,8 +389,8 @@ pub async fn test(app: &App, to: &str) -> Result<Option<String>> {
         Ok(ready) => ready,
         Err(failure) => return Ok(Some(failure.detailed())),
     };
-    let text = "This is a test from your Shelfphonic server. Outgoing mail works.\n";
-    let message = message::build(&ready.from, to, "Shelfphonic test message", text, None)
+    let written = language.test();
+    let message = message::build(&ready.from, to, &written.subject, &written.text, None)
         .ok_or_else(|| AppError::internal("the test message could not be built"))?;
     let sent = smtp::send(&app.mail.outbound, &ready.server, &message, LETTER_WITHIN).await;
     Ok(sent.err().map(|failure| failure.detailed()))
@@ -397,10 +404,24 @@ async fn attempt(app: &App, letter: &Sealed) -> std::result::Result<(), Failure>
         Ok(None) => return Ok(()),
         Err(error) => return Err(Failure::Unreachable(error.to_string())),
     };
+    let unknown = |error: AppError| Failure::Unreachable(error.to_string());
+    // Checked when it is sent, since the address may have bounced while the letter waited.
+    if bounces::blocked(&app.db, &letter.to).await.map_err(unknown)? {
+        tracing::info!("a letter was not sent: its address has bounced");
+        return Ok(());
+    }
     let message = message::build(&ready.from, &letter.to, &letter.subject, &letter.text, None).ok_or(
         Failure::Refused { permanent: true, code: None, reply: "The message could not be built.".into() },
     )?;
-    smtp::send(&app.mail.outbound, &ready.server, &message, LETTER_WITHIN).await
+    let outcome = smtp::send(&app.mail.outbound, &ready.server, &message, LETTER_WITHIN).await;
+    let noted = match &outcome {
+        Ok(()) => bounces::sent(&app.db, &message, &letter.to, None).await,
+        Err(failure) => bounces::refused(&app.db, &letter.to, failure).await,
+    };
+    if let Err(error) = noted {
+        tracing::warn!(%error, "cannot note how a letter went");
+    }
+    outcome
 }
 
 async fn discard(app: &App, id: &str) -> Result<()> {
@@ -518,4 +539,5 @@ async fn send_letters(app: Weak<App>, wake: Arc<Notify>) {
 pub fn start(app: &Arc<App>) {
     tokio::spawn(send_letters(Arc::downgrade(app), app.mail.letters.clone()));
     tokio::spawn(crate::ereaders::work(Arc::downgrade(app), app.mail.books.clone()));
+    tokio::spawn(mailbox::work(Arc::downgrade(app)));
 }

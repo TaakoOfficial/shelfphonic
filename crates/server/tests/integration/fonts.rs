@@ -1,3 +1,5 @@
+use std::io::Write;
+
 use axum::body::Body;
 use axum::http::{Method, Request};
 
@@ -79,6 +81,49 @@ async fn fonts_are_each_persons_own_and_served_sealed() {
 
     assert_eq!(server.send(Method::DELETE, &one, &reader, None).await.status, 204);
     server.send(Method::GET, &format!("{one}/file"), &reader, None).await.fails(404, "font_not_found");
+}
+
+/// The same tables as [`font`], packed as WOFF2 packs them.
+fn woff2() -> Vec<u8> {
+    let plain = font();
+    let number = |at: usize| u32::from_be_bytes(plain[at..at + 4].try_into().unwrap()) as usize;
+    let mut directory = Vec::new();
+    let mut tables = Vec::new();
+    for record in plain[12..12 + 7 * 16].chunks(16) {
+        let start = 12 + (record.as_ptr() as usize - plain[12..].as_ptr() as usize);
+        let (offset, length) = (number(start + 8), number(start + 12));
+        // 63: the tag follows. 3 as version says `glyf` and `loca` are as they were.
+        let version = if matches!(&record[..4], b"glyf" | b"loca") { 0xc0 } else { 0 };
+        directory.push(version | 63);
+        directory.extend(&record[..4]);
+        directory.push(length as u8);
+        tables.extend(&plain[offset..offset + length]);
+    }
+    let mut stream = Vec::new();
+    brotli::CompressorWriter::new(&mut stream, 4096, 9, 22).write_all(&tables).unwrap();
+    let mut out = b"wOF2".to_vec();
+    out.extend(0x0001_0000u32.to_be_bytes());
+    out.extend(((48 + directory.len() + stream.len()) as u32).to_be_bytes());
+    out.extend(7u16.to_be_bytes());
+    out.extend([0; 6]);
+    out.extend((stream.len() as u32).to_be_bytes());
+    out.resize(48, 0);
+    out.extend(directory);
+    out.extend(stream);
+    out
+}
+
+#[tokio::test]
+async fn a_woff2_font_is_kept_and_served_as_one() {
+    let server = Server::new().await;
+    let token = server.admin.clone();
+    let added = upload(&server, &token, "Small", woff2()).await.ok();
+    assert_eq!(added["format"], "woff2");
+    let file = server.get(&format!("/fonts/{}/file", added["id"].as_str().unwrap())).await;
+    assert_eq!(file.headers["content-type"], "font/woff2");
+    assert_eq!(file.bytes, woff2());
+    let cut = woff2()[..woff2().len() - 4].to_vec();
+    upload(&server, &token, "Cut", cut).await.fails(422, "not_a_font");
 }
 
 #[tokio::test]

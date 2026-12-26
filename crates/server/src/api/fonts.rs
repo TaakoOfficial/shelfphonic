@@ -29,7 +29,7 @@ pub async fn list(State(app): State<Shared>, viewer: Viewer) -> Result<Private<V
 
 /// Add a font
 ///
-/// The body is the file itself: TrueType, OpenType or WOFF, 5 MB at most. Ten can be kept.
+/// The body is the file itself: TrueType, OpenType, WOFF or WOFF2, 5 MB at most. Ten can be kept.
 #[utoipa::path(post, path = "/fonts", tag = "fonts", params(FontQuery),
     request_body(content = Vec<u8>, content_type = "application/octet-stream"),
     responses((status = 200, body = Font), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]

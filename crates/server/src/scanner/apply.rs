@@ -12,6 +12,7 @@ use super::group::{self, FoundBook, FoundEdition};
 use super::read::{ReadBook, ReadEdition, ReadFile, build_chapters};
 use crate::catalog::{EditionKind, parse_locks, write};
 use crate::db::{Db, new_id, now_ms};
+use crate::moves;
 
 #[derive(Default)]
 pub struct Outcome {
@@ -36,7 +37,7 @@ pub async fn store_book(
     let mut outcome = Outcome::default();
     let mut tx = db.write.begin().await?;
 
-    let ReadBook { editions, cover, record, sidecar } = read;
+    let ReadBook { editions, cover, cover_is_page, record, sidecar } = read;
 
     // Match what was read to existing records: same place first, then same content.
     let mut matched: Vec<(ReadEdition, Option<&Known>)> = Vec::new();
@@ -120,7 +121,7 @@ pub async fn store_book(
     }
     for work_id in &touched {
         if let Some(cover) = &cover {
-            set_cover(&mut tx, work_id, cover, record.is_some()).await?;
+            set_cover(&mut tx, work_id, cover, record.is_some(), cover_is_page).await?;
         }
         write::reindex(&mut tx, work_id).await?;
     }
@@ -239,37 +240,43 @@ async fn store_files(
 ) -> sqlx::Result<()> {
     let locked = |field: &str| locks.iter().any(|l| l == field);
     // Files keep their ids across renames, so links to them keep working.
-    let mut old: Vec<(String, String, String, i64, i64)> = db::query_as(
+    let before = moves::layout(conn, edition_id).await?;
+    let old: Vec<(String, String, String, i64, i64)> = db::query_as(
         "SELECT id, path, fingerprint, created_at, position FROM media_files WHERE edition_id = ?",
     )
     .bind(edition_id)
     .fetch_all(&mut *conn)
     .await?;
-    let mut files: Vec<&ReadFile> = read.files.iter().collect();
+    // Which record each file had. The same content at the same path first, then the same
+    // content elsewhere, so that two files that swapped names keep their places, and last
+    // whatever was at the path.
+    let mut had: Vec<Option<usize>> = vec![None; read.files.len()];
+    let mut free: Vec<bool> = vec![true; old.len()];
+    for pass in 0..3 {
+        for (file, had) in read.files.iter().zip(&mut had).filter(|(_, had)| had.is_none()) {
+            *had = (0..old.len()).find(|&i| {
+                let path = old[i].1 == file.meta.key.as_str();
+                let content = !old[i].2.is_empty() && old[i].2 == file.fingerprint;
+                free[i] && [path && content, content, path][pass]
+            });
+            if let Some(i) = *had {
+                free[i] = false;
+            }
+        }
+    }
+    let mut files: Vec<(&ReadFile, Option<usize>)> = read.files.iter().zip(had).collect();
     // An order chosen by hand stays. Files that are new to it go to the end.
     let reordered = locked("track_order");
     if reordered {
-        files.sort_by_key(|file| {
-            old.iter()
-                .find(|o| o.1 == file.meta.key.as_str())
-                .or_else(|| old.iter().find(|o| !o.2.is_empty() && o.2 == file.fingerprint))
-                .map_or(i64::MAX, |o| o.4)
-        });
+        files.sort_by_key(|(_, had)| had.map_or(i64::MAX, |i| old[i].4));
     }
     db::query("DELETE FROM media_files WHERE edition_id = ?").bind(edition_id).execute(&mut *conn).await?;
 
-    for (position, file) in files.iter().enumerate() {
+    for (position, (file, reuse)) in files.iter().enumerate() {
         let path = file.meta.key.as_str();
         release_path(conn, location_id, path).await?;
-        let reuse = old
-            .iter()
-            .position(|o| o.1 == path)
-            .or_else(|| old.iter().position(|o| !o.2.is_empty() && o.2 == file.fingerprint));
         let (id, created_at) = match reuse {
-            Some(index) => {
-                let (id, _, _, created_at, _) = old.swap_remove(index);
-                (id, created_at)
-            }
+            Some(index) => (old[*index].0.clone(), old[*index].3),
             None => (new_id(), now_ms()),
         };
         let audio = file.audio.as_ref();
@@ -298,13 +305,16 @@ async fn store_files(
         .await?;
     }
 
+    moves::apply(conn, edition_id, &before).await?;
+
     // Chapters edited by hand stay as they are.
     if locked("chapters") {
         return Ok(());
     }
     let rebuilt;
     let chapters = if reordered && !read.chapters.is_empty() {
-        rebuilt = build_chapters(&files);
+        let ordered: Vec<&ReadFile> = files.iter().map(|(file, _)| *file).collect();
+        rebuilt = build_chapters(&ordered);
         &rebuilt
     } else {
         &read.chapters
@@ -328,6 +338,17 @@ async fn store_files(
 /// Takes a path away from another edition, which happens when files are regrouped. An
 /// edition left with no files at all was only ever the old grouping, so it goes too.
 async fn release_path(conn: &mut Conn, location_id: &str, path: &str) -> sqlx::Result<()> {
+    // Another edition losing a file changes where its listeners are.
+    let from: Option<String> =
+        db::query_scalar("SELECT edition_id FROM media_files WHERE location_id = ? AND path = ?")
+            .bind(location_id)
+            .bind(path)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let before = match &from {
+        Some(edition) => moves::layout(conn, edition).await?,
+        None => return Ok(()),
+    };
     let row = db::query("DELETE FROM media_files WHERE location_id = ? AND path = ? RETURNING edition_id")
         .bind(location_id)
         .bind(path)
@@ -335,6 +356,7 @@ async fn release_path(conn: &mut Conn, location_id: &str, path: &str) -> sqlx::R
         .await?;
     let Some(row) = row else { return Ok(()) };
     let edition: String = row.try_get(0)?;
+    moves::apply(conn, &edition, &before).await?;
     let work: Option<String> = db::query_scalar(
         "DELETE FROM editions WHERE id = ?1
            AND NOT EXISTS (SELECT 1 FROM media_files WHERE edition_id = ?1) RETURNING work_id",
@@ -456,18 +478,26 @@ async fn update_work(
     Ok(())
 }
 
-/// `replace`: the cover belongs to the book as a whole, not to one of its files.
-async fn set_cover(conn: &mut Conn, work_id: &str, cover: &StoredCover, replace: bool) -> sqlx::Result<()> {
+/// `replace`: the cover belongs to the book as a whole, not to one of its files. A drawn
+/// `page` is the least of covers, and takes no other's place.
+async fn set_cover(
+    conn: &mut Conn,
+    work_id: &str,
+    cover: &StoredCover,
+    replace: bool,
+    page: bool,
+) -> sqlx::Result<()> {
     db::query(
         "UPDATE works SET cover_hash = ?2, cover_width = ?3, cover_height = ?4
-         WHERE id = ?1 AND instr(locked_fields, '\"cover\"') = 0 AND (cover_hash IS NULL OR ?5
-           OR (SELECT COUNT(*) FROM editions WHERE work_id = ?1) = 1)",
+         WHERE id = ?1 AND instr(locked_fields, '\"cover\"') = 0 AND (cover_hash IS NULL
+           OR (NOT ?6 AND (?5 OR (SELECT COUNT(*) FROM editions WHERE work_id = ?1) = 1)))",
     )
     .bind(work_id)
     .bind(&cover.hash)
     .bind(i64::from(cover.width))
     .bind(i64::from(cover.height))
     .bind(replace)
+    .bind(page)
     .execute(conn)
     .await
     .map(drop)

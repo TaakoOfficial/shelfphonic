@@ -78,7 +78,9 @@ and restore it, or follow PostgreSQL's own upgrade instructions.
 
 ## From source
 
-You need Rust, Node.js 22 or newer with pnpm, and FFmpeg.
+You need Rust, Node.js 22 or newer with pnpm, and FFmpeg. For covers of PDF books that have none,
+also [Poppler](https://poppler.freedesktop.org)'s `pdftoppm` (`poppler-utils` on Debian and
+Ubuntu, `poppler` in Homebrew); everything else works without it.
 
 ```sh
 cd web && pnpm install && pnpm build && cd ..
@@ -282,6 +284,30 @@ set `SHELFPHONIC_BACKUP_S3_PRUNE=false`, and expire old copies with a lifecycle 
 bucket. A key that may write can still replace a copy, so turn on versioning or object lock too.
 
 Get a copy back with the service's own tools, then decrypt and restore it as above.
+
+### Encrypted copies in a WebDAV folder
+
+The same copies can be sent to a folder on a WebDAV server, such as Nextcloud or a NAS. It works
+alone or beside the folder and the bucket.
+
+1. Make the age key as in step 1 above, and set the interval and
+   `SHELFPHONIC_BACKUP_RECIPIENT` in `.env`. Restart the server.
+2. Make a folder on the WebDAV server, and an app password if it offers one.
+3. Under **Settings, Backups** (administrators), enter the folder's address, the user name and
+   password, and save. The newest snapshot is sent right away. **Test the folder** writes a small
+   file and removes it.
+
+A server on your own network also needs `SHELFPHONIC_OUTBOUND_ALLOW`, and plain `http` only works
+to an address listed there. Each copy is one request, so raise the upload limit of the server or a
+proxy in front of it above the size of your database. A failed upload is tried again every five
+minutes and shown on that page. The password is kept in the database, encrypted with
+`secrets.key`, so after restoring on a new machine without that file, enter it again.
+
+With **Remove old copies there** on, the folder keeps as many as this server keeps. A server that
+is taken over can remove them all, so for protection against that use an account that keeps deleted
+files or earlier versions.
+
+This has been tried only against a stand-in, not against Nextcloud or any other real server.
 
 ### Manual backups and restore
 

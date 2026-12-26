@@ -16,6 +16,7 @@
 		LibraryBig,
 		ListMusic,
 		ListOrdered,
+		NotebookPen,
 		PanelLeft,
 		Podcast,
 		Search,
@@ -26,6 +27,7 @@
 	import { instance } from '#lib/instance.svelte.ts';
 	import { picked } from '#lib/matching.svelte.ts';
 	import { downloads } from '#lib/offline/downloads.svelte.ts';
+	import { sync } from '#lib/offline/sync.svelte.ts';
 	import { outbox } from '#lib/outbox.ts';
 	import { player } from '#lib/player.svelte.ts';
 	import { queue } from '#lib/queue.svelte.ts';
@@ -85,6 +87,8 @@
 	const route = $derived(page.url.pathname);
 	$effect(() => {
 		if (session.user && route) void requests.refresh(admin);
+		// Marks made without a connection go as soon as there is one.
+		if (session.user && route && connected) void untrack(() => sync.flush());
 	});
 	const waiting = $derived(admin ? requests.waiting : 0);
 	const unread = $derived(requests.unread);
@@ -154,6 +158,10 @@
 					<ListOrdered size={18} aria-hidden="true" />
 					Play queue
 					{#if queue.items.length > 0}<span class="count">{queue.items.length}</span>{/if}
+				</a>
+				<a href="/notes" class="item" aria-current={isCurrent('/notes') ? 'page' : undefined}>
+					<NotebookPen size={18} aria-hidden="true" />
+					Notes
 				</a>
 				<h2 class="group">Formats</h2>
 				{#each formats as { kind, label, icon: Icon } (kind)}
@@ -278,7 +286,7 @@
 						You're offline. Only what is <a class="link underline" href="/downloads">
 							kept on this device
 						</a>
-						can be played and read. Your places are sent when the connection returns.
+						can be played and read. Your places, notes and bookmarks are sent when the connection returns.
 					</p>
 				{/if}
 				{@render children()}

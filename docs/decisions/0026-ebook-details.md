@@ -40,7 +40,7 @@ PDF titles are often left over from whatever program made the file, so titles th
 or a placeholder are dropped, and so are authors such as `admin`. A PDF only names a book that
 holds nothing but PDFs: one beside an audiobook or EPUB is as likely a booklet or maps.
 
-**Not covered.** PDF covers, which would need a renderer on the server. XMP metadata. The details
+**Not covered.** XMP metadata. The details
 of encrypted PDFs, including those anyone may open, and sometimes their page count. Broken files
 are not repaired: they are left to their names and not reported as damaged, since viewers open
 many of them.
@@ -48,3 +48,33 @@ many of them.
 **Checked with.** Books converted by Calibre 9.21 to FB2, MOBI and AZW3, and PDFs made by
 Chromium, pdfTeX, qpdf and Ghostscript, by hand (December 2026). CI tests use files written by the
 tests.
+
+## PDF covers
+
+Added December 2026. A book that is nothing but PDFs, with no picture in its folder, gets its
+first page as its cover, at most 1200 pixels on its longer side.
+
+**Who draws it.** Poppler's `pdftoppm`, a program of its own started through the
+[media tool launcher](0024-media-tool-launcher.md), as FFmpeg is: on Linux it can read the system's
+folders and that one file, open no socket and start no process. It has 1 GiB of address space and
+30 seconds, on Windows and macOS only as far as the launcher limits tools there. What it writes is
+capped and then decoded and saved again like any cover. Fontconfig's settings in `/etc/fonts` and
+`/var/cache/fontconfig` were added to what a tool may read.
+
+**Why not a renderer inside the server.** A renderer is a large parser of hostile input, and a
+stack overflow or a runaway allocation in it would take the whole server with it, as `lopdf` did
+above. A Rust renderer (`hayro`) would still have had to run in a process of its own, and is young.
+Bindings to PDFium or MuPDF are native code with `unsafe` around it, and MuPDF's licence and
+build are a burden. Poppler is mature, packaged everywhere and GPL, which as a separate program is
+no different from Debian's FFmpeg.
+
+**Without it.** The book has no cover, its file is not marked as damaged, and the server says at
+start how to get one. The container image installs `poppler-utils` and `poppler-data`. A library
+scanned without it gets its covers from **Read every file again** once it is there.
+
+**Which cover wins.** A drawn page only fills a gap. It never replaces a cover the book has, so a
+changed PDF keeps the page first drawn. Books that also hold an audiobook or an EPUB are left
+alone, as a PDF beside them is as likely a booklet or maps.
+
+**Checked with.** Poppler 25.03 from Debian trixie under the sandbox, with PDFs written by the
+tests. Real-world PDFs, very large pages, Poppler on Windows or macOS, and ARM were not tried.

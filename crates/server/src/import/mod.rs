@@ -557,6 +557,7 @@ async fn bring_sessions(
                     listened_ms: source::millis(session.listened_s),
                     started_at: session.started_at.unwrap_or(updated_at),
                     updated_at,
+                    layout: None,
                 });
             }
             person.listening_sessions += listening::bring(conn, &user_id, &sessions).await?;

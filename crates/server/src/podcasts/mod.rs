@@ -33,7 +33,7 @@ use crate::progress::Progress;
 pub use download::{discard, queue, work as download_work};
 pub use listen::{EpisodeReport, Heard, days, forget, history, keep, progress, report};
 pub use refresh::{refresh, work as refresh_work};
-pub use stream::stream;
+pub use stream::{playable, relay, stream};
 
 pub const PAGE: i64 = 50;
 const MAX_PODCASTS: i64 = 1000;

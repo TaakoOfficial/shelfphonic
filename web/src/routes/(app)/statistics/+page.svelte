@@ -14,6 +14,7 @@
 	const shown = $derived(periods(stats.days, data.today, unit));
 	const shownTotal = $derived(shown.reduce((sum, p) => sum + p.ms, 0));
 	const total = $derived(stats.days.reduce((sum, d) => sum + d.listened_ms, 0));
+	const read = $derived(stats.read_days.reduce((sum, d) => sum + d.read_ms, 0));
 	const thisYear = $derived(booksInYear(stats.finished_at, data.today));
 
 	const tiles = $derived([
@@ -23,9 +24,14 @@
 			note: count(stats.days.length, 'day')
 		},
 		{
+			name: 'Time read',
+			value: read > 0 ? duration(read) : 'None yet',
+			note: count(stats.read_days.length, 'day')
+		},
+		{
 			name: 'Current streak',
 			value: count(stats.streaks.current, 'day'),
-			note: 'Days in a row with a minute or more'
+			note: 'Days in a row with a minute of listening'
 		},
 		{ name: 'Longest streak', value: count(stats.streaks.longest, 'day'), note: 'So far' },
 		{
@@ -46,18 +52,24 @@
 
 <h1 class="title-page">Statistics</h1>
 <p class="mt-1 text-soft">
-	Only yours. Time counts audiobooks played here or in apps; ebooks count once finished.
+	Only yours. Listening counts audiobooks played here or in apps; reading counts books read here.
 </p>
 
-<Goals goals={data.goals} days={stats.days} finishedAt={stats.finished_at} today={data.today} />
+<Goals
+	goals={data.goals}
+	days={stats.days}
+	readDays={stats.read_days}
+	finishedAt={stats.finished_at}
+	today={data.today}
+/>
 
-{#if stats.days.length === 0 && stats.finished_at.length === 0}
+{#if stats.days.length === 0 && stats.finished_at.length === 0 && stats.read_days.length === 0}
 	<p class="mt-8 max-w-lg">
 		Nothing to show yet. Listen to an audiobook or finish a book, and your numbers appear here.
 	</p>
 	<a class="button mt-4" href="/library">Choose a book</a>
 {:else}
-	<dl class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+	<dl class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
 		{#each tiles as tile (tile.name)}
 			<div class="panel p-4">
 				<dt class="text-sm text-soft">{tile.name}</dt>

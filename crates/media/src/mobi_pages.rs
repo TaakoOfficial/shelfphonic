@@ -12,13 +12,14 @@ use std::ops::Range;
 use std::path::Path;
 
 use crate::mobi::{Database, NONE, not_a_book, number};
+use crate::mobi_huff::{self, Huffman};
 use crate::reading::{Chapter, Heading, Outline, Resource};
 use crate::text::clean;
 use crate::{MediaError, archive, cover};
 
 const MAX_HEADER_RECORD: u64 = 1024 * 1024;
 const MAX_TEXT: usize = 32 * 1024 * 1024;
-const MAX_RECORD: u64 = 64 * 1024;
+pub(crate) const MAX_RECORD: u64 = 64 * 1024;
 const MAX_INDEX_RECORD: u64 = 1024 * 1024;
 const MAX_INDEX_RECORDS: u32 = 2_000;
 const MAX_ENTRIES: usize = 50_000;
@@ -27,6 +28,8 @@ const MAX_CONTENTS: usize = 5_000;
 const MAX_TARGETS: usize = 50_000;
 /// How many bytes putting fragments into their frames may shift in all.
 const MAX_SHIFTED: usize = 1 << 29;
+/// The number the header gives for HUFF/CDIC compression: "DH".
+const HUFF_CDIC: u16 = 0x4448;
 
 struct Book {
     database: Database,
@@ -146,9 +149,11 @@ impl Book {
     /// The whole text, decompressed.
     fn raw(&mut self) -> Result<Vec<u8>, MediaError> {
         let compression = short(&self.header, 0).ok_or_else(corrupt)?;
-        if !matches!(compression, 1 | 2) {
-            return Err(MediaError::Unsupported);
-        }
+        let mut huffman = match compression {
+            1 | 2 => None,
+            HUFF_CDIC => Some(self.huffman()?),
+            _ => return Err(MediaError::Unsupported),
+        };
         let count = short(&self.header, 8).ok_or_else(corrupt)?;
         // What follows the text in each record, which is not text.
         let extra = field(&self.header, 240).map_or(0, |v| (v & 0xffff) as u16);
@@ -156,16 +161,30 @@ impl Book {
         for index in 1..=u32::from(count) {
             let record = self.record(index, MAX_RECORD)?;
             let record = untrailed(&record, extra).ok_or_else(corrupt)?;
-            if compression == 2 {
-                unpack(record, &mut text)?;
-            } else {
-                text.extend_from_slice(record);
+            match &mut huffman {
+                Some(huffman) => huffman.unpack(record, &mut text, MAX_RECORD as usize)?,
+                None if compression == 2 => unpack(record, &mut text)?,
+                None => text.extend_from_slice(record),
             }
             if text.len() > MAX_TEXT {
                 return Err(corrupt());
             }
         }
         Ok(text)
+    }
+
+    /// The tables of a HUFF/CDIC book: one record of codes and then its dictionaries.
+    fn huffman(&mut self) -> Result<Huffman, MediaError> {
+        let first = field(&self.header, 112).ok_or_else(corrupt)?;
+        let count = field(&self.header, 116).ok_or_else(corrupt)?;
+        if first == NONE || !(2..=mobi_huff::MAX_RECORDS).contains(&count) {
+            return Err(corrupt());
+        }
+        let tables = self.record(first, MAX_INDEX_RECORD)?;
+        let dictionaries = (1..count)
+            .map(|n| self.record(first.saturating_add(n), MAX_INDEX_RECORD))
+            .collect::<Result<_, _>>()?;
+        Huffman::new(&tables, dictionaries)
     }
 
     fn index(&mut self, first: u32) -> Result<Index, MediaError> {
@@ -808,7 +827,7 @@ mod tests {
     fn protected_and_unknown_compression_are_told_apart() {
         let whole = std::fs::read(fixture("old.mobi")).unwrap();
         let first = u32::from_be_bytes(whole[78..82].try_into().unwrap()) as usize;
-        for (at, value, protected) in [(12, 2_u16, true), (0, 17480, false)] {
+        for (at, value, protected) in [(12, 2_u16, true), (0, 3, false)] {
             let mut changed = whole.clone();
             changed[first + at..first + at + 2].copy_from_slice(&value.to_be_bytes());
             let mut file = tempfile::NamedTempFile::new().unwrap();
@@ -816,6 +835,114 @@ mod tests {
             let error = outline(file.path()).unwrap_err();
             assert_eq!(matches!(error, MediaError::Protected), protected, "{error}");
             assert_eq!(matches!(error, MediaError::Unsupported), !protected, "{error}");
+        }
+    }
+
+    /// The book again, its text packed with HUFF/CDIC in place of what it was.
+    fn huffed(name: &str) -> tempfile::NamedTempFile {
+        use crate::mobi_huff::writer::{Entry, pack, write};
+
+        let whole = std::fs::read(fixture(name)).unwrap();
+        let count = usize::from(u16::from_be_bytes([whole[76], whole[77]]));
+        let offset = |n: usize| match n == count {
+            true => whole.len(),
+            false => number(&whole, 78 + n * 8).unwrap() as usize,
+        };
+        let mut records: Vec<Vec<u8>> =
+            (0..count).map(|n| whole[offset(n)..offset(n + 1)].to_vec()).collect();
+
+        // The text, record by record, as it was before any packing.
+        let header = records[0].clone();
+        let (compression, texts) = (short(&header, 0).unwrap(), usize::from(short(&header, 8).unwrap()));
+        let extra = field(&header, 240).map_or(0, |v| v as u16);
+        let plain: Vec<Vec<u8>> = (1..=texts)
+            .map(|n| {
+                let record = untrailed(&records[n], extra).unwrap();
+                let mut out = Vec::new();
+                match compression {
+                    2 => unpack(record, &mut out).unwrap(),
+                    _ => out = record.to_vec(),
+                }
+                out
+            })
+            .collect();
+
+        // Some words as phrases, one of them made of two others, and every byte.
+        let words: [&[u8]; 4] = [b"the ", b"<p", b"and", b"ing "];
+        let mut entries: Vec<Entry> =
+            words.iter().map(|w| Entry { length: 4, bytes: w.to_vec(), plain: true }).collect();
+        entries.push(Entry { length: 6, bytes: Vec::new(), plain: false });
+        entries.extend((0..=255_u8).map(|b| Entry { length: 10, bytes: vec![b], plain: true }));
+        let codes = write(&entries, 7).codes;
+        entries[4].bytes = pack(&codes, &[2, 0]);
+        let written = write(&entries, 7);
+        let phrases: [&[u8]; 5] = [b"the ", b"<p", b"and", b"ing ", b"andthe "];
+        for (n, text) in plain.iter().enumerate() {
+            let mut rest = text.as_slice();
+            let mut chosen = Vec::new();
+            while let Some(&byte) = rest.first() {
+                let found = phrases.iter().enumerate().rev().find(|(_, p)| rest.starts_with(p));
+                let (phrase, length) = found.map_or((5 + usize::from(byte), 1), |(i, p)| (i, p.len()));
+                chosen.push(phrase);
+                rest = &rest[length..];
+            }
+            records[n + 1] = pack(&written.codes, &chosen);
+        }
+
+        let mut header = header;
+        header[0..2].copy_from_slice(&HUFF_CDIC.to_be_bytes());
+        header[112..116].copy_from_slice(&(count as u32).to_be_bytes());
+        header[116..120].copy_from_slice(&(written.cdic.len() as u32 + 1).to_be_bytes());
+        // Nothing follows the text in these records.
+        if field(&header, 240).is_some() {
+            header[240..244].copy_from_slice(&0_u32.to_be_bytes());
+        }
+        records[0] = header;
+        records.push(written.huff);
+        records.extend(written.cdic);
+
+        let mut bytes = whole[..78].to_vec();
+        bytes[76..78].copy_from_slice(&(records.len() as u16).to_be_bytes());
+        let mut at = 78 + records.len() * 8;
+        for record in &records {
+            bytes.extend((at as u32).to_be_bytes());
+            bytes.extend([0; 4]);
+            at += record.len();
+        }
+        records.iter().for_each(|r| bytes.extend_from_slice(r));
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(&bytes).unwrap();
+        file
+    }
+
+    /// A HUFF/CDIC book reads exactly as the book it was made from.
+    #[test]
+    fn huff_cdic_reads_like_the_original() {
+        for name in ["old.mobi", "plain.mobi", "new.azw3"] {
+            let original = fixture(name);
+            let packed = huffed(name);
+            let expected = outline(&original).unwrap();
+            let got = outline(packed.path()).unwrap();
+            assert_eq!((&got.chapters, &got.contents), (&expected.chapters, &expected.contents), "{name}");
+            for chapter in &expected.chapters {
+                assert_eq!(text(packed.path(), &chapter.path), text(&original, &chapter.path), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn damaged_huff_cdic_never_panics() {
+        let whole = std::fs::read(huffed("new.azw3").path()).unwrap();
+        let try_it = |bytes: &[u8]| {
+            let mut file = tempfile::NamedTempFile::new().unwrap();
+            file.write_all(bytes).unwrap();
+            let _ = outline(file.path());
+        };
+        for at in (0..whole.len()).step_by(97) {
+            let mut broken = whole.clone();
+            broken[at] ^= 0xff;
+            try_it(&broken);
+            try_it(&whole[..at]);
         }
     }
 

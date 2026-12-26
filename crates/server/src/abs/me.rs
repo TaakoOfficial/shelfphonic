@@ -11,6 +11,7 @@ use crate::auth::Viewer;
 use crate::catalog::items::{self, ItemProgress, ItemQuery, ItemSort};
 use crate::db::now_ms;
 use crate::error::{AppError, Result};
+use crate::moves::{self, Since};
 use crate::podcasts::apps;
 use crate::progress::{self, Moment};
 use crate::{bookmarks, listening, reading};
@@ -83,6 +84,17 @@ async fn change(app: &Shared, viewer: &Viewer, id: &str, change: &ProgressChange
         (None, None, None) => {
             return Err(AppError::invalid("invalid_progress", "Send a position or completion status."));
         }
+    };
+    // A time comes from a player that may still have an earlier order of the tracks.
+    let position = match position {
+        Some(ms) if change.current_time.is_some() => {
+            let playing = listening::playing_since(&app.db, viewer, id).await?;
+            match playing.or(change.last_update) {
+                Some(at) => Some(moves::current(&app.db.read, id, Since::Time(at), ms).await?),
+                None => Some(ms),
+            }
+        }
+        other => other,
     };
     let moment = Moment {
         position_ms: position,
@@ -307,7 +319,11 @@ pub async fn save_bookmark(
     Path(id): Path<String>,
     Json(body): Json<BookmarkRequest>,
 ) -> Reply {
-    let saved = bookmarks::save(&app.db, &viewer, &id, body.time.floor() as i64, &body.title).await?;
+    let mut seconds = body.time.floor() as i64;
+    if let Some(at) = listening::playing_since(&app.db, &viewer, &id).await? {
+        seconds = moves::current_second(&app.db.read, &id, Since::Time(at), seconds).await?;
+    }
+    let saved = bookmarks::save(&app.db, &viewer, &id, seconds, &body.title, None).await?;
     app.bookmarks_changed(&viewer);
     Ok(Json(shape::bookmark(&saved)))
 }
@@ -317,7 +333,11 @@ pub async fn remove_bookmark(
     viewer: Viewer,
     Path((id, time)): Path<(String, f64)>,
 ) -> Reply<&'static str> {
-    bookmarks::remove(&app.db, &viewer, &id, time.floor() as i64).await?;
+    let mut seconds = time.floor() as i64;
+    if let Some(at) = listening::playing_since(&app.db, &viewer, &id).await? {
+        seconds = moves::current_second(&app.db.read, &id, Since::Time(at), seconds).await?;
+    }
+    bookmarks::remove(&app.db, &viewer, &id, seconds, None, 0).await?;
     app.bookmarks_changed(&viewer);
     Ok(DONE)
 }

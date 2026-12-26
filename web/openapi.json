@@ -10,6 +10,94 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/annotations": {
+      "get": {
+        "tags": [
+          "annotations"
+        ],
+        "summary": "Your highlights, notes and bookmarks in every book, newest first",
+        "operationId": "annotations_everything",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words that must all be in the passage, the note or the book's title.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "show",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "description": "What to look for in the list of everything.",
+                  "enum": [
+                    "highlights",
+                    "notes",
+                    "bookmarks"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Colour"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/audio-jobs/{id}": {
       "get": {
         "tags": [
@@ -526,6 +614,37 @@
         }
       }
     },
+    "/api/v1/auth/email/bounces/clear": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Send mail to one of your addresses again after it bounced",
+        "operationId": "account_clear_own_bounce",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearBounce"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/email/confirm": {
       "post": {
         "tags": [
@@ -562,6 +681,28 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/auth/email/language": {
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Choose the language of your mail",
+        "operationId": "account_set_email_language",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLanguage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {}
         }
       }
     },
@@ -1810,6 +1951,148 @@
         }
       }
     },
+    "/api/v1/backup-destination": {
+      "get": {
+        "tags": [
+          "backups"
+        ],
+        "summary": "Where backup copies are sent",
+        "operationId": "backups_get_destination",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDestination"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "backups"
+        ],
+        "summary": "Send backup copies to a WebDAV folder",
+        "operationId": "backups_save_destination",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupFolderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDestination"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "backups"
+        ],
+        "summary": "Stop sending to the WebDAV folder",
+        "description": "What is already there stays.",
+        "operationId": "backups_remove_destination",
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backup-destination/test": {
+      "post": {
+        "tags": [
+          "backups"
+        ],
+        "summary": "Try writing to the folder",
+        "operationId": "backups_test_destination",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupTestResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/content/destinations": {
       "get": {
         "tags": [
@@ -2467,6 +2750,15 @@
               }
             }
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2558,11 +2850,33 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "seen",
+            "in": "query",
+            "description": "The `updated_at` last seen. If it has changed since, nothing is removed.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
           }
         ],
         "responses": {
           "204": {},
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2618,6 +2932,15 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3108,6 +3431,15 @@
               }
             }
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3142,11 +3474,55 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "seen",
+            "in": "query",
+            "description": "The name last seen. If it has changed since, nothing is removed.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "age_ms",
+            "in": "query",
+            "description": "How long ago it was removed, for a change sent late.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "layout",
+            "in": "query",
+            "description": "The `layout` of the edition the second was measured in, if the player has it.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
           }
         ],
         "responses": {
           "204": {},
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3769,6 +4145,180 @@
         }
       }
     },
+    "/api/v1/email/bounce-mailbox": {
+      "put": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Read bounce reports from a mailbox",
+        "operationId": "email_save_mailbox",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BounceMailboxInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BounceMailbox"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Forget the bounce mailbox",
+        "operationId": "email_remove_mailbox",
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email/bounce-mailbox/check": {
+      "post": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Look in the bounce mailbox now",
+        "operationId": "email_check_mailbox",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailboxCheck"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email/bounces": {
+      "get": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Bounced addresses and the mailbox reports come to",
+        "operationId": "email_bounce_page",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BouncePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email/bounces/clear": {
+      "post": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Send to a bounced address again",
+        "operationId": "email_clear_bounce",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearAddress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/email/test": {
       "post": {
         "tags": [
@@ -3855,6 +4405,94 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/episodes/{id}/converted": {
+      "get": {
+        "tags": [
+          "podcasts"
+        ],
+        "summary": "Play an episode as MP3, converted as it is sent, for a player that can't play it.",
+        "description": "There are no byte ranges: to seek, ask again from another point. Without a copy on the\nserver, the episode is read from the podcast's server, which has to be able to send\nparts of it.",
+        "operationId": "podcasts_converted",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start_ms",
+            "in": "query",
+            "description": "Where in the file to begin.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "direct",
+            "in": "query",
+            "description": "Have this server send it, not a streaming node.",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/mpeg": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3958,8 +4596,8 @@
         "tags": [
           "podcasts"
         ],
-        "summary": "Play the server's copy of an episode as HLS, converted a few seconds at a time, for a\nplayer that can't play it.",
-        "description": "Ask for `output.m3u8`. There is nothing to convert until the server has a copy.",
+        "summary": "Play an episode as HLS, converted a few seconds at a time, for a player that can't play\nit.",
+        "description": "Ask for `output.m3u8`. Without a copy on the server, the episode is read from the\npodcast's server, which has to be able to send parts of it.",
         "operationId": "podcasts_converted_hls",
         "parameters": [
           {
@@ -4766,7 +5404,7 @@
           "fonts"
         ],
         "summary": "Add a font",
-        "description": "The body is the file itself: TrueType, OpenType or WOFF, 5 MB at most. Ten can be kept.",
+        "description": "The body is the file itself: TrueType, OpenType, WOFF or WOFF2, 5 MB at most. Ten can be kept.",
         "operationId": "fonts_add",
         "parameters": [
           {
@@ -4938,7 +5576,7 @@
           "goals"
         ],
         "summary": "Set or remove your goals",
-        "description": "Both are replaced: one left out or null is removed.",
+        "description": "All are replaced: one left out or null is removed.",
         "operationId": "goals_set",
         "requestBody": {
           "content": {
@@ -8780,6 +9418,57 @@
         }
       }
     },
+    "/api/v1/reading-time/{id}": {
+      "put": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "Record time spent reading",
+        "description": "The web reader's own count of a stretch in which you were turning pages or scrolling.",
+        "operationId": "reading_time",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingTime"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/requests": {
       "get": {
         "tags": [
@@ -11434,7 +12123,7 @@
       },
       "Anchor": {
         "type": "object",
-        "description": "A place in running text (EPUB, FB2, MOBI, AZW3).",
+        "description": "A place in words: running text (EPUB, FB2, MOBI, AZW3), or the text of one page of a PDF,\nwhere `chapter` is the page counted from zero and `chapter_path` is empty.",
         "required": [
           "chapter",
           "chapter_path",
@@ -11548,6 +12237,13 @@
         "type": "object",
         "description": "What can be changed. Leave out what should stay as it is.",
         "properties": {
+          "base_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The note that `note` was written over, for a change made without a connection. If the\nnote has been changed meanwhile, both are kept."
+          },
           "colour": {
             "oneOf": [
               {
@@ -11573,6 +12269,27 @@
           "highlight",
           "bookmark"
         ]
+      },
+      "AnnotationPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundAnnotation"
+            },
+            "description": "Newest first."
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many match, on every page together.",
+            "minimum": 0
+          }
+        }
       },
       "ApiKey": {
         "type": "object",
@@ -11877,6 +12594,115 @@
           }
         }
       },
+      "BackupDestination": {
+        "type": "object",
+        "required": [
+          "ready"
+        ],
+        "properties": {
+          "folder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupFolder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "Whether the server is set to take scheduled snapshots and has a public key to encrypt\nthem to. Without both, nothing can be sent."
+          }
+        }
+      },
+      "BackupFolder": {
+        "type": "object",
+        "required": [
+          "address",
+          "username",
+          "has_password",
+          "prune"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "copied_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the snapshot that the newest copy there holds was taken. Null until one was\nsent or found there since the server started."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last attempt since the server started failed."
+          },
+          "has_password": {
+            "type": "boolean",
+            "description": "Whether a password is stored and can still be read."
+          },
+          "prune": {
+            "type": "boolean",
+            "description": "Whether old copies are removed there."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "BackupFolderInput": {
+        "type": "object",
+        "required": [
+          "address",
+          "prune"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The folder, which has to exist, such as `https://cloud.example.com/dav/backups`.",
+            "maxLength": 2000
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave out to keep the stored one, which is only done while the address and the user\nname stay as they are."
+          },
+          "prune": {
+            "type": "boolean"
+          },
+          "username": {
+            "type": "string",
+            "description": "Left empty, with the password, for a server that asks for neither."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BackupTestResult": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "A file could be written there and removed again."
+          }
+        }
+      },
       "Bandwidth": {
         "type": "object",
         "required": [
@@ -12154,11 +12980,207 @@
           "title"
         ],
         "properties": {
+          "age_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long ago this was done, for a change sent late. Then a removal made since stands,\nand a name given on another device is kept beside this one."
+          },
+          "base": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `age_ms`: the name that was changed, or nothing for a new bookmark."
+          },
+          "layout": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The `layout` of the edition the second was measured in, if the player has it."
+          },
           "title": {
             "type": "string"
           }
         },
         "additionalProperties": false
+      },
+      "Bounce": {
+        "type": "object",
+        "description": "An address that mail did not reach.",
+        "required": [
+          "address",
+          "source",
+          "detail",
+          "blocked",
+          "first_at",
+          "last_at",
+          "times"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "blocked": {
+            "type": "boolean",
+            "description": "Whether nothing more is sent to the address until this is cleared."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The delivery status code, such as `5.1.1`, where one was given."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What was said about it. Only administrators are shown this."
+          },
+          "first_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
+            "type": "string",
+            "description": "`refused` by the mail server when given the message, or a delivery `report` that came\nback later."
+          },
+          "times": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BounceMailbox": {
+        "type": "object",
+        "description": "What an administrator set up. The password is never given back.",
+        "required": [
+          "host",
+          "port",
+          "security",
+          "username",
+          "has_password",
+          "folder",
+          "enabled"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last look failed."
+          },
+          "folder": {
+            "type": "string"
+          },
+          "has_password": {
+            "type": "boolean",
+            "description": "Whether the stored password can still be read."
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "security": {
+            "$ref": "#/components/schemas/MailboxSecurity"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "BounceMailboxInput": {
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "security",
+          "username",
+          "folder",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "folder": {
+            "type": "string",
+            "description": "Usually `INBOX`.",
+            "maxLength": 500
+          },
+          "host": {
+            "type": "string",
+            "maxLength": 253
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave out to keep the stored one, which is only done while the server, the port, the\nsecurity and the user name stay as they are."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 65535,
+            "minimum": 1
+          },
+          "security": {
+            "$ref": "#/components/schemas/MailboxSecurity"
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false
+      },
+      "BouncePage": {
+        "type": "object",
+        "required": [
+          "bounces"
+        ],
+        "properties": {
+          "bounces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bounce"
+            },
+            "description": "Newest first."
+          },
+          "mailbox": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BounceMailbox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "Branding": {
         "type": "object",
@@ -12369,6 +13391,32 @@
             "items": {
               "$ref": "#/components/schemas/ChapterInput"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClearAddress": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClearBounce": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "maxLength": 254
           }
         },
         "additionalProperties": false
@@ -12953,7 +14001,8 @@
           "narrators",
           "files",
           "chapters",
-          "locked_fields"
+          "locked_fields",
+          "layout"
         ],
         "properties": {
           "asin": {
@@ -12998,6 +14047,11 @@
               "string",
               "null"
             ]
+          },
+          "layout": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Goes up when the files are reordered, added, removed, merged or split. A player\nsends the number it was given along with positions it reports."
           },
           "locked_fields": {
             "type": "array",
@@ -13142,7 +14196,9 @@
         "type": "object",
         "required": [
           "available",
-          "notifications"
+          "notifications",
+          "language",
+          "bounces"
         ],
         "properties": {
           "address": {
@@ -13155,6 +14211,17 @@
           "available": {
             "type": "boolean",
             "description": "Whether this server sends mail. Without it an address can't be confirmed."
+          },
+          "bounces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnBounce"
+            },
+            "description": "Those of your addresses, your e-readers' included, that mail did not reach."
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language",
+            "description": "The language mail to this account is written in."
           },
           "notifications": {
             "$ref": "#/components/schemas/NotificationPreferences"
@@ -13632,7 +14699,7 @@
           },
           "format": {
             "type": "string",
-            "description": "`ttf`, `otf` or `woff`."
+            "description": "`ttf`, `otf`, `woff` or `woff2`."
           },
           "id": {
             "type": "string"
@@ -13645,6 +14712,25 @@
             "type": "integer",
             "format": "int64",
             "description": "Bytes."
+          }
+        }
+      },
+      "FoundAnnotation": {
+        "type": "object",
+        "required": [
+          "annotation",
+          "work_id",
+          "title"
+        ],
+        "properties": {
+          "annotation": {
+            "$ref": "#/components/schemas/Annotation"
+          },
+          "title": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
           }
         }
       },
@@ -13681,6 +14767,16 @@
             ],
             "format": "int64",
             "description": "Minutes of listening in a day, or null for no goal.",
+            "maximum": 1440,
+            "minimum": 1
+          },
+          "reading_minutes_per_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Minutes of reading in a day, or null for no goal.",
             "maximum": 1440,
             "minimum": 1
           }
@@ -14028,6 +15124,15 @@
           "automation",
           "export",
           "import"
+        ]
+      },
+      "Language": {
+        "type": "string",
+        "enum": [
+          "en",
+          "es",
+          "fr",
+          "de"
         ]
       },
       "LastCall": {
@@ -14421,6 +15526,14 @@
           "edition_id": {
             "type": "string"
           },
+          "layout": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The `layout` of the edition the positions were measured in."
+          },
           "listened_ms": {
             "type": "integer",
             "format": "int64",
@@ -14547,6 +15660,32 @@
         "type": "object",
         "description": "A reading is `None` where the system doesn't give it.",
         "properties": {
+          "container_memory_limit_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The container's memory limit, when it is less than the machine has.",
+            "minimum": 0
+          },
+          "container_memory_used_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Memory counted against that limit, without file caches that can be dropped.",
+            "minimum": 0
+          },
+          "container_processors": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Processors the container is limited to, such as 1.5. Only on Linux, and only when it is\nfewer than the machine has. The figures above are of the whole machine."
+          },
           "cpu_percent": {
             "type": [
               "number",
@@ -14787,6 +15926,32 @@
           }
         },
         "additionalProperties": false
+      },
+      "MailboxCheck": {
+        "type": "object",
+        "required": [
+          "reports"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reports": {
+            "type": "integer",
+            "description": "Delivery reports about messages this server sent, read by this look.",
+            "minimum": 0
+          }
+        }
+      },
+      "MailboxSecurity": {
+        "type": "string",
+        "enum": [
+          "tls",
+          "none"
+        ]
       },
       "Match": {
         "type": "object",
@@ -15349,6 +16514,13 @@
                 "type": "null"
               }
             ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Chosen by the client, so that sending it again makes no second one. 16 to 64 letters,\ndigits and hyphens. Refused with `annotation_removed` if it was removed meanwhile."
           },
           "kind": {
             "$ref": "#/components/schemas/AnnotationKind"
@@ -15920,6 +17092,35 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "OwnBounce": {
+        "type": "object",
+        "description": "Mail that did not reach one of your addresses. What the mail server said is only for\nadministrators.",
+        "required": [
+          "address",
+          "blocked",
+          "last_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "blocked": {
+            "type": "boolean",
+            "description": "Whether nothing more is sent to the address until this is cleared."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The delivery status code, such as `5.1.1`, where one was given."
+          },
+          "last_at": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -16697,6 +17898,14 @@
             ],
             "description": "Leave out to let the server decide: the last moments of a book count as finished."
           },
+          "layout": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The `layout` of the edition the position was measured in, if the player has it. A\nposition from before the tracks were reordered is then moved with its audio."
+          },
           "position_ms": {
             "type": "integer",
             "format": "int64",
@@ -17017,6 +18226,23 @@
           }
         }
       },
+      "ReadDay": {
+        "type": "object",
+        "required": [
+          "day",
+          "read_ms"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, where the reader was."
+          },
+          "read_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ReadingProgress": {
         "type": "object",
         "required": [
@@ -17074,6 +18300,37 @@
           "location": {
             "type": "string",
             "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReadingTime": {
+        "type": "object",
+        "required": [
+          "edition_id",
+          "day",
+          "read_ms",
+          "began_age_ms"
+        ],
+        "properties": {
+          "began_age_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long ago the stretch began. It can't hold more reading than that.",
+            "minimum": 0
+          },
+          "day": {
+            "type": "string",
+            "description": "The reader's calendar day, `YYYY-MM-DD`."
+          },
+          "edition_id": {
+            "type": "string"
+          },
+          "read_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time spent reading in the whole stretch so far.",
+            "minimum": 0
           }
         },
         "additionalProperties": false
@@ -17920,6 +19177,18 @@
         },
         "additionalProperties": false
       },
+      "SetLanguage": {
+        "type": "object",
+        "required": [
+          "language"
+        ],
+        "properties": {
+          "language": {
+            "$ref": "#/components/schemas/Language"
+          }
+        },
+        "additionalProperties": false
+      },
       "Setting": {
         "type": "object",
         "required": [
@@ -18117,6 +19386,7 @@
         "required": [
           "days",
           "streaks",
+          "read_days",
           "finished_at",
           "finished",
           "authors",
@@ -18157,6 +19427,13 @@
             "items": {
               "$ref": "#/components/schemas/Listened"
             }
+          },
+          "read_days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadDay"
+            },
+            "description": "Every day with reading in the web reader, oldest first."
           },
           "streaks": {
             "$ref": "#/components/schemas/Streaks"

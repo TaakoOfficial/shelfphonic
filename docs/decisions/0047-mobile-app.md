@@ -137,9 +137,9 @@ is not offered podcasts.
 WMA on both systems, and OGG, Opus and WebM on iOS, are asked for converted. `/files/{id}/converted`
 has no byte ranges, which AVPlayer needs, so there are two new routes, `…/files/{id}/hls/{name}` and
 `…/episodes/{id}/hls/{name}`: the playlist of short segments the compatibility layer already made,
-for a signed-in client. An episode can only be converted when the server has its own copy. The app
-asks for the playlist before loading, so that it can say why nothing plays (converting is off, no
-copy, or an older server). Such a file is not offered for download, since the copy could not be
+for a signed-in client. An older server converts an episode only when it has its own copy. The app
+asks for the playlist before loading, so that it can say why nothing plays (converting is off, the
+publisher's file can't be converted, or an older server). Such a file is not offered for download, since the copy could not be
 played. The server says which files no player has, WMA so far, with
 `needs_conversion` on each file of a book ([ADR 0018](0018-apps-podcasts-and-conversion.md)).
 

@@ -3,7 +3,7 @@ import { api, ok, unreachable } from '#lib/api/client.ts';
 import { keptWork } from '#lib/offline/fallback.ts';
 import { outbox } from '#lib/outbox.ts';
 
-export async function load({ params, parent }) {
+export async function load({ params, parent, url }) {
 	await parent();
 	const path = { id: params.edition };
 	/** What the server says, or what was kept with the copy when it can't be asked. */
@@ -33,6 +33,7 @@ export async function load({ params, parent }) {
 		edition: params.edition,
 		// A finished book opens at its beginning again.
 		start: place && !place.finished ? place.location : undefined,
-		known: saved?.updated_at ?? 0
+		known: saved?.updated_at ?? 0,
+		mark: url.searchParams.get('mark')
 	};
 }

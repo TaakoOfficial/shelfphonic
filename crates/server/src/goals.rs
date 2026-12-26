@@ -19,32 +19,43 @@ pub struct Goals {
     /// Minutes of listening in a day, or null for no goal.
     #[schema(minimum = 1, maximum = 1440)]
     pub minutes_per_day: Option<i64>,
+    /// Minutes of reading in a day, or null for no goal.
+    #[schema(minimum = 1, maximum = 1440)]
+    pub reading_minutes_per_day: Option<i64>,
 }
 
 pub async fn get(db: &Db, viewer: &Viewer) -> Result<Goals> {
-    Ok(db::query_as("SELECT books_per_year, minutes_per_day FROM goals WHERE user_id = ?")
-        .bind(&viewer.user_id)
-        .fetch_optional(&db.read)
-        .await?
-        .unwrap_or_default())
+    Ok(db::query_as(
+        "SELECT books_per_year, minutes_per_day, reading_minutes_per_day FROM goals WHERE user_id = ?",
+    )
+    .bind(&viewer.user_id)
+    .fetch_optional(&db.read)
+    .await?
+    .unwrap_or_default())
 }
 
-/// Replaces both goals.
+/// Replaces all the goals.
 pub async fn set(db: &Db, viewer: &Viewer, goals: Goals) -> Result<Goals> {
     let within = |goal: Option<i64>, most| goal.is_none_or(|g| (1..=most).contains(&g));
-    if !within(goals.books_per_year, 1000) || !within(goals.minutes_per_day, 1440) {
+    if !within(goals.books_per_year, 1000)
+        || !within(goals.minutes_per_day, 1440)
+        || !within(goals.reading_minutes_per_day, 1440)
+    {
         return Err(AppError::invalid(
             "invalid_goal",
             "A goal is 1 to 1,000 books a year, or 1 to 1,440 minutes a day.",
         ));
     }
     db::query(
-        "INSERT INTO goals (user_id, books_per_year, minutes_per_day) VALUES (?1, ?2, ?3)
-         ON CONFLICT (user_id) DO UPDATE SET books_per_year = ?2, minutes_per_day = ?3",
+        "INSERT INTO goals (user_id, books_per_year, minutes_per_day, reading_minutes_per_day)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (user_id) DO UPDATE SET books_per_year = ?2, minutes_per_day = ?3,
+            reading_minutes_per_day = ?4",
     )
     .bind(&viewer.user_id)
     .bind(goals.books_per_year)
     .bind(goals.minutes_per_day)
+    .bind(goals.reading_minutes_per_day)
     .execute(&db.write)
     .await?;
     Ok(goals)

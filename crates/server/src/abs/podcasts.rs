@@ -277,7 +277,7 @@ pub async fn describe(
     let show = apps::show(&app.db, &episode.podcast_id)
         .await?
         .ok_or_else(|| AppError::not_found("podcast_not_found", "That podcast does not exist."))?;
-    // Measured from the copy, which is what will be converted.
+    // Measured from what will be converted.
     episode.duration_ms = conversion.or(episode.duration_ms);
     let mut value = shape::session(&viewer.user_id, session, &show, &episode);
     let mut track = shape::track(&show, &episode);
@@ -290,7 +290,7 @@ pub async fn describe(
     Ok(Json(value))
 }
 
-/// The length of the server's copy, if this player needs it converted and it can be.
+/// How long the episode is, if this player needs it converted and it can be.
 async fn conversion(
     app: &Shared,
     viewer: &Viewer,
@@ -300,20 +300,22 @@ async fn conversion(
     if !request.wants_conversion([shape::mime(episode)]) {
         return Ok(None);
     }
-    let length = match apps::copy(app, episode).await? {
-        Some(copy) if app.config.max_transcodes > 0 => {
-            Some(transcode::duration(app, &viewer.user_id, &copy).await?)
-        }
-        _ => None,
+    let cannot = || AppError::invalid("cannot_convert", "This episode can't be converted.");
+    let measured = async {
+        transcode::check_on(app)?;
+        let what = crate::podcasts::playable(app, &episode.id).await?;
+        let length = transcode::duration(app, &viewer.user_id, &what).await?;
+        super::hls::fits([length]).then_some(length).ok_or_else(cannot)
     };
-    let length = length.filter(|&d| super::hls::fits([d]));
-    if length.is_none() && request.force_transcode {
-        return Err(AppError::invalid(
-            "cannot_convert",
-            "Only episodes downloaded to the server can be converted, when conversion is on.",
-        ));
+    match measured.await {
+        Ok(length) => Ok(Some(length)),
+        Err(error) if request.force_transcode => Err(error),
+        // It may still play as it is.
+        Err(error) => {
+            tracing::debug!(%error, "sending an episode as it is");
+            Ok(None)
+        }
     }
-    Ok(length)
 }
 
 async fn start(

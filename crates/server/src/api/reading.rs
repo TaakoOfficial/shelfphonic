@@ -26,6 +26,7 @@ use crate::catalog::{self, EditionKind, FileLocation};
 use crate::delivery::{serve, storage_error};
 use crate::error::{AppError, ErrorBody, Result};
 use crate::reading::{self, ReadingProgress, ReadingReport};
+use crate::reading_time::{self, ReadingTime};
 
 const SEALED: &str = "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
@@ -327,6 +328,22 @@ pub async fn report(
     let saved = reading::report(&app.db, &viewer, &id, body).await?;
     app.reading_changed(&viewer, &id);
     Ok(Private(saved))
+}
+
+/// Record time spent reading
+///
+/// The web reader's own count of a stretch in which you were turning pages or scrolling.
+#[utoipa::path(put, path = "/reading-time/{id}", tag = "reading", params(("id" = String, Path)),
+    request_body = ReadingTime,
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn time(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Path(id): Path<String>,
+    Body(body): Body<ReadingTime>,
+) -> Result<StatusCode> {
+    reading_time::report(&app.db, &viewer, &id, body).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Forget your place in a book

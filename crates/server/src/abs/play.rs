@@ -240,6 +240,7 @@ async fn take(app: &Shared, viewer: &Viewer, session: &LocalSession, device: &Va
         listened_ms: millis(session.time_listening),
         started_at: session.started_at,
         updated_at: session.updated_at,
+        layout: None,
     };
     let saved = listening::import(&app.db, viewer, offline).await?;
     if saved {
@@ -293,10 +294,9 @@ pub async fn track(
         let response = crate::podcasts::stream(&app, &viewer, &session.episode_id, &headers).await?;
         return Ok(app.streams.claim(&viewer, &session.episode_id)?.over(response));
     }
-    let (viewer, edition_id, file) = listening::track(&app.db, &app.auth, &id, index).await?;
+    let (viewer, edition_id, file_id, file) = listening::track(&app.db, &app.auth, &id, index).await?;
     let held = app.streams.claim(&viewer, &edition_id)?;
     let asking = nodes::Asking { method: &method, headers: &headers, ip: client.ip };
-    let file_id = listening::file_id(&app.db, &edition_id, index).await?;
     let access = Access::Listening(id);
     let wanted = Wanted { file: &file, file_id: &file_id, access, convert: None };
     if let Some(elsewhere) = nodes::hand_over(&app, &viewer, &asking, Some(&held), wanted) {

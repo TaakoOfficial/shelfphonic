@@ -10,6 +10,7 @@ use crate::auth::{Auth, Viewer};
 use crate::catalog::{self, EditionKind, FileLocation};
 use crate::db::{Db, now_ms};
 use crate::error::{AppError, Result};
+use crate::moves::{self, Since};
 use crate::progress::{self, Moment};
 
 /// An open session that nothing has been heard from for this long no longer streams.
@@ -128,6 +129,19 @@ pub async fn start(
     .await?)
 }
 
+/// When the sign-in's newest open session for a book began: the order of tracks its app has.
+pub async fn playing_since(db: &Db, viewer: &Viewer, edition_id: &str) -> Result<Option<i64>> {
+    Ok(db::query_scalar(
+        "SELECT MAX(started_at) FROM listening_sessions
+         WHERE user_id = ? AND edition_id = ? AND auth_session_id = ? AND closed_at IS NULL",
+    )
+    .bind(&viewer.user_id)
+    .bind(edition_id)
+    .bind(&viewer.session_id)
+    .fetch_one(&db.read)
+    .await?)
+}
+
 /// One of the viewer's open sessions.
 pub async fn get(db: &Db, viewer: &Viewer, id: &str) -> Result<Session> {
     let session: Session = db::query_as(sqlx::AssertSqlSafe(format!(
@@ -147,6 +161,9 @@ pub async fn get(db: &Db, viewer: &Viewer, id: &str) -> Result<Session> {
 /// Adds listening time to an open session and saves the position. Returns its edition.
 pub async fn sync(db: &Db, viewer: &Viewer, id: &str, position_ms: i64, listened_ms: i64) -> Result<String> {
     let session = get(db, viewer, id).await?;
+    // The app still has the tracks as they were when the session began.
+    let known = Since::Time(session.started_at);
+    let position_ms = moves::current(&db.read, &session.edition_id, known, position_ms).await?;
     let now = now_ms();
     db::query(
         "UPDATE listening_sessions
@@ -190,6 +207,9 @@ pub struct Offline<'a> {
     pub listened_ms: i64,
     pub started_at: i64,
     pub updated_at: i64,
+    /// The edition's `layout` the player measured in, if it said. Otherwise the order it had
+    /// when this stretch began is assumed.
+    pub layout: Option<i64>,
 }
 
 fn is_day(text: &str) -> bool {
@@ -211,6 +231,9 @@ pub async fn keep(db: &Db, viewer: &Viewer, offline: &Offline<'_>) -> Result<()>
     }
     let updated_at = offline.updated_at.clamp(0, now_ms());
     let day = offline.day.filter(|d| is_day(d)).map_or_else(|| utc_day(updated_at), str::to_owned);
+    let known = offline.layout.map_or(Since::Time(offline.started_at), Since::Layout);
+    let start_ms = moves::current(&db.read, offline.edition_id, known, offline.start_ms.max(0)).await?;
+    let position_ms = moves::current(&db.read, offline.edition_id, known, offline.position_ms.max(0)).await?;
     // The WHERE keeps one person's id from touching another's row, and an old copy of a
     // session from replacing a newer one.
     db::query(
@@ -235,8 +258,8 @@ pub async fn keep(db: &Db, viewer: &Viewer, offline: &Offline<'_>) -> Result<()>
     .bind(offline.device.to_string())
     .bind(offline.player)
     .bind(day)
-    .bind(offline.start_ms.max(0))
-    .bind(offline.position_ms.max(0))
+    .bind(start_ms)
+    .bind(position_ms)
     .bind(offline.listened_ms.clamp(0, 7 * DAY_MS))
     .bind(offline.started_at.clamp(0, updated_at))
     .bind(updated_at)
@@ -250,7 +273,9 @@ pub async fn keep(db: &Db, viewer: &Viewer, offline: &Offline<'_>) -> Result<()>
 pub async fn import(db: &Db, viewer: &Viewer, offline: Offline<'_>) -> Result<bool> {
     keep(db, viewer, &offline).await?;
     let at = offline.updated_at.clamp(0, now_ms());
-    let moment = Moment { position_ms: Some(offline.position_ms), finished: None, at };
+    let known = Since::Time(offline.started_at);
+    let position = moves::current(&db.read, offline.edition_id, known, offline.position_ms).await?;
+    let moment = Moment { position_ms: Some(position), finished: None, at };
     Ok(progress::record(db, viewer, offline.edition_id, moment).await?.1)
 }
 
@@ -283,29 +308,35 @@ pub async fn bring(conn: &mut Conn, user_id: &str, sessions: &[Offline<'_>]) -> 
 }
 
 /// Who is behind an open session that may stream, and what it plays.
-async fn streaming(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String)> {
-    let row: Option<(String, String)> = db::query_as(
-        "SELECT auth_session_id, edition_id FROM listening_sessions
+async fn streaming(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String, i64)> {
+    let row: Option<(String, String, i64)> = db::query_as(
+        "SELECT auth_session_id, edition_id, started_at FROM listening_sessions
          WHERE id = ? AND auth_session_id IS NOT NULL AND closed_at IS NULL AND updated_at > ?",
     )
     .bind(id)
     .bind(now_ms() - IDLE_MS)
     .fetch_optional(&db.read)
     .await?;
-    let (sign_in, edition_id) = row.ok_or_else(not_found)?;
-    Ok((auth.viewer_of(&sign_in).await?.ok_or_else(not_found)?, edition_id))
+    let (sign_in, edition_id, started_at) = row.ok_or_else(not_found)?;
+    Ok((auth.viewer_of(&sign_in).await?.ok_or_else(not_found)?, edition_id, started_at))
 }
 
 /// The audio files of what an open session plays, in order, with their lengths.
 pub async fn recording(db: &Db, auth: &Auth, id: &str) -> Result<(Viewer, String, Vec<(String, i64)>)> {
-    let (viewer, edition_id) = streaming(db, auth, id).await?;
+    let (viewer, edition_id, started_at) = streaming(db, auth, id).await?;
     catalog::edition_length(&db.read, &viewer, &edition_id).await?;
-    let files = db::query_as(
-        "SELECT id, COALESCE(duration_ms, 0) FROM media_files WHERE edition_id = ? ORDER BY position",
-    )
-    .bind(&edition_id)
-    .fetch_all(&db.read)
-    .await?;
+    let files = match moves::order_at(&db.read, &edition_id, started_at).await? {
+        Some(old) => old.into_iter().map(|(id, ms)| (id, ms.unwrap_or(0))).collect(),
+        None => {
+            db::query_as(
+                "SELECT id, COALESCE(duration_ms, 0) FROM media_files WHERE edition_id = ?
+                 ORDER BY position",
+            )
+            .bind(&edition_id)
+            .fetch_all(&db.read)
+            .await?
+        }
+    };
     Ok((viewer, edition_id, files))
 }
 
@@ -324,15 +355,24 @@ pub async fn by_ids(db: &Db, viewer: &Viewer, ids: &[&str]) -> Result<Vec<Sessio
 /// The nth audio file (from 1) of what an open session plays. The id is the only
 /// credential, because players cannot send headers; so this checks that the sign-in behind
 /// it is still good and may still see the book.
-pub async fn track(db: &Db, auth: &Auth, id: &str, index: i64) -> Result<(Viewer, String, FileLocation)> {
-    let (viewer, edition_id) = streaming(db, auth, id).await?;
-    let file = file_id(db, &edition_id, index).await?;
-    let file = catalog::file_location(&db.read, &viewer, &file).await?;
-    Ok((viewer, edition_id, file))
+pub async fn track(
+    db: &Db,
+    auth: &Auth,
+    id: &str,
+    index: i64,
+) -> Result<(Viewer, String, String, FileLocation)> {
+    let (viewer, edition_id, started_at) = streaming(db, auth, id).await?;
+    let file_id = file_id(db, &edition_id, started_at, index).await?;
+    let file = catalog::file_location(&db.read, &viewer, &file_id).await?;
+    Ok((viewer, edition_id, file_id, file))
 }
 
-/// The id of an edition's nth audio file, from 1.
-pub async fn file_id(db: &Db, edition_id: &str, index: i64) -> Result<String> {
+/// The id of the nth audio file, from 1, as they were ordered when a session began.
+async fn file_id(db: &Db, edition_id: &str, started_at: i64, index: i64) -> Result<String> {
+    if let Some(old) = moves::order_at(&db.read, edition_id, started_at).await? {
+        let index = usize::try_from(index.max(1) - 1).unwrap_or(usize::MAX);
+        return old.into_iter().nth(index).map(|(id, _)| id).ok_or_else(not_found);
+    }
     let file: Option<String> = db::query_scalar(
         "SELECT id FROM media_files WHERE edition_id = ? ORDER BY position LIMIT 1 OFFSET ?",
     )

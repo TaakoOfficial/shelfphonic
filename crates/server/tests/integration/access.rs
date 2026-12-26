@@ -148,7 +148,7 @@ async fn other_libraries_are_invisible() {
 
     let token = server.user("reader", &[&open], true).await;
     let get = async |path: String| server.send(Method::GET, &path, &token, None).await;
-    for list in ["/works", "/authors", "/narrators", "/genres", "/series", "/libraries"] {
+    for list in ["/works", "/authors", "/narrators", "/genres", "/series", "/libraries", "/annotations"] {
         let text = get(list.into()).await.ok().to_string();
         assert!(!text.contains("Secret") && !text.contains("Bob") && !text.contains(&secret), "{text}");
     }

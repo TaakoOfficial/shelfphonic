@@ -329,10 +329,11 @@ async fn scan(
     let mut refused = 0u64;
 
     let covers = app.config.covers_dir();
+    let pdftoppm = app.config.pdftoppm.as_str();
     let mut results = futures::stream::iter(tasks.into_iter().map(|task| {
         let (tools, covers) = (&tools, &covers);
         async move {
-            let read = read::read_book(&task, tools, covers).await;
+            let read = read::read_book(&task, tools, pdftoppm, covers).await;
             (task, read)
         }
     }))

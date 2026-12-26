@@ -9,6 +9,7 @@ use axum::body::{Body, Bytes};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use futures::stream;
+use shelfphonic_media::audio::Input;
 use shelfphonic_media::launcher::ToolChild;
 use tokio::io::AsyncReadExt;
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
@@ -18,7 +19,8 @@ use crate::catalog::FileLocation;
 use crate::delivery::storage_error;
 use crate::error::{AppError, Result};
 use crate::instance::Conversion;
-use crate::streams::Media;
+use crate::relay::Relay;
+use crate::streams::{Media, Source};
 
 const CHUNK: usize = 64 * 1024;
 /// The most one conversion sends: about ninety hours of it.
@@ -52,6 +54,57 @@ async fn on_this_machine(app: &App, file: &FileLocation) -> Result<std::path::Pa
         .map_err(storage_error)?;
     let key = shelfphonic_storage::ObjectKey::new(file.path.clone()).map_err(AppError::internal)?;
     storage.local_path(&key).await.map_err(storage_error)?.ok_or_else(cannot)
+}
+
+/// What is converted.
+pub enum Playable {
+    File(FileLocation),
+    /// A podcast episode the server has no copy of, read from its publisher part by part.
+    Feed {
+        address: String,
+        kind: String,
+    },
+}
+
+impl Playable {
+    /// What statistics are told is playing.
+    fn media(&self) -> Media {
+        match self {
+            Self::File(file) => Media::file(file, true),
+            Self::Feed { kind, .. } => Media {
+                format: kind.rsplit_once('/').map_or(kind.as_str(), |(_, kind)| kind).into(),
+                converted: true,
+                source: Source::Feed,
+            },
+        }
+    }
+}
+
+/// Where FFmpeg finds what it converts, for as long as this is kept.
+enum Opened {
+    File(std::path::PathBuf),
+    Feed(Relay),
+}
+
+impl Opened {
+    fn input(&self) -> Input<'_> {
+        match self {
+            Self::File(path) => Input::File(path),
+            Self::Feed(relay) => Input::Http(relay.url()),
+        }
+    }
+
+    /// Whether what was made can't be trusted, because not all of it arrived.
+    fn failed(&self) -> bool {
+        matches!(self, Self::Feed(relay) if relay.failure().is_some())
+    }
+}
+
+async fn open(app: &App, what: &Playable) -> Result<Opened> {
+    Ok(match what {
+        Playable::File(file) => Opened::File(on_this_machine(app, file).await?),
+        Playable::Feed { address, .. } => Opened::Feed(crate::podcasts::relay(app, address).await?),
+    })
 }
 
 /// Segments and playlists one person may have in hand at once: a few devices. Without this,
@@ -92,11 +145,11 @@ impl Drop for Turn {
 }
 
 /// How long a file plays, for a playlist of its segments.
-pub async fn duration(app: &App, user: &str, file: &FileLocation) -> Result<i64> {
+pub async fn duration(app: &App, user: &str, what: &Playable) -> Result<i64> {
     let _turn = Turn::take(app, user)?;
     let _place = place(app).await?;
-    let path = on_this_machine(app, file).await?;
-    let info = app.audio_tools().probe(path.as_path()).await.map_err(|_| cannot())?;
+    let opened = open(app, what).await?;
+    let info = app.audio_tools().probe(opened.input()).await.map_err(|_| cannot())?;
     Ok(info.duration_ms)
 }
 
@@ -131,18 +184,18 @@ pub fn check_on(app: &App) -> Result<()> {
 pub async fn segment(
     app: &App,
     user: &str,
-    file: FileLocation,
+    what: &Playable,
     start_ms: i64,
     length_ms: i64,
     at_ms: i64,
 ) -> Result<Response> {
     let _turn = Turn::take(app, user)?;
     let place = place(app).await?;
-    let path = on_this_machine(app, &file).await?;
-    let made = app.audio_tools().segment(&path, start_ms, length_ms, at_ms).await;
+    let opened = open(app, what).await?;
+    let made = app.audio_tools().segment(opened.input(), start_ms, length_ms, at_ms).await;
     drop(place);
-    let mut response = segment_response(made.ok())?;
-    response.extensions_mut().insert(Media::file(&file, true));
+    let mut response = segment_response(made.ok().filter(|_| !opened.failed()))?;
+    response.extensions_mut().insert(what.media());
     Ok(response)
 }
 
@@ -156,16 +209,17 @@ pub fn segment_response(made: Option<Vec<u8>>) -> Result<Response> {
     Ok((headers, bytes).into_response())
 }
 
-pub async fn serve(app: &App, file: FileLocation, start_ms: i64) -> Result<Response> {
+pub async fn serve(app: &App, what: Playable, start_ms: i64) -> Result<Response> {
     check_on(app)?;
     // Taken before anything is fetched, so that this also limits downloads from a bucket.
     let permit: OwnedSemaphorePermit =
         Arc::clone(&app.transcodes).try_acquire_owned().map_err(|_| AppError::busy())?;
     let counted = app.instance.conversion().ok_or_else(AppError::busy)?;
-    let path = on_this_machine(app, &file).await?;
-    let child = app.audio_tools().convert(&path, start_ms.max(0)).map_err(AppError::internal)?;
-    let mut response = piped(child, (permit, counted)).await?;
-    response.extensions_mut().insert(Media::file(&file, true));
+    let opened = open(app, &what).await?;
+    let child = app.audio_tools().convert(opened.input(), start_ms.max(0)).map_err(AppError::internal)?;
+    // What is being read stays offered until the conversion ends.
+    let mut response = piped(child, (permit, counted, opened)).await?;
+    response.extensions_mut().insert(what.media());
     Ok(response)
 }
 

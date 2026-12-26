@@ -11,6 +11,7 @@ struct Asked {
     method: String,
     path: String,
     head: String,
+    body: Vec<u8>,
 }
 
 impl Asked {
@@ -70,7 +71,7 @@ async fn serve(answer: impl Fn(&Asked) -> Answer + Send + Sync + 'static) -> (St
                 let mut first = head.split_whitespace();
                 let method = first.next().unwrap_or_default().to_owned();
                 let path = first.next().unwrap_or_default().to_owned();
-                let asked = Asked { method, path, head };
+                let mut asked = Asked { method, path, head, body: Vec::new() };
                 let length: usize = asked.header("content-length").map_or(0, |v| v.parse().unwrap());
                 while request.len() < end + 4 + length {
                     let read = socket.read(&mut piece).await.unwrap_or(0);
@@ -79,6 +80,7 @@ async fn serve(answer: impl Fn(&Asked) -> Answer + Send + Sync + 'static) -> (St
                     }
                     request.extend_from_slice(&piece[..read]);
                 }
+                asked.body = request.split_off(end + 4);
                 seen.lock().unwrap().push(format!("{} {}", asked.method, asked.path));
                 let found = answer(&asked);
                 let head = format!(
@@ -374,4 +376,93 @@ fn refuses_addresses_that_would_give_the_password_away() {
     colon.username = "a:b".into();
     assert!(matches!(WebDavStorage::new(&colon, &strict), Err(WebDavError::Invalid)));
     assert!(!format!("{:?}", config("https://x.example")).contains("very secret"));
+}
+
+/// A folder that takes writes, holding what it was sent. `short` makes it drop the end of
+/// what it is given.
+async fn writable(short: bool) -> (String, Log, Arc<Mutex<std::collections::BTreeMap<String, Vec<u8>>>>) {
+    let files: Arc<Mutex<std::collections::BTreeMap<String, Vec<u8>>>> = Arc::default();
+    let held = files.clone();
+    let (address, log) = serve(move |asked| {
+        if asked.header("authorization").is_none() {
+            return Answer::new(401, "");
+        }
+        let mut files = held.lock().unwrap();
+        let name = asked.path.trim_start_matches("/dav/").to_owned();
+        match asked.method.as_str() {
+            "PUT" => {
+                let mut body = asked.body.clone();
+                if short {
+                    body.pop();
+                }
+                files.insert(name, body);
+                Answer::new(201, "")
+            }
+            "MOVE" => {
+                let to = asked.header("destination").unwrap().rsplit('/').next().unwrap().to_owned();
+                match files.remove(&name) {
+                    Some(body) => {
+                        files.insert(to, body);
+                        Answer::new(201, "")
+                    }
+                    None => Answer::new(404, ""),
+                }
+            }
+            "DELETE" => Answer::new(if files.remove(&name).is_some() { 204 } else { 404 }, ""),
+            _ if name.is_empty() => {
+                let mut entries = vec![folder("/dav/"), folder("/dav/deeper/")];
+                entries.extend(files.iter().map(|(n, b)| file(&format!("/dav/{n}"), b.len())));
+                multistatus(&entries)
+            }
+            _ => match files.get(&name) {
+                Some(body) => multistatus(&[file(&asked.path, body.len())]),
+                None => Answer::new(404, ""),
+            },
+        }
+    })
+    .await;
+    (format!("{address}/dav"), log, files)
+}
+
+#[tokio::test]
+async fn a_file_is_sent_under_another_name_and_renamed_when_whole() {
+    let (address, log, files) = writable(false).await;
+    let storage = storage(&address);
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("copy");
+    let bytes: Vec<u8> = (0..200_000u32).map(|n| n as u8).collect();
+    std::fs::write(&local, &bytes).unwrap();
+
+    storage.upload("a.age", &local).await.unwrap();
+    assert_eq!(files.lock().unwrap()["a.age"], bytes);
+    assert_eq!(files.lock().unwrap().len(), 1);
+    let asked = log.lock().unwrap().clone();
+    assert_eq!(asked[..2], ["PUT /dav/a.age.part", "MOVE /dav/a.age.part"]);
+    assert_eq!(storage.names().await.unwrap(), ["a.age"]);
+    storage.remove("a.age").await.unwrap();
+    // Gone already, which is what was wanted.
+    storage.remove("a.age").await.unwrap();
+    assert!(files.lock().unwrap().is_empty());
+    for name in ["../a", "a/b", ""] {
+        assert!(storage.upload(name, &local).await.is_err(), "{name:?}");
+        assert!(storage.remove(name).await.is_err(), "{name:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_cut_off_upload_and_a_refused_one_leave_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("copy");
+    std::fs::write(&local, b"all of it").unwrap();
+    let (address, _, files) = writable(true).await;
+    let error = storage(&address).upload("a.age", &local).await.unwrap_err();
+    assert!(error.to_string().contains("only part"), "{error}");
+    assert!(files.lock().unwrap().is_empty());
+
+    for (status, said) in [(507, "out of room"), (403, "doesn't allow writing"), (401, "password")] {
+        let (address, log) = serve(move |_| Answer::new(status, "")).await;
+        let error = storage(&address).upload("a.age", &local).await.unwrap_err();
+        assert!(error.to_string().contains(said), "{status}: {error}");
+        assert!(log.lock().unwrap().iter().all(|asked| !asked.starts_with("MOVE")));
+    }
 }

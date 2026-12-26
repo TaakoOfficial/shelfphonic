@@ -8,6 +8,7 @@ import { session } from '#lib/session.svelte.ts';
 import { fetchPart, Gone, REMOVED } from './fetch.ts';
 import { prepare } from './plan.ts';
 import * as store from './store.ts';
+import { sync } from './sync.svelte.ts';
 import type { Item, Removed } from './store.ts';
 
 const NO_SPACE =
@@ -299,6 +300,7 @@ class Downloads {
 		if (!user || session.offline || this.list.length === 0) return;
 		// What was heard without a connection goes first, so that the server's answer has it.
 		await outbox.flush();
+		await sync.flush();
 		const removed: Removed[] = [];
 		const take = async (item: Item, why: string) => {
 			removed.push({ title: item.title, why });
@@ -331,8 +333,13 @@ class Downloads {
 					} else if (!outbox.pending(item.id)) {
 						await store.change(item.id, (held) => void (held.work = work));
 					}
-					if (item.kind === 'ebook') {
-						// What was marked on another device, to be read here without a connection.
+					if (item.kind === 'audiobook') {
+						const bookmarks = await ok(
+							api.GET('/api/v1/editions/{id}/bookmarks', { params: { path: { id: item.id } } })
+						);
+						await store.change(item.id, (held) => void (held.bookmarks = bookmarks));
+					} else if (item.kind === 'ebook') {
+						// What was marked on another device, to be used here without a connection.
 						const annotations = await ok(
 							api.GET('/api/v1/editions/{id}/annotations', { params: { path: { id: item.id } } })
 						);

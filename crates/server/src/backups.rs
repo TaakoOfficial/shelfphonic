@@ -1,12 +1,15 @@
 //! Scheduled database snapshots. Only published files in the reserved namespace count
 //! towards retention. Their timestamps survive a restart or a restore of the live database.
 
+pub(crate) mod destination;
+
 use std::path::{Path, PathBuf};
-use std::sync::Weak;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
+use shelfphonic_storage::{S3Storage, StorageError, WebDavStorage};
 use tokio::fs;
 
 use crate::webhooks::Event;
@@ -19,6 +22,12 @@ pub(crate) struct Status {
     pub copied_ms: AtomicI64,
     /// The same for the newest copy in the bucket.
     pub uploaded_ms: AtomicI64,
+    /// The same for the newest copy in the WebDAV folder.
+    pub webdav_ms: AtomicI64,
+    /// Why the last copy to that folder failed, for an administrator.
+    pub webdav_error: Mutex<Option<String>>,
+    /// Says that there is somewhere new to send to.
+    pub changed: Arc<tokio::sync::Notify>,
     pub failures: AtomicU64,
 }
 
@@ -26,12 +35,12 @@ pub(super) async fn work(app: Weak<App>) {
     // Webhooks hear about the first failure, not each retry of it.
     let mut failing = false;
     loop {
-        let delay = {
+        let (delay, changed) = {
             let Some(app) = app.upgrade() else { return };
             if app.jobs.is_stopping() {
                 return;
             }
-            match run(&app, db::now_ms()).await {
+            let delay = match run(&app, db::now_ms()).await {
                 Ok(delay) => {
                     failing = false;
                     delay
@@ -44,9 +53,14 @@ pub(super) async fn work(app: Weak<App>) {
                     tracing::error!(error = %format_args!("{error:#}"), "scheduled backup failed, retrying in five minutes");
                     Duration::from_secs(300)
                 }
-            }
+            };
+            (delay, app.backups.changed.clone())
         };
-        tokio::time::sleep(delay).await;
+        // Woken early when there is somewhere new to send to.
+        tokio::select! {
+            () = tokio::time::sleep(delay) => {}
+            () = changed.notified() => {}
+        }
     }
 }
 
@@ -196,34 +210,98 @@ async fn run(app: &App, now: i64) -> anyhow::Result<Duration> {
 }
 
 /// Puts an encrypted copy of a verified snapshot everywhere one is wanted. A place that can't
-/// be reached does not keep the copy from the other.
+/// be reached does not keep the copy from the others.
 async fn send(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result<()> {
-    let folder = copy(app, snapshot, at, now).await;
-    let bucket = upload(app, snapshot, at, now).await;
-    match (folder, bucket) {
-        (Err(first), Err(second)) => Err(anyhow::anyhow!("{first:#}; {second:#}")),
-        (folder, bucket) => folder.and(bucket),
+    let results = [
+        copy(app, snapshot, at, now).await,
+        to_bucket(app, snapshot, at, now).await,
+        to_webdav(app, snapshot, at, now).await,
+    ];
+    let failed: Vec<String> =
+        results.into_iter().filter_map(|r| r.err().map(|error| format!("{error:#}"))).collect();
+    ensure!(failed.is_empty(), "{}", failed.join("; "));
+    Ok(())
+}
+
+/// A place reached over the network.
+enum Remote {
+    Bucket(S3Storage),
+    WebDav(WebDavStorage),
+}
+
+impl Remote {
+    async fn names(&self) -> Result<Vec<String>, StorageError> {
+        match self {
+            Self::Bucket(to) => to.names().await,
+            Self::WebDav(to) => to.names().await,
+        }
+    }
+
+    async fn upload(&self, name: &str, file: &Path) -> Result<(), StorageError> {
+        match self {
+            Self::Bucket(to) => to.upload(name, file).await,
+            Self::WebDav(to) => to.upload(name, file).await,
+        }
+    }
+
+    async fn remove(&self, name: &str) -> Result<(), StorageError> {
+        match self {
+            Self::Bucket(to) => to.remove(name).await,
+            Self::WebDav(to) => to.remove(name).await,
+        }
     }
 }
 
-/// The same for a bucket, where it is encrypted beside the snapshot first and removed after.
-async fn upload(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result<()> {
+async fn to_bucket(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result<()> {
     let Some(bucket) = app.config.backup_bucket()? else { return Ok(()) };
+    let prune = app.config.backup_s3_prune;
+    upload(app, &Remote::Bucket(bucket), "backup bucket", prune, snapshot, at, now).await?;
+    app.backups.uploaded_ms.store(at, Ordering::Relaxed);
+    Ok(())
+}
+
+async fn to_webdav(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result<()> {
+    let sent = async {
+        let Some((folder, prune)) = destination::open(app).await? else { return anyhow::Ok(false) };
+        upload(app, &Remote::WebDav(folder), "WebDAV folder", prune, snapshot, at, now).await?;
+        Ok(true)
+    }
+    .await;
+    let mut error = app.backups.webdav_error.lock().unwrap_or_else(PoisonError::into_inner);
+    *error = sent.as_ref().err().map(|error| format!("{error:#}"));
+    if sent? {
+        app.backups.webdav_ms.store(at, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+/// Sends the snapshot, encrypted beside it first and removed after, unless it is there
+/// already, then applies the folder's retention.
+async fn upload(
+    app: &App,
+    to: &Remote,
+    place: &str,
+    prune: bool,
+    snapshot: &Path,
+    at: i64,
+    now: i64,
+) -> anyhow::Result<()> {
     let name = snapshot.file_name().and_then(|n| n.to_str()).context("a snapshot has no name")?;
     let target = format!("{name}.age");
-    let mut names = bucket.names().await.context("cannot list the backup bucket")?;
+    let mut names = to.names().await.with_context(|| format!("cannot list the {place}"))?;
     if !names.contains(&target) {
         let recipient = app.config.backup_recipient()?;
         let dir = app.config.data_dir.join("backups");
         let from = snapshot.to_owned();
         let sealed = tokio::task::spawn_blocking(move || encrypt(&from, &dir, recipient.as_ref())).await??;
-        bucket.upload(&target, sealed.path()).await.context("cannot upload the backup copy")?;
-        tracing::info!(object = %target, "encrypted backup copy uploaded");
+        to.upload(&target, sealed.path())
+            .await
+            .with_context(|| format!("cannot upload the backup copy to the {place}"))?;
+        tracing::info!(object = %target, taken = at, place, "encrypted backup copy uploaded");
         names.push(target.clone());
     }
-    app.backups.uploaded_ms.store(at, Ordering::Relaxed);
 
-    if !app.config.backup_s3_prune {
+    if !prune {
         return Ok(());
     }
     let mut copies: Vec<_> = names
@@ -234,10 +312,10 @@ async fn upload(app: &App, snapshot: &Path, at: i64, now: i64) -> anyhow::Result
     copies.sort_unstable_by_key(|(taken, _)| std::cmp::Reverse(*taken));
     for (_, old) in copies.into_iter().skip(app.config.backup_keep) {
         if old != target
-            && let Err(error) = bucket.remove(&old).await
+            && let Err(error) = to.remove(&old).await
         {
             app.backups.failures.fetch_add(1, Ordering::Relaxed);
-            tracing::warn!(%error, object = %old, "could not remove old backup copy from the bucket");
+            tracing::warn!(%error, object = %old, place, "could not remove old backup copy");
         }
     }
     Ok(())

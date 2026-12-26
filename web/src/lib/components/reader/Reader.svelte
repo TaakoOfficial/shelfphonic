@@ -26,6 +26,7 @@
 	import { player } from '#lib/player.svelte.ts';
 	import { Annotations } from '#lib/reader/annotations.svelte.ts';
 	import { fonts } from '#lib/reader/fonts.svelte.ts';
+	import { trackReading } from '#lib/reader/reading-time.ts';
 	import type { Chosen } from '#lib/reader/epub-view.svelte.ts';
 	import type { Place } from '#lib/reader/position.ts';
 	import { settings, SIZES, type Theme } from '#lib/reader/settings.svelte.ts';
@@ -43,13 +44,18 @@
 		start: string | undefined;
 		/** When the server's place was made. */
 		known: number;
+		/** A highlight, note or bookmark to open at. */
+		mark?: string | null;
 	}
-	let { work, book, edition, start, known }: Props = $props();
+	let { work, book, edition, start, known, mark = null }: Props = $props();
 
 	/** After this long away, another device may have moved on. */
 	const RECHECK_AFTER = 60_000;
 
 	let status = $state.raw<Status>(EMPTY);
+	let screen = $state<HTMLDivElement>();
+	let reading: ReturnType<typeof trackReading> | undefined;
+	const act = () => reading?.act();
 	let pane = $state<{
 		next(): void;
 		previous(): void;
@@ -58,6 +64,11 @@
 		restore(location: string): void;
 	}>();
 	let text = $state<EpubPane>();
+	/** The pane of a PDF, which also has words to mark. */
+	let sheet = $state<
+		Pick<EpubPane, 'sentences' | 'choose' | 'unchoose' | 'goToPlace'> | undefined
+	>();
+	const words = $derived(book.format === 'pdf' ? sheet : text);
 	let contents = $state<HTMLDialogElement>();
 	let display = $state<HTMLDialogElement>();
 	let annotations = $state<AnnotationList>();
@@ -65,6 +76,8 @@
 
 	// svelte-ignore state_referenced_locally
 	const paged = book.format !== 'epub';
+	// svelte-ignore state_referenced_locally
+	const picturesOnly = book.format === 'comic';
 	const scrolling = $derived(book.format === 'epub' && settings.flow === 'scroll');
 	// svelte-ignore state_referenced_locally
 	const store = new Annotations(edition);
@@ -86,9 +99,10 @@
 
 	async function highlight(colour: Colour, noting: boolean) {
 		if (!chosen) return;
-		const saved = await store.add({ kind: 'highlight', colour, anchor: anchorOf(chosen) });
+		const page = book.format === 'pdf' ? chosen.chapter + 1 : null;
+		const saved = await store.add({ kind: 'highlight', colour, page, anchor: anchorOf(chosen) });
 		if (!saved) return void annotations?.open();
-		text?.unchoose();
+		words?.unchoose();
 		chosen = null;
 		said = 'Highlighted.';
 		if (noting) void annotations?.open(saved.id, true);
@@ -107,25 +121,25 @@
 		paged ? a.page === status.value : !!a.anchor && !!text?.showing(a);
 
 	async function jump(a: Annotation): Promise<string | null> {
-		if (a.page) {
+		if (a.page && !a.anchor) {
 			if (a.page > status.max) return 'This page is no longer in the book.';
 			pane?.seek(a.page);
 			return null;
 		}
-		const result = (await text?.goToPlace(a)) ?? 'failed';
+		const result = (await words?.goToPlace(a)) ?? 'failed';
 		if (result === 'shown') return null;
 		if (result === 'missing') return "This passage can't be found in the book as it is now.";
 		return "The whole book couldn't be looked through. Check your connection and try again.";
 	}
 
 	async function choose(span: { start: number; end: number }) {
-		chosen = text?.choose(span) ?? null;
+		chosen = words?.choose(span) ?? null;
 		await tick();
 		bar?.focus();
 	}
 
 	function dismiss() {
-		text?.unchoose();
+		words?.unchoose();
 		chosen = null;
 	}
 
@@ -145,6 +159,7 @@
 	}
 
 	function key(event: KeyboardEvent) {
+		act();
 		if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) {
 			return;
 		}
@@ -177,11 +192,30 @@
 		action();
 	}
 
+	// Opened from the list of everything: go there once the book and the list are up.
+	// svelte-ignore state_referenced_locally
+	let wanted = mark;
+	$effect(() => {
+		if (!wanted || !store.loaded || !status.label) return;
+		const a = store.list.find((one) => one.id === wanted);
+		wanted = null;
+		if (!a) return;
+		void jump(a).then((why) => {
+			if (!why) return;
+			missing.add(a.id);
+			void annotations?.open(a.id);
+		});
+	});
+
 	// svelte-ignore state_referenced_locally
 	let latest = known;
 	const moved = (place: Place) => void outbox.reached(edition, place);
 
 	onMount(() => {
+		reading = trackReading(edition);
+		// Added here rather than in the markup: they only listen, and make nothing pressable.
+		const actions = ['pointerdown', 'wheel', 'touchstart', 'touchend'] as const;
+		for (const type of actions) screen?.addEventListener(type, act, { passive: true });
 		outbox.onRead = (id, saved) => {
 			if (id === edition) latest = saved.updated_at;
 		};
@@ -203,6 +237,7 @@
 			}
 		}
 		document.addEventListener('visibilitychange', visibility);
+		const unfollow = store.follow();
 		void store.load();
 		if (book.format === 'epub') void fonts.load();
 		const gone = () => (store.offline = fonts.offline = true);
@@ -213,6 +248,9 @@
 		window.addEventListener('offline', gone);
 		window.addEventListener('online', back);
 		return () => {
+			unfollow();
+			for (const type of actions) screen?.removeEventListener(type, act);
+			reading?.end();
 			document.removeEventListener('visibilitychange', visibility);
 			window.removeEventListener('offline', gone);
 			window.removeEventListener('online', back);
@@ -228,7 +266,11 @@
 
 <svelte:window onkeydown={key} />
 
-<div class={['reader', { playing: player.work || player.error }]} data-paper={settings.theme}>
+<div
+	bind:this={screen}
+	class={['reader', { playing: player.work || player.error }]}
+	data-paper={settings.theme}
+>
 	<header class="flex items-center gap-1 border-b border-line bg-panel px-1 py-1">
 		<a href="/book/{work.id}" class="tool" aria-label="Back to the book" title="Back to the book">
 			<ArrowLeft size={20} />
@@ -242,7 +284,7 @@
 		<button
 			class="tool"
 			onclick={() => annotations?.open()}
-			aria-label={paged ? 'Bookmarks' : 'Notes and highlights'}
+			aria-label={picturesOnly ? 'Bookmarks' : 'Notes and highlights'}
 		>
 			<NotebookPen size={20} />
 		</button>
@@ -272,6 +314,7 @@
 				onmove={moved}
 				onkey={key}
 				onturn={turn}
+				onact={act}
 			/>
 		{:else if book.format === 'comic'}
 			<ComicPane
@@ -289,7 +332,17 @@
 			<!-- The PDF engine is large, and only fetched for a PDF. -->
 			{#await import('./PdfPane.svelte') then { default: PdfPane }}
 				<PdfPane
-					bind:this={pane}
+					bind:this={
+						() => sheet,
+						(made) => {
+							sheet = made;
+							pane = made;
+						}
+					}
+					annotations={store.list}
+					onchoose={(now) => (chosen = now)}
+					onpick={(id) => void annotations?.open(id)}
+					onpainted={painted}
 					bind:status
 					{edition}
 					{start}
@@ -308,7 +361,6 @@
 				bind:this={bar}
 				quote={chosen.quote}
 				tooLong={chosen.tooLong}
-				offline={store.offline}
 				onhighlight={highlight}
 				ondismiss={dismiss}
 			/>
@@ -366,12 +418,12 @@
 	bind:this={annotations}
 	{edition}
 	{store}
-	{paged}
+	paged={picturesOnly}
 	{missing}
 	{marked}
 	onbookmark={bookmark}
 	onjump={jump}
-	sentences={() => text?.sentences() ?? []}
+	sentences={() => words?.sentences() ?? []}
 	onsentence={choose}
 />
 

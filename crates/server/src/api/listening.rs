@@ -86,6 +86,8 @@ pub struct ListeningReport {
     /// How long ago it began and was last heard. Ages need no agreement on the time.
     began_age_ms: i64,
     age_ms: i64,
+    /// The `layout` of the edition the positions were measured in.
+    layout: Option<i64>,
 }
 
 /// What you have listened to, here and in apps
@@ -157,6 +159,7 @@ pub async fn report(
         listened_ms: body.listened_ms,
         started_at: ago(body.began_age_ms),
         updated_at: ago(body.age_ms),
+        layout: body.layout,
     };
     listening::keep(&app.db, &viewer, &offline).await?;
     Ok(StatusCode::NO_CONTENT)

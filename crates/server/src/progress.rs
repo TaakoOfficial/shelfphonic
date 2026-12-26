@@ -10,6 +10,7 @@ use crate::auth::Viewer;
 use crate::catalog::{self, EditionKind};
 use crate::db::{Db, now_ms};
 use crate::error::{AppError, Result};
+use crate::moves::{self, Since};
 
 #[derive(Debug, Clone, PartialEq, Serialize, FromRow, ToSchema)]
 pub struct Progress {
@@ -52,6 +53,9 @@ pub struct ProgressReport {
     #[serde(default)]
     #[schema(minimum = 0)]
     age_ms: i64,
+    /// The `layout` of the edition the position was measured in, if the player has it. A
+    /// position from before the tracks were reordered is then moved with its audio.
+    layout: Option<i64>,
 }
 
 /// Closing credits rarely get played to the last second.
@@ -96,11 +100,12 @@ pub async fn report(db: &Db, viewer: &Viewer, edition_id: &str, report: Progress
     if report.position_ms < 0 || report.age_ms < 0 {
         return Err(AppError::invalid("invalid_progress", "Position and age can't be negative."));
     }
-    let moment = Moment {
-        position_ms: Some(report.position_ms),
-        finished: report.finished,
-        at: now_ms().saturating_sub(report.age_ms),
-    };
+    // Which book it is, and that the viewer may see it, is checked before anything is read.
+    catalog::edition_length(&db.read, viewer, edition_id).await?;
+    let at = now_ms().saturating_sub(report.age_ms);
+    let known = report.layout.map_or(Since::Time(at), Since::Layout);
+    let position = moves::current(&db.read, edition_id, known, report.position_ms).await?;
+    let moment = Moment { position_ms: Some(position), finished: report.finished, at };
     Ok(record(db, viewer, edition_id, moment).await?.0)
 }
 

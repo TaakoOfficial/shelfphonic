@@ -83,6 +83,8 @@ shell access to the host is out of scope.
 | Smart collections used to see into other libraries | Their books come from the same scoped query as every list; rules name one library the viewer can see | Done |
 | Search or saved rules used to exhaust the server | Words and conditions are capped; correcting a spelling reads the index's words, two at a time | Done |
 | Image bomb | Dimension and allocation limits before decode | Done |
+| A PDF made to attack its renderer | The server draws no PDF itself. `pdftoppm` does, as its own program through the media tool launcher: the same confinement as FFmpeg, 1 GiB of memory, 30 seconds, output capped and decoded again by the server; see [ADR 0026](../decisions/0026-ebook-details.md#pdf-covers) | Done, partly on Windows and macOS |
+| Fonts and MOBI compression made to exhaust the server | WOFF and WOFF2 unpack to no more than they state, 32 MiB at most. HUFF/CDIC is bounded in phrases, depth, cycles, output and work | Done |
 | Hostile audio container | FFprobe and FFmpeg run in their own processes through one launcher: demuxer and protocol allow-lists (`file` only, or loopback `http` only for a remote file), time, output and allocation caps, a cleared environment and an empty working folder; see [ADR 0024](../decisions/0024-media-tool-launcher.md) | Done |
 | A media tool taken over by a file, reaching the database, keys, other books or the network | Linux limits reads to system paths and the open input with Landlock, including on Docker Desktop shares. Seccomp blocks new processes and sockets (except TCP for a remote file). Windows and macOS have neither | Done on Linux, as far as the kernel allows |
 | A file that makes a tool use up memory, CPU or disk | Unix: caps on address space and CPU time, no file may grow. Windows: only the caps above | Done, partly on Windows and macOS |
@@ -136,6 +138,9 @@ shell access to the host is out of scope.
 | The mail server setting used to reach the private network or capture its password | Outbound rules with their own list, checked on the resolved address; TLS with certificate checking; no fallback to plain text; a kept password is not sent to a changed server | Done |
 | Sending books one may not have, or to flood an address | Library, age limit and download permission checked when asked and again when sent; own devices only; size, hourly, daily and waiting limits; a removed device gets nothing more | Done |
 | Slow mail server holding up the server | Bounded queues, never waited for, time limits, three attempts | Done |
+| A made-up bounce report used to stop someone's mail | Believed only with the `Message-ID` of a letter sent to that address in the last 30 days; only codes about the address itself block; the person or an administrator can clear it | Done; whoever received the letter can still forge a report about their own address |
+| A hostile message in the bounce mailbox | Only messages marked as delivery reports are fetched, at most 256 KiB each and 200 at a time, within two minutes; nothing in them is shown as markup | Done |
+| Backup copies sent elsewhere by a taken-over administrator | Only encrypted files are ever sent, to a key set on the machine; the change is in the audit log; a kept password is not sent to a changed address | Accepted: they can redirect or stop WebDAV copies |
 | Audio tools used to change or destroy the media | Sources are only opened to be read; new files are built in a hidden folder of the output folder and renamed to a folder that did not exist; every path part comes from a cleaned name; see [ADR 0042](../decisions/0042-audiobook-tools.md) | Done |
 | A file that takes over FFmpeg while a new file is made | Decoding and encoding can write no file. Only putting together writes, one new file up to a size limit; on Linux Landlock allows that file alone | Done on Linux, as far as the kernel allows |
 | Audio jobs used to exhaust the server, or reach other books | *Edit book details* and access to the book, checked on each request; downloading also needs *Download files*; one worker, 20 jobs waiting, one per book, caps on length, output and stalls; duplicates reported only among books the viewer sees | Done, but see the accepted risk on space |
@@ -229,7 +234,7 @@ also allows the nodes' origins.
   brings back keys revoked since. Removing someone only at the sign-in provider leaves theirs.
 - An administrator can make the server send event names, titles and library names to any public
   address, and learns the status an allowed address answers with.
-- FFmpeg runs as the server's user. On Linux it is shut off from other files and the network
+- FFmpeg and pdftoppm run as the server's user. On Linux it is shut off from other files and the network
   as far as the kernel allows: before 5.13 files are not limited, and before 6.7 the one used for
   a remote file may connect to any TCP port. On Windows and macOS a file that takes over FFmpeg
   gets what the server can get. The container's non-root user and a read-only media mount limit
@@ -251,6 +256,8 @@ also allows the nodes' origins.
 - A proxy may log playback addresses and `?token=`. Both expire, but keep such logs private.
 - Exported Markdown keeps a person's own notes as typed, so a viewer acts on any Markdown in them.
 - Highlights and notes are not encrypted in the database, its backups or a kept copy.
+- Changes to them that wait to be sent stay in the browser's storage, also after signing out, so
+  someone with the browser's files can read their text.
 - The limit on conversions is shared by everyone. One person can use all of it, and others then
   have to wait for a file their browser can't play.
 - Whoever manages podcasts can make the server fetch any public address, and any address on the

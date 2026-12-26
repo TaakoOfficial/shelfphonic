@@ -8,24 +8,24 @@
 	interface Props {
 		quote: string;
 		tooLong: boolean;
-		offline: boolean;
 		onhighlight: (colour: Colour, noting: boolean) => void;
 		ondismiss: () => void;
 	}
-	let { quote, tooLong, offline, onhighlight, ondismiss }: Props = $props();
+	let { quote, tooLong, onhighlight, ondismiss }: Props = $props();
 
 	let first = $state<HTMLButtonElement>();
 	export const focus = () => first?.focus();
 </script>
 
+<!-- Pressing here must not let go of the words that are selected. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
 	role="group"
 	aria-label="Selected text"
+	onmousedown={(event) => event.preventDefault()}
 	class="panel absolute inset-x-2 bottom-2 z-10 mx-auto flex max-w-md flex-wrap items-center justify-center gap-1 p-2"
 >
-	{#if offline}
-		<p class="flex-1 text-sm">Highlighting needs a connection.</p>
-	{:else if tooLong}
+	{#if tooLong}
 		<p class="flex-1 text-sm">
 			Select {MOST_QUOTE.toLocaleString()} characters or fewer to highlight them.
 		</p>

@@ -89,6 +89,8 @@ async fn an_address_counts_only_with_the_password_and_its_code() {
     }
     put("ada@example.com", PASSWORD).await.fails(429, "too_many_codes_sent");
     run(&server, "UPDATE account_emails SET sent_since = 0").await;
+    // Every code asked for so far, so that the next one read is the next one sent.
+    mail.wait("ada@example.com", 5).await;
 
     confirm_address(&server, &mail, &ada, "ada@example.com").await;
     // Changing it tells the old address, and removing it needs the password.
@@ -129,6 +131,7 @@ async fn the_answer_is_the_same_for_anyone_and_links_go_only_where_they_may() {
     for _ in 0..4 {
         assert_eq!(ask(&server, "ada").await.status, StatusCode::ACCEPTED);
     }
+    mail.wait("ada@example.com", 4).await;
     assert_eq!(mail.settled("ada@example.com").await, 4);
 
     // And one client may only ask so often.

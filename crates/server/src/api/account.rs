@@ -11,7 +11,8 @@ use crate::auth::Viewer;
 use crate::auth::extract::ClientInfo;
 use crate::auth::recovery::{LINK_MINUTES, ResetLink};
 use crate::email::notify::{self, NotificationPreferences};
-use crate::email::{self, Letter, message};
+use crate::email::text::Language;
+use crate::email::{self, Letter, bounces, message};
 use crate::error::{AppError, ErrorBody, Result};
 
 #[derive(Serialize, ToSchema)]
@@ -23,6 +24,46 @@ pub struct EmailStatus {
     /// An address waiting for its code.
     pending: Option<String>,
     notifications: NotificationPreferences,
+    /// The language mail to this account is written in.
+    language: Language,
+    /// Those of your addresses, your e-readers' included, that mail did not reach.
+    bounces: Vec<OwnBounce>,
+}
+
+/// Mail that did not reach one of your addresses. What the mail server said is only for
+/// administrators.
+#[derive(Serialize, ToSchema)]
+pub struct OwnBounce {
+    address: String,
+    /// The delivery status code, such as `5.1.1`, where one was given.
+    code: Option<String>,
+    /// Whether nothing more is sent to the address until this is cleared.
+    blocked: bool,
+    last_at: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetLanguage {
+    language: Language,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClearBounce {
+    #[schema(max_length = 254)]
+    address: String,
+}
+
+/// The addresses that are this person's to clear.
+async fn own_addresses(app: &Shared, viewer: &Viewer) -> Result<Vec<String>> {
+    let found = app.auth.account_email(&viewer.user_id).await?;
+    let devices: Vec<String> =
+        crate::db::query_scalar("SELECT address FROM ereader_devices WHERE user_id = ?")
+            .bind(&viewer.user_id)
+            .fetch_all(&app.db.read)
+            .await?;
+    Ok(found.address.into_iter().chain(found.pending).chain(devices).collect())
 }
 
 /// Changes to the address need the password, and a code where the account asks for one.
@@ -74,12 +115,27 @@ pub(super) async fn can_recover(app: &Shared) -> Result<bool> {
 }
 
 async fn status(app: &Shared, viewer: &Viewer) -> Result<Private<EmailStatus>> {
+    let mut own = Vec::new();
+    for address in own_addresses(app, viewer).await? {
+        if let Some(bounce) = bounces::of(&app.db, &address).await?
+            && !own.iter().any(|known: &OwnBounce| known.address.eq_ignore_ascii_case(&address))
+        {
+            own.push(OwnBounce {
+                address,
+                code: bounce.code,
+                blocked: bounce.blocked,
+                last_at: bounce.last_at,
+            });
+        }
+    }
     let found = app.auth.account_email(&viewer.user_id).await?;
     Ok(Private(EmailStatus {
         available: email::on(app).await?,
         address: found.address,
         pending: found.pending,
         notifications: notify::preferences(&app.db, &viewer.user_id).await?,
+        language: Language::of(&app.db, &viewer.user_id).await?,
+        bounces: own,
     }))
 }
 
@@ -113,18 +169,16 @@ pub async fn set_email(
         .auth
         .propose_email(&viewer, &address, &body.current_password, body.code.as_deref(), &client)
         .await?;
-    let text = format!(
-        "Someone signed in to Shelfphonic as {} gave this address.\n\nIf that was you, type this code \
-         on the email settings page within an hour:\n\n    {code}\n\nIf it wasn't, ignore this message.\n",
-        message::line(&viewer.username)
-    );
+    let written = Language::of(&app.db, &viewer.user_id)
+        .await?
+        .confirm_address(&message::line(&viewer.username), &code);
     app.mail
         .post(Letter {
             user_id: viewer.user_id.clone(),
             kind: "address confirmation",
             to: address,
-            subject: "Confirm your email address".into(),
-            text,
+            subject: written.subject,
+            text: written.text,
         })
         .await;
     status(&app, &viewer).await
@@ -141,18 +195,15 @@ pub async fn confirm_email(
 ) -> Result<Private<EmailStatus>> {
     let replaced = app.auth.confirm_email(&viewer, &body.code, &client).await?;
     if let Some(old) = replaced {
-        let text = format!(
-            "The email address of the Shelfphonic account {} was changed, and mail about it no longer \
-             comes here.\n\nIf you didn't do this, ask an administrator for help.\n",
-            message::line(&viewer.username)
-        );
+        let written =
+            Language::of(&app.db, &viewer.user_id).await?.address_changed(&message::line(&viewer.username));
         app.mail
             .post(Letter {
                 user_id: viewer.user_id.clone(),
                 kind: "address changed",
                 to: old,
-                subject: "Your Shelfphonic email address was changed".into(),
-                text,
+                subject: written.subject,
+                text: written.text,
             })
             .await;
     }
@@ -186,20 +237,17 @@ pub async fn set_notifications(
 
 async fn mail_link(app: &Shared, address: &str, link: ResetLink) {
     // After `#`, which browsers don't send, so the token is in no server's or proxy's log.
-    let text = format!(
-        "A new password was asked for the Shelfphonic account {}.\n\nTo choose one, open this link \
-         within {LINK_MINUTES} minutes. It works once.\n\n{address}/reset-password#{}\n\nIf you didn't \
-         ask, ignore this message. Your password has not changed.\n",
-        message::line(&link.username),
-        link.token
-    );
+    let url = format!("{address}/reset-password#{}", link.token);
+    // A link in the wrong language is better than none.
+    let language = Language::of(&app.db, &link.user_id).await.unwrap_or_default();
+    let written = language.reset_password(&message::line(&link.username), LINK_MINUTES, &url);
     app.mail
         .post(Letter {
             user_id: link.user_id,
             kind: "password reset",
             to: link.address,
-            subject: "Choose a new Shelfphonic password".into(),
-            text,
+            subject: written.subject,
+            text: written.text,
         })
         .await;
 }
@@ -263,19 +311,47 @@ pub async fn reset_password(
     }
     let done =
         app.auth.reset_password(&body.token, &body.new_password, body.code.as_deref(), &client).await?;
-    let text = format!(
-        "The password of the Shelfphonic account {} was changed through a link sent to this address. \
-         It is signed out everywhere.\n\nIf you didn't do this, ask an administrator for help at once.\n",
-        message::line(&done.username)
-    );
+    let language = Language::of(&app.db, &done.user_id).await.unwrap_or_default();
+    let written = language.password_changed(&message::line(&done.username));
     app.mail
         .post(Letter {
             user_id: done.user_id,
             kind: "password changed",
             to: done.address,
-            subject: "Your Shelfphonic password was changed".into(),
-            text,
+            subject: written.subject,
+            text: written.text,
         })
         .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Choose the language of your mail
+#[utoipa::path(put, path = "/auth/email/language", tag = "account", request_body = SetLanguage,
+    responses((status = 204)))]
+pub async fn set_email_language(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Body(body): Body<SetLanguage>,
+) -> Result<StatusCode> {
+    body.language.choose(&app.db, &viewer.user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Send mail to one of your addresses again after it bounced
+#[utoipa::path(post, path = "/auth/email/bounces/clear", tag = "account", request_body = ClearBounce,
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn clear_own_bounce(
+    State(app): State<Shared>,
+    viewer: Viewer,
+    Body(body): Body<ClearBounce>,
+) -> Result<StatusCode> {
+    let own = own_addresses(&app, &viewer).await?;
+    let unknown = || AppError::not_found("bounce_not_found", "None of your addresses has bounced.");
+    if !own.iter().any(|address| address.eq_ignore_ascii_case(&body.address)) {
+        return Err(unknown());
+    }
+    if !bounces::clear(&app.db, &body.address).await? {
+        return Err(unknown());
+    }
     Ok(StatusCode::NO_CONTENT)
 }

@@ -3,7 +3,8 @@
 ## Set up
 
 You need a current stable Rust, Node.js 22 or newer with [pnpm](https://pnpm.io),
-and FFmpeg on your `PATH`.
+and FFmpeg on your `PATH`. On Linux the tests also need `pdftoppm` from Poppler; elsewhere they use
+it if it is there.
 
 ```sh
 cd web && pnpm install && pnpm build && cd ..

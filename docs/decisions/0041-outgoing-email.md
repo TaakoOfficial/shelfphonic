@@ -80,6 +80,43 @@ a request's `Host` header.
 - Changing your own password removes the recovery address unless the request says to keep it. The
   web form shows the address and asks.
 
+**Bounces.** A server learns that a message did not arrive in two ways, and both are used.
+
+1. The mail server refuses the recipient while it is being sent. This needs nothing set up.
+2. The mail server accepts it and mails a delivery status report
+   ([RFC 3464](https://www.rfc-editor.org/rfc/rfc3464)) to the sender later. An administrator can
+   give the IMAP details of that mailbox, and it is read every five minutes. Reading changes and
+   deletes nothing. It takes TLS, or no encryption to a network in `SHELFPHONIC_SMTP_ALLOW`.
+
+Receiving mail ourselves would need a public port 25 and DNS records, and the webhooks of the
+large sending services are each different and need the server to be reachable. An IMAP login to
+the sender's own mailbox is something a small installation has.
+
+A report is believed only if it names the `Message-ID` of something we sent to that very address
+in the last 30 days, so a made-up report can't block anyone who didn't get mail from us. An
+address is marked as not working, and sent nothing more, only for a code saying the address itself
+is wrong: 5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10, 5.2.1 and 5.4.4. A full mailbox, a message
+judged spam, a policy refusal or a bare 550 without a detailed code is shown but blocks nothing,
+since the address may be fine. The person sees their own addresses, an administrator all of them,
+and either can clear one. A book whose report comes back is marked failed.
+
+What this does not see:
+
+- Reports that are not in the standard form, such as some older mail servers write, or that leave
+  out the original `Message-ID` or name a different recipient, as forwarding can.
+- Services that report bounces only on their own site or by webhook, unless they also mail them.
+- A message dropped without a word, or put in a junk folder.
+- Mailboxes that only offer POP3, STARTTLS IMAP or OAuth sign-in.
+
+A blocked address also gets no password reset link. An administrator, or the person signed in,
+clears it first; someone who can't sign in needs the administrator.
+
+**Language.** Each account chooses English, Spanish, French or German for its mail, and a message
+to a person's e-reader uses theirs. The texts are in the code, one exhaustive match per message, so
+a language without a message doesn't compile. The web client has no translations at all, so there
+is no language of the interface to follow. The translations have not been checked by native
+speakers. A title, a name or a note written by a person is sent as written.
+
 API keys reach none of this.
 
 ## Consequences
@@ -89,5 +126,5 @@ administers the mail server, or can read what passes through it, can read reset 
 last. Someone who knows a user name can have up to three mails an hour sent to its owner.
 
 Mail can arrive twice, after a crash or a connection that drops just after the server took a
-message. Delivery failures after acceptance (bounces, a service refusing a
-sender) are not seen. No real mail service or device has been tried.
+message. A delivery failure after acceptance is seen only with a bounce mailbox, within the
+limits above. No real mail service, mailbox or device has been tried.

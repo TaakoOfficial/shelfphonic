@@ -11,7 +11,7 @@ use tokio::process::Command;
 
 use super::{AudioTools, DEMUXERS, LONG, MAX_ALLOC, Source, ran_out};
 use crate::MediaError;
-use crate::launcher::{Limits, NOT_STARTED, Reach, ToolChild};
+use crate::launcher::{Limits, NOT_STARTED, Reach, ToolChild, ToolCommand};
 use crate::text::clean;
 
 /// Everything is decoded to this before it is encoded again.
@@ -19,7 +19,56 @@ pub const SAMPLE_RATE: u32 = 44_100;
 /// Signed 16-bit.
 pub const BYTES_PER_SAMPLE: u32 = 2;
 /// Loudness for speech, with headroom for the lossy encoder.
-const LOUDNESS: &str = "loudnorm=I=-18:TP=-2:LRA=11,aresample=44100";
+const LOUDNESS: &str = "loudnorm=I=-18:TP=-2:LRA=11";
+
+/// How loud a whole book is, as FFmpeg's `loudnorm` measured it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Loudness {
+    integrated: f64,
+    true_peak: f64,
+    range: f64,
+    threshold: f64,
+    offset: f64,
+}
+
+impl Loudness {
+    /// Reads the report at the end of what a measuring run said. The inner `None` is a book
+    /// with nothing to measure, such as silence; the outer one that there is no report.
+    pub fn from_report(said: &str) -> Option<Option<Self>> {
+        let report = &said[said.rfind('{')?..];
+        let report: serde_json::Value = serde_json::from_str(&report[..=report.find('}')?]).ok()?;
+        let number = |name: &str| report[name].as_str()?.parse::<f64>().ok();
+        let measured = [
+            number("input_i")?,
+            number("input_tp")?,
+            number("input_lra")?,
+            number("input_thresh")?,
+            number("target_offset")?,
+        ];
+        // Silence is reported as minus infinity, which the second pass would refuse.
+        Some(measured.iter().all(|n| n.is_finite()).then(|| {
+            let [integrated, true_peak, range, threshold, offset] = measured;
+            // The limits of the filter's own options.
+            Self {
+                integrated: integrated.clamp(-99.0, 0.0),
+                true_peak: true_peak.clamp(-99.0, 99.0),
+                range: range.clamp(0.0, 99.0),
+                threshold: threshold.clamp(-99.0, 0.0),
+                offset: offset.clamp(-99.0, 99.0),
+            }
+        }))
+    }
+
+    /// The second pass: one steady gain where that reaches the target within the peak limit,
+    /// which keeps the recording's own light and shade.
+    fn filter(self) -> String {
+        format!(
+            "{LOUDNESS}:measured_I={}:measured_TP={}:measured_LRA={}:measured_thresh={}:offset={}\
+             :linear=true,aresample={SAMPLE_RATE}",
+            self.integrated, self.true_peak, self.range, self.threshold, self.offset
+        )
+    }
+}
 /// Longer than any one file takes to check or to copy.
 const WHOLE_FILE: Duration = Duration::from_secs(60 * 60);
 
@@ -28,7 +77,8 @@ pub struct Encode {
     /// 1 or 2.
     pub channels: u8,
     pub bitrate_kbps: u32,
-    pub normalise: bool,
+    /// From [`AudioTools::measure`], to bring the book to the target.
+    pub loudness: Option<Loudness>,
     /// How long the whole book is, which the encoder's time limit grows with.
     pub length_ms: u64,
 }
@@ -120,16 +170,32 @@ impl AudioTools {
         ToolChild::spawn(command)
     }
 
-    /// Encodes raw PCM from standard input to AAC on standard output. It can open no file.
-    pub fn encode(&self, settings: Encode) -> io::Result<ToolChild> {
-        // One process encodes the whole book, well over five times faster than it plays.
-        let limits = Limits { cpu_seconds: LONG.cpu_seconds.max(settings.length_ms / 5000), ..LONG };
+    /// A tool that reads a whole book as raw PCM from standard input and can open no file.
+    fn whole_book(&self, channels: u8, length_ms: u64, log: &str) -> io::Result<ToolCommand> {
+        // One process takes the whole book, well over five times faster than it plays.
+        let limits = Limits { cpu_seconds: LONG.cpu_seconds.max(length_ms / 5000), ..LONG };
         let mut command = self.launcher.command(&self.ffmpeg, Reach::Nothing, limits)?;
-        command.args(["-v", "error", "-max_alloc", MAX_ALLOC, "-filter_threads", "1"]);
+        command.args(["-v", log, "-max_alloc", MAX_ALLOC, "-filter_threads", "1"]);
         command.args(["-f", "s16le", "-ar", &SAMPLE_RATE.to_string()]);
-        command.args(["-ac", &settings.channels.to_string(), "-protocol_whitelist", "pipe", "-i", "pipe:0"]);
-        if settings.normalise {
-            command.args(["-af", LOUDNESS]);
+        command.args(["-ac", &channels.to_string(), "-protocol_whitelist", "pipe", "-i", "pipe:0"]);
+        Ok(command)
+    }
+
+    /// The first pass of loudness normalisation. What it says on standard error ends with
+    /// the report [`Loudness::from_report`] reads.
+    pub fn measure(&self, channels: u8, length_ms: u64) -> io::Result<ToolChild> {
+        let mut command = self.whole_book(channels, length_ms, "info")?;
+        command.args(["-hide_banner", "-nostats"]);
+        command.args(["-af", &format!("{LOUDNESS}:print_format=json"), "-f", "null", "-"]);
+        command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+        ToolChild::spawn(command)
+    }
+
+    /// Encodes raw PCM from standard input to AAC on standard output.
+    pub fn encode(&self, settings: Encode) -> io::Result<ToolChild> {
+        let mut command = self.whole_book(settings.channels, settings.length_ms, "error")?;
+        if let Some(loudness) = settings.loudness {
+            command.args(["-af", &loudness.filter()]);
         }
         command
             .args(["-c:a", "aac", "-b:a", &format!("{}k", settings.bitrate_kbps), "-f", "adts", "pipe:1"])
@@ -150,7 +216,8 @@ impl AudioTools {
         read.extend(chapters.as_deref());
         read.extend(cover.as_deref());
         let reach = Reach::Write { read: &read, write: &out, most: job.most_bytes };
-        let mut command: Command = self.launcher.command(&self.ffmpeg, reach, LONG).map_err(unavailable)?;
+        let mut command: ToolCommand =
+            self.launcher.command(&self.ffmpeg, reach, LONG).map_err(unavailable)?;
         command.args(["-v", "error", "-max_alloc", MAX_ALLOC, "-nostdin", "-y", "-filter_threads", "1"]);
 
         let input = |command: &mut Command, demuxers: &str, format: Option<&str>, path: &Path| {
@@ -220,7 +287,7 @@ impl AudioTools {
 }
 
 /// Waits for a tool that writes nothing to us but what went wrong.
-async fn finish(command: Command, within: Duration) -> Result<(), MediaError> {
+async fn finish(command: ToolCommand, within: Duration) -> Result<(), MediaError> {
     let mut child = ToolChild::spawn(command).map_err(|_| MediaError::ToolUnavailable("ffmpeg"))?;
     let stderr = child.stderr.take();
     let work = async {
@@ -254,6 +321,25 @@ async fn finish(command: Command, within: Duration) -> Result<(), MediaError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loudness_report_is_read_and_silence_is_not_normalised() {
+        let report = |i: &str| {
+            format!(
+                "[Parsed_loudnorm_0 @ 0x1] \n{{\n \"input_i\" : \"{i}\",\n \"input_tp\" : \"-9.5\",\n \
+                 \"input_lra\" : \"3.10\",\n \"input_thresh\" : \"-37.20\",\n \"target_offset\" : \"0.20\"\n}}\n"
+            )
+        };
+        let found = Loudness::from_report(&report("-27.00")).unwrap().unwrap();
+        assert_eq!(
+            found.filter(),
+            "loudnorm=I=-18:TP=-2:LRA=11:measured_I=-27:measured_TP=-9.5:measured_LRA=3.1\
+             :measured_thresh=-37.2:offset=0.2:linear=true,aresample=44100"
+        );
+        assert_eq!(Loudness::from_report(&report("-inf")), Some(None));
+        assert_eq!(Loudness::from_report("no report"), None);
+        assert_eq!(Loudness::from_report("{ \"input_i\" : \"-20\" }"), None);
+    }
 
     #[test]
     fn chapter_titles_cannot_add_lines_or_keys() {

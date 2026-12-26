@@ -1,5 +1,5 @@
-//! A person's own numbers, worked out from what was recorded: listening sessions and
-//! finished books. Nothing is estimated, and nobody can ask for someone else's.
+//! A person's own numbers, worked out from what was recorded: listening sessions, time spent
+//! reading and finished books. Nothing is estimated, and nobody can ask for someone else's.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -13,6 +13,7 @@ use crate::catalog::{self, WorkSummary};
 use crate::db::{Db, now_ms};
 use crate::error::Result;
 use crate::listening::{self, day_number, utc_day};
+use crate::reading_time;
 
 /// Less than this on a day doesn't keep a streak going.
 const STREAK_MS: i64 = 60_000;
@@ -24,6 +25,13 @@ pub struct ListenedDay {
     /// `YYYY-MM-DD`, where the listener was.
     pub day: String,
     pub listened_ms: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ReadDay {
+    /// `YYYY-MM-DD`, where the reader was.
+    pub day: String,
+    pub read_ms: i64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -53,6 +61,8 @@ pub struct Statistics {
     /// Every day with listening, oldest first.
     pub days: Vec<ListenedDay>,
     pub streaks: Streaks,
+    /// Every day with reading in the web reader, oldest first.
+    pub read_days: Vec<ReadDay>,
     /// When each finished book was first finished, newest first.
     pub finished_at: Vec<i64>,
     /// The books finished most recently.
@@ -121,6 +131,11 @@ pub async fn of(db: &Db, viewer: &Viewer, today: Option<&str>) -> Result<Statist
     Ok(Statistics {
         streaks: streaks(&enough, today),
         days: days.into_iter().map(|(day, listened_ms)| ListenedDay { day, listened_ms }).collect(),
+        read_days: reading_time::days(db, viewer)
+            .await?
+            .into_iter()
+            .map(|(day, read_ms)| ReadDay { day, read_ms })
+            .collect(),
         finished_at: finished.iter().map(|f| f.1).collect(),
         finished: finished
             .iter()

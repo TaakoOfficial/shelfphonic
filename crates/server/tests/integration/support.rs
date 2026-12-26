@@ -173,7 +173,7 @@ impl Server {
     }
 
     /// Makes the administrator.
-    async fn set_up(self) -> Self {
+    pub async fn set_up(self) -> Self {
         let mut server = self;
         let body = json!({ "username": "admin", "password": PASSWORD });
         let session = server.send(Method::POST, "/setup", "", Some(body)).await.ok();

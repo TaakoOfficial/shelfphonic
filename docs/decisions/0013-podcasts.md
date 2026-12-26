@@ -47,7 +47,10 @@ the one for books.
   is played from the podcast's server.
 - A feed that moves and only says so inside itself (`itunes:new-feed-url`) is not followed. HTTP
   redirects are, at every reading, but the stored address stays.
-- Episodes have no artwork of their own, and an episode the browser can't decode is not converted.
+- Episodes have no artwork of their own. An audio episode the browser can't decode is converted,
+  downloaded or not. Without a copy FFmpeg is given a loopback address, and the server fetches the
+  asked-for ranges through the same guarded client as feeds, so the rules on private addresses and
+  redirects hold, and the download size limit applies. A publisher that ignores ranges is refused.
 - The API for Audiobookshelf apps does not include podcasts.
 
 ## Video (added December 2026)

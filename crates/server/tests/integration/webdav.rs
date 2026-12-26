@@ -26,6 +26,8 @@ struct Stored {
     broken: Vec<String>,
     /// Ignores the `Range` header.
     whole_only: bool,
+    /// Refuses every write.
+    read_only: bool,
     /// Files whose downloads fail.
     withheld: bool,
     requests: usize,
@@ -104,7 +106,49 @@ fn properties(stored: &Stored, path: &str, depth: &str) -> Response {
     (StatusCode::MULTI_STATUS, body).into_response()
 }
 
+/// The writes that keeping backups takes. A body is read before the lock is taken.
+async fn write(dav: &Dav, request: HttpRequest, path: String) -> Response {
+    let method = request.method().as_str().to_owned();
+    let destination = request.headers().get("destination").and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let body = axum::body::to_bytes(request.into_body(), 64 << 20).await.unwrap();
+    let mut stored = dav.0.lock().unwrap();
+    match method.as_str() {
+        "PUT" => {
+            stored.files.insert(path, body.to_vec());
+            StatusCode::CREATED.into_response()
+        }
+        "MOVE" => {
+            let to = destination.unwrap().split_once("/dav/").unwrap().1.to_owned();
+            match stored.files.remove(&path) {
+                Some(bytes) => {
+                    stored.files.insert(to, bytes);
+                    StatusCode::CREATED.into_response()
+                }
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+        _ => match stored.files.remove(&path) {
+            Some(_) => StatusCode::NO_CONTENT.into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        },
+    }
+}
+
 async fn answer(State(dav): State<Dav>, request: HttpRequest) -> Response {
+    if matches!(request.method().as_str(), "PUT" | "MOVE" | "DELETE") {
+        let allowed = {
+            let stored = dav.0.lock().unwrap();
+            let sent = request.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok());
+            !stored.down && !stored.read_only && sent == Some(stored.sign_in)
+        };
+        if !allowed {
+            // Read first, as servers do, or the answer can be lost with the connection.
+            let _ = axum::body::to_bytes(request.into_body(), usize::MAX).await;
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        let path = request.uri().path().strip_prefix("/dav/").unwrap_or_default().replace("%20", " ");
+        return write(&dav, request, path).await;
+    }
     let mut stored = dav.0.lock().unwrap();
     stored.requests += 1;
     let headers = request.headers();
@@ -411,4 +455,113 @@ async fn refuses_folders_that_cannot_be_used() {
     let server = server.restart(|_| {}).await;
     let reply = server.post(&add, settings(&address)).await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn an_administrator_sends_encrypted_backups_to_a_folder() {
+    let (dav, address) = Dav::start().await;
+    let old = format!("auto-1000000000000-{}.db.age", shelfphonic_server::db::new_id());
+    dav.set(|s| {
+        s.files.insert(old.clone(), b"old".to_vec());
+        s.files.insert("holiday.jpg".into(), b"mine".to_vec());
+    });
+    let identity = age::pq::Identity::generate();
+    let recipient = identity.to_public().to_string();
+    let server = Server::new().await;
+    // Without a key to encrypt to there is nothing to send, and nothing is saved.
+    let folder = json!({ "address": address, "username": "ann", "password": "very-secret", "prune": true });
+    assert_eq!(server.get("/backup-destination").await.ok(), json!({ "ready": false, "folder": null }));
+    server.put("/backup-destination", folder.clone()).await.fails(409, "backups_not_scheduled");
+
+    let settings = move |config: &mut shelfphonic_server::config::Config| {
+        config.outbound_allow = vec!["127.0.0.1".into()];
+        config.backup_interval_hours = 24;
+        config.backup_keep = 1;
+        config.backup_recipient = Some(recipient.clone());
+    };
+    let server = server.restart(settings.clone()).await;
+    let listener = server.user("bob", &[], false).await;
+    for (method, path, body) in [
+        (Method::GET, "/backup-destination", None),
+        (Method::PUT, "/backup-destination", Some(folder.clone())),
+        (Method::DELETE, "/backup-destination", None),
+        (Method::POST, "/backup-destination/test", None),
+    ] {
+        server.send(method, path, &listener, body).await.fails(403, "forbidden");
+    }
+    server.post("/backup-destination/test", json!({})).await.fails(409, "no_backup_folder");
+
+    let mut wrong = folder.clone();
+    wrong["password"] = "not-it".into();
+    server.put("/backup-destination", wrong).await.fails(422, "webdav_unreachable");
+    let saved = server.put("/backup-destination", folder.clone()).await.ok();
+    assert_eq!(saved["folder"]["has_password"], true);
+    assert!(!saved.to_string().contains("very-secret"));
+    let sealed: Vec<u8> = shelfphonic_server::db::query_scalar("SELECT password FROM backup_webdav")
+        .fetch_one(&server.inner.db.read)
+        .await
+        .unwrap();
+    assert!(!sealed.windows(11).any(|part| part == b"very-secret"));
+
+    // The snapshot is sent without waiting for the next one, and the older copy goes.
+    let names = || dav.0.lock().unwrap().files.keys().cloned().collect::<Vec<_>>();
+    let copy = wait_until(|| {
+        let names = names();
+        let copy = names.iter().find(|n| n.ends_with(".db.age") && **n != old).cloned();
+        copy.filter(|_| !names.contains(&old))
+    })
+    .await;
+    assert_eq!(names(), [copy.clone(), "holiday.jpg".to_owned()]);
+    let encrypted = dav.0.lock().unwrap().files[&copy].clone();
+    let decryptor = age::Decryptor::new(&encrypted[..]).unwrap();
+    let mut reader = decryptor.decrypt(std::iter::once(&identity as &dyn age::Identity)).unwrap();
+    let mut restored = Vec::new();
+    std::io::Read::read_to_end(&mut reader, &mut restored).unwrap();
+    let snapshot = server.data().join("backups").join(copy.trim_end_matches(".age"));
+    assert_eq!(restored, std::fs::read(snapshot).unwrap());
+    let shown = server.get("/backup-destination").await.ok()["folder"].clone();
+    assert!(shown["copied_at"].as_i64().unwrap() > 0, "{shown}");
+    assert_eq!(shown["error"], Value::Null);
+
+    assert_eq!(server.post("/backup-destination/test", json!({})).await.ok()["ok"], true);
+    assert_eq!(names(), [copy.clone(), "holiday.jpg".to_owned()], "the test file is removed again");
+    dav.set(|s| s.read_only = true);
+    let tested = server.post("/backup-destination/test", json!({})).await.ok();
+    assert!(tested["error"].as_str().unwrap().contains("doesn't allow writing"), "{tested}");
+
+    // The password is kept for the same place and asked for again for another.
+    dav.set(|s| s.read_only = false);
+    let mut same = folder.clone();
+    same.as_object_mut().unwrap().remove("password");
+    server.put("/backup-destination", same.clone()).await.ok();
+    same["username"] = "eve".into();
+    server.put("/backup-destination", same).await.fails(422, "webdav_unreachable");
+
+    // A copy that can't be written is said so to the administrator.
+    dav.set(|s| {
+        s.files.remove(&copy);
+        s.read_only = true;
+    });
+    let server = server.restart(settings).await;
+    let mut error = Value::Null;
+    for _ in 0..200 {
+        error = server.get("/backup-destination").await.ok()["folder"]["error"].clone();
+        if !error.is_null() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(error.as_str().unwrap_or_default().contains("WebDAV folder"), "{error}");
+    server.delete("/backup-destination").await;
+    assert_eq!(server.get("/backup-destination").await.ok()["folder"], Value::Null);
+}
+
+async fn wait_until<T>(mut found: impl FnMut() -> Option<T>) -> T {
+    for _ in 0..400 {
+        if let Some(found) = found() {
+            return found;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("it did not happen");
 }

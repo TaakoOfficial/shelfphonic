@@ -1,10 +1,14 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { Bookmark, Pencil, X } from '@lucide/svelte';
-	import { api, ok, type Mark } from '#lib/api/client.ts';
+	import { api, ok, unreachable, type Mark } from '#lib/api/client.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { timestamp } from '#lib/format.ts';
+	import { marksWithPending, type Op } from '#lib/offline/pending.ts';
+	import * as store from '#lib/offline/store.ts';
+	import { sync } from '#lib/offline/sync.svelte.ts';
 	import { player } from '#lib/player.svelte.ts';
+	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 
 	/** The recording that is playing. */
@@ -14,7 +18,16 @@
 	const task = new Task();
 	let panel = $state<HTMLElement>();
 	let heading = $state<HTMLElement>();
-	let marks = $state.raw<Mark[] | null>(null);
+	/** What the server is known to hold. */
+	let confirmed = $state.raw<Mark[] | null>(null);
+	/** As it will be once what waits has been sent. Null until it is known. */
+	const marks = $derived.by(() => {
+		const waiting = Object.values(sync.queue).some((op) => op.edition === edition);
+		if (!confirmed && !waiting) return null;
+		return marksWithPending(confirmed ?? [], sync.queue, edition);
+	});
+	const problems = $derived(sync.problems.filter((p) => p.edition === edition));
+	let offline = $state(false);
 	/** The second being marked: where playback was when this was opened. */
 	let second = $state(0);
 	let name = $state('');
@@ -26,26 +39,70 @@
 
 	async function load() {
 		const params = { path: { id: edition } };
-		marks = await ok(api.GET('/api/v1/editions/{id}/bookmarks', { params }));
+		await sync.flush();
+		try {
+			confirmed = await ok(api.GET('/api/v1/editions/{id}/bookmarks', { params }));
+			offline = false;
+			const user = session.user?.id;
+			if (user) void store.rememberBookmarks(user, edition, confirmed).catch(() => undefined);
+		} catch (error) {
+			if (!unreachable(error)) throw error;
+			offline = true;
+			const item = await store.item(edition).catch(() => undefined);
+			confirmed = item && item.owner === session.user?.id ? (item.bookmarks ?? null) : null;
+		}
 	}
+
+	$effect(() =>
+		sync.listen((done) => {
+			if (done.edition !== edition) return;
+			const at = done.mark?.seconds ?? done.unmarked;
+			if (at === undefined) void load().catch(() => undefined);
+			else if (confirmed) {
+				const rest = confirmed.filter((m) => m.seconds !== at);
+				confirmed = (done.mark ? [...rest, done.mark] : rest).sort((a, b) => a.seconds - b.seconds);
+			}
+		})
+	);
 
 	async function toggled(event: ToggleEvent) {
 		if (event.newState !== 'open') return;
 		second = Math.floor(player.position / 1000);
 		renaming = null;
+		const suggested = () =>
+			taken?.title ?? (player.chapters.length > 1 ? (player.chapter?.title ?? '') : '');
+		const first = suggested();
+		name = first;
 		await task.run(load);
-		name = taken?.title ?? (player.chapters.length > 1 ? (player.chapter?.title ?? '') : '');
+		// What has been typed meanwhile stays.
+		if (name === first) name = suggested();
 	}
 
-	const put = async (seconds: number, title: string) => {
-		const params = { path: { id: edition, seconds } };
-		await ok(api.PUT('/api/v1/editions/{id}/bookmarks/{seconds}', { params, body: { title } }));
-		await load();
+	/** Queues a change, and fails if the server refused it. */
+	async function send(op: Op) {
+		let refused = false;
+		const stop = sync.listen(({ edition: book, from, mark, unmarked }) => {
+			const same = 'seconds' in from && 'seconds' in op && from.seconds === op.seconds;
+			// A refusal comes with nothing confirmed.
+			if (book === op.edition && same && !mark && unmarked === undefined) refused = true;
+		});
+		await sync.put(op);
+		stop();
+		if (refused) throw new Error(sync.problems.at(-1)?.message ?? 'That could not be saved.');
+	}
+
+	const put = async (seconds: number, title: string, layout?: number) => {
+		const base = marks?.find((m) => m.seconds === seconds)?.title;
+		const tidy = title.trim().slice(0, 500);
+		await send({ do: 'mark', edition, seconds, title: tidy, base, layout, at: Date.now(), rev: 0 });
 	};
 
 	function add(event: SubmitEvent) {
 		event.preventDefault();
-		void task.run(() => put(second, name), `Saved at ${timestamp(second * 1000)}.`);
+		void task.run(
+			() => put(second, name, player.edition?.layout),
+			`Saved at ${timestamp(second * 1000)}.`
+		);
 	}
 
 	async function rename(event: SubmitEvent, seconds: number) {
@@ -57,11 +114,11 @@
 	}
 
 	async function remove(seconds: number) {
-		const done = await task.run(async () => {
-			const params = { path: { id: edition, seconds } };
-			await ok(api.DELETE('/api/v1/editions/{id}/bookmarks/{seconds}', { params }));
-			await load();
-		}, 'Bookmark removed.');
+		const seen = marks?.find((m) => m.seconds === seconds)?.title;
+		const done = await task.run(
+			() => send({ do: 'unmark', edition, seconds, seen, at: Date.now(), rev: 0 }),
+			'Bookmark removed.'
+		);
 		if (!done) return;
 		await tick();
 		heading?.focus();
@@ -89,7 +146,21 @@
 		</div>
 	</form>
 
+	{#if offline}
+		<p class="px-1 pt-3 text-sm text-soft" role="status">
+			You're offline. Changes are saved on this device and sent when the connection returns.
+		</p>
+	{/if}
 	{#if task.error}<div class="mt-2 px-1"><Notice>{task.error}</Notice></div>{/if}
+	{#each problems as problem (problem.id)}
+		<div class="mt-2 px-1">
+			<Notice>
+				{problem.message}
+				{#if problem.text}<span class="block break-words">“{problem.text}”</span>{/if}
+			</Notice>
+			<button class="button mt-1" onclick={() => sync.dismiss(problem.id)}>Dismiss</button>
+		</div>
+	{/each}
 	<p class="sr-only" role="status">{task.done}</p>
 
 	{#if marks?.length === 0}

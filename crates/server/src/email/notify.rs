@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 
+use super::text::{Language, Written};
 use super::{Letter, message, on, public_address};
 use crate::App;
 use crate::db::{Db, now_ms};
@@ -48,16 +49,24 @@ pub async fn set_preferences(db: &Db, user_id: &str, wanted: NotificationPrefere
     Ok(())
 }
 
-fn footer(app: &App) -> String {
-    let settings =
-        public_address(app).map(|address| format!(" at {address}/settings/email")).unwrap_or_default();
-    format!("\nYou asked to be told about this. To stop, change your email settings{settings}.\n")
-}
-
-async fn send(app: &App, user_id: &str, kind: &'static str, to: String, subject: String, body: String) {
+async fn send(
+    app: &App,
+    user_id: &str,
+    kind: &'static str,
+    to: String,
+    language: Language,
+    written: Written,
+) {
     if app.mail.allows_notice(user_id) {
+        let settings = public_address(app).map(|address| format!("{address}/settings/email"));
         app.mail
-            .post(Letter { kind, to, subject, text: body + &footer(app), user_id: user_id.to_owned() })
+            .post(Letter {
+                kind,
+                to,
+                subject: written.subject,
+                text: written.text + &language.footer(settings.as_deref()),
+                user_id: user_id.to_owned(),
+            })
             .await;
     }
 }
@@ -80,13 +89,12 @@ async fn answered(app: &App, answerer: &str, request_id: &str) -> Result<()> {
     .await?;
     let Some((user_id, to, title, state, reason)) = found else { return Ok(()) };
     let title = message::line(&title);
-    let body = match reason {
-        Some(reason) if state == "declined" => {
-            format!("Your request for \"{title}\" was declined.\n\nThe reason given:\n{reason}\n")
-        }
-        _ => format!("Your request for \"{title}\" was fulfilled.\n"),
+    let language = Language::of(&app.db, &user_id).await?;
+    let written = match reason {
+        Some(reason) if state == "declined" => language.request_declined(&title, &reason),
+        _ => language.request_fulfilled(&title),
     };
-    send(app, &user_id, "request answered", to, format!("Your request for {title}"), body).await;
+    send(app, &user_id, "request answered", to, language, written).await;
     Ok(())
 }
 
@@ -118,26 +126,20 @@ async fn episodes(app: &App, podcast_id: &str, ids: &[String]) -> Result<()> {
         .fetch_one(&app.db.read)
         .await?;
     let podcast = message::line(&podcast);
-    let mut body = format!("New in {podcast}:\n\n");
-    for title in titles.iter().take(NAMED) {
-        body.push_str(&format!("- {}\n", message::line(title)));
-    }
-    if titles.len() > NAMED {
-        body.push_str(&format!("- and {} more\n", titles.len() - NAMED));
-    }
-    if let Some(address) = public_address(app) {
-        body.push_str(&format!("\n{address}/podcasts/{podcast_id}\n"));
-    }
-    let people: Vec<(String, String)> = db::query_as(
-        "SELECT u.id, e.address FROM usable_accounts u
+    let named: Vec<String> = titles.iter().take(NAMED).map(|title| message::line(title)).collect();
+    let link = public_address(app).map(|address| format!("{address}/podcasts/{podcast_id}"));
+    let people: Vec<(String, String, Option<String>)> = db::query_as(
+        "SELECT u.id, e.address, l.language FROM usable_accounts u
          JOIN account_emails e ON e.user_id = u.id AND e.address IS NOT NULL
-         JOIN notification_preferences p ON p.user_id = u.id AND p.new_episodes",
+         JOIN notification_preferences p ON p.user_id = u.id AND p.new_episodes
+         LEFT JOIN email_languages l ON l.user_id = u.id",
     )
     .fetch_all(&app.db.read)
     .await?;
-    for (user_id, to) in people {
-        let subject = format!("New episodes of {podcast}");
-        send(app, &user_id, "new episodes", to, subject, body.clone()).await;
+    for (user_id, to, language) in people {
+        let language = Language::from_code(language.as_deref());
+        let written = language.new_episodes(&podcast, &named, titles.len() - named.len(), link.as_deref());
+        send(app, &user_id, "new episodes", to, language, written).await;
     }
     Ok(())
 }

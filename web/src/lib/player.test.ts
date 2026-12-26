@@ -7,7 +7,7 @@ vi.stubGlobal(
 	Object.assign(new EventTarget(), { createElement: () => new EventTarget() })
 );
 vi.stubGlobal('addEventListener', () => {});
-const { indexAt, tracksOf } = await import('./player.svelte.ts');
+const { indexAt, playlistLength, tracksOf } = await import('./player.svelte.ts');
 
 const file = (id: string, duration_ms: number | null) => ({
 	id,
@@ -25,6 +25,13 @@ describe('tracks', () => {
 			['a', 0],
 			['b', 1000]
 		]);
+	});
+
+	it('adds up the segments of a playlist', () => {
+		const text =
+			'#EXTM3U\n#EXT-X-TARGETDURATION:11\n#EXTINF:10.000,\nseg-0.ts\n#EXTINF:4.250,\nend-1.ts\n';
+		expect(playlistLength(text)).toBe(14_250);
+		expect(playlistLength('#EXTM3U\n')).toBe(0);
 	});
 
 	it('finds what is playing at a position', () => {

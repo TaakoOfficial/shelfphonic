@@ -4,6 +4,40 @@
 
 First working version.
 
+- PDFs can now be highlighted, with notes, as books of running text can.
+
+- Highlights, notes and bookmarks, in ebooks and audiobooks, can be made, changed and removed
+  without a connection in books kept in the browser, and are sent later. Writing from two devices
+  is kept from both.
+
+- A **Notes** page lists your highlights and notes from all books, with search and filters.
+
+- A daily reading goal, with progress and streaks, beside the other goals. Reading in the web
+  reader is now timed, counting only the time between page turns, scrolls, taps and keys that are
+  close together, so a book left open adds nothing.
+
+- WOFF2 files are accepted as your own reader fonts.
+
+- MOBI and AZW3 books using HUFF/CDIC compression can be read.
+
+- PDF books with no cover get one from their first page, drawn by Poppler's `pdftoppm`, which the
+  container image now holds. The next scan looks at existing PDFs without a cover again.
+
+- Reordering an audiobook's tracks, or a scan that finds files added, removed or merged, now moves
+  everyone's places, bookmarks and listening history with the audio they pointed at, apps included.
+- **Even out the loudness** now measures the whole book first and then adjusts it (FFmpeg
+  `loudnorm` in two passes).
+- Podcast episodes the server has not downloaded can be converted as you listen, in the web player
+  and in apps, if the publisher's server sends parts of files.
+
+- Encrypted backup copies can also be sent to a WebDAV folder, set under **Settings, Backups**.
+- Bounced mail is noticed, from a refusal while sending and, with the IMAP details of the sender's
+  mailbox, from delivery reports. An address that doesn't exist gets nothing more until cleared.
+- Each account can have its email in English, Spanish, French or German.
+- In a Linux container, the server page shows the processor and memory limits.
+- On Windows, FFmpeg and FFprobe are limited to 2 GiB of memory, and a file being put together is
+  stopped when it passes its size limit.
+
 - Files made by the audiobook tools can be deleted, from the book or under **Settings, Made
   files**, and `SHELFPHONIC_OUTPUT_MAX_BYTES` limits the space they take.
 

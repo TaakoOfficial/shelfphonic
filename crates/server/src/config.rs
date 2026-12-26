@@ -33,7 +33,8 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_BACKUP_COPY_DIR", global = true)]
     pub backup_copy_dir: Option<String>,
 
-    /// The age public key those copies are encrypted to, which starts with "age1".
+    /// The age public key those copies are encrypted to, which starts with "age1". Also needed
+    /// for the WebDAV folder that an administrator can set up.
     #[arg(long, env = "SHELFPHONIC_BACKUP_RECIPIENT", global = true)]
     pub backup_recipient: Option<String>,
 
@@ -248,6 +249,11 @@ pub struct Config {
     #[arg(long, env = "SHELFPHONIC_FFMPEG", default_value = "ffmpeg", global = true)]
     pub ffmpeg: String,
 
+    /// Poppler's pdftoppm, which draws a cover for a PDF book that has none. Without it such
+    /// books have no cover.
+    #[arg(long, env = "SHELFPHONIC_PDFTOPPM", default_value = "pdftoppm", global = true)]
+    pub pdftoppm: String,
+
     /// Shuts FFmpeg and FFprobe off from other files, the network and new processes, where
     /// the system can (Linux). Turn off only if an unusual FFmpeg install won't start.
     #[arg(
@@ -348,10 +354,11 @@ impl Config {
         );
         let copies = self.backup_copy_dir.is_some() || s3_set > 0;
         ensure!(
-            copies == self.backup_recipient.is_some(),
-            "SHELFPHONIC_BACKUP_RECIPIENT goes with SHELFPHONIC_BACKUP_COPY_DIR or the BACKUP_S3 settings"
+            !copies || self.backup_recipient.is_some(),
+            "copies in a folder or a bucket need SHELFPHONIC_BACKUP_RECIPIENT"
         );
-        if copies {
+        // A recipient by itself is enough for the WebDAV folder set up in the web interface.
+        if copies || self.backup_recipient.is_some() {
             ensure!(
                 self.backup_interval_hours > 0,
                 "backup copies need SHELFPHONIC_BACKUP_INTERVAL_HOURS to be set"

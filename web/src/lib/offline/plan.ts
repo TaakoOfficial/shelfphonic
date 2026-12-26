@@ -100,6 +100,10 @@ export async function prepare(
 	const covers = coverOf(id, `/api/v1/works/${work.id}`, work.cover);
 
 	if (item.kind === 'audiobook') {
+		// A book is kept all the same if its bookmarks can't be had.
+		const bookmarks = await ok(
+			api.GET('/api/v1/editions/{id}/bookmarks', { params: { path: { id } }, signal })
+		).catch(() => undefined);
 		const probe = new Audio();
 		const tracks = tracksOf(edition.files);
 		const unplayable = tracks.find((t) => !probe.canPlayType(MIME[t.format] ?? ''));
@@ -120,14 +124,14 @@ export async function prepare(
 				),
 				...covers
 			],
-			{ work, size: sizes.reduce((a, b) => a + b, 0) }
+			{ work, bookmarks, size: sizes.reduce((a, b) => a + b, 0) }
 		);
 		return;
 	}
 
 	const path = { id };
 	const book = await ok(api.GET('/api/v1/editions/{id}/book', { params: { path }, signal }));
-	// Read without a connection, not changed. A book is kept all the same if they can't be had.
+	// For use without a connection. A book is kept all the same if they can't be had.
 	const annotations = await ok(
 		api.GET('/api/v1/editions/{id}/annotations', { params: { path }, signal })
 	).catch(() => undefined);

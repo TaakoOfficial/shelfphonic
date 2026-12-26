@@ -14,7 +14,7 @@ use crate::db;
 use crate::delivery::{content_type, cover_image, serve};
 use crate::error::{AppError, ErrorBody, Result};
 use crate::nodes::{self, Access, Convert, Wanted};
-use crate::transcode;
+use crate::transcode::{self, Playable};
 
 #[derive(Debug, Default, Clone, Copy, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -37,7 +37,7 @@ pub struct CoverQuery {
 #[derive(Deserialize, IntoParams)]
 pub struct ConvertQuery {
     /// Where in the file to begin.
-    start_ms: Option<i64>,
+    pub start_ms: Option<i64>,
     /// Have this server send it, not a streaming node.
     direct: Option<bool>,
 }
@@ -79,7 +79,7 @@ pub async fn converted(
             return Ok(held.over(elsewhere));
         }
     }
-    Ok(held.over(transcode::serve(&app, file, start_ms).await?))
+    Ok(held.over(transcode::serve(&app, Playable::File(file), start_ms).await?))
 }
 
 /// Play an audio file as HLS, converted a few seconds at a time, so that a player that can't
@@ -107,7 +107,7 @@ pub async fn converted_hls(
         .bind(&id)
         .fetch_one(&app.db.read)
         .await?;
-    hls::single(&app, &viewer.user_id, held, file, duration, &name).await
+    hls::single(&app, &viewer.user_id, held, Playable::File(file), duration, &name).await
 }
 
 /// A book's cover

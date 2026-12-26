@@ -30,10 +30,11 @@ ranges, so a player could not seek in it. Instead a playlist lists ten-second MP
 segments, each converted when asked for and held in memory only until sent. The playlist is
 addressed by the session's id, like the files. Segments use the same limit on conversions as
 the web player, wait up to 20 seconds for a turn, and one account can have three in hand.
-Episodes are converted only from a downloaded copy. A book in a bucket or on a WebDAV server is
+An episode with no downloaded copy is converted from the publisher's file
+([ADR 0013](0013-podcasts.md)). A book in a bucket or on a WebDAV server is
 converted from the copy of it kept in the cache, as for the web player, unless a file is larger
-than the whole cache. (At first apps were refused these, though the browser was not.) A downloaded copy is measured first, because feeds are often wrong
-about length.
+than the whole cache. (At first apps were refused these, though the browser was not.) An episode
+is measured first, because feeds are often wrong about length.
 
 **Smart collections appear among the collections, read-only.** At most ten, with at most 50
 books each, and those matching nothing are left out, so a request stays bounded. A change to

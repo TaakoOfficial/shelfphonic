@@ -6,7 +6,8 @@ Ordered by priority within each phase.
 
 - [x] Storage interface, local provider
 - [x] Media probing, EPUB parsing, folder-name parsing, covers
-- [x] Details from FB2, MOBI, AZW3 and PDF ([ADR 0026](../decisions/0026-ebook-details.md)); PDF covers open
+- [x] Details from FB2, MOBI, AZW3 and PDF, and PDF covers from the first page
+  ([ADR 0026](../decisions/0026-ebook-details.md); try real PDFs, and Poppler on Windows and macOS)
 - [x] Schema, migrations, backup, restore, integrity check
 - [x] Setup, login, sessions, users, roles, per-library access, audit log
 - [x] Scanner: incremental, moves, missing files, cancel, pause, scheduled
@@ -49,17 +50,19 @@ Ordered by priority within each phase.
 ~~OPDS 1.2 and 2.0 catalogues~~ (done, [ADR 0011](../decisions/0011-opds.md)); try it with reading apps.
 ~~EPUB, PDF and CBZ readers~~ (done, [ADR 0010](../decisions/0010-reading.md)); ~~FB2~~ (done,
 [ADR 0027](../decisions/0027-fb2-reading.md)); ~~MOBI and AZW3~~ (done, [ADR 0028](../decisions/0028-mobi-reading.md);
-HUFF/CDIC compression open); try them in Safari
+~~HUFF/CDIC compression~~ done, try a book Amazon's tools made); try them in Safari
 and on real phones; ~~exchange reading places with apps~~ (PDF, CBZ and EPUB, still to try with mobile clients); ~~CBR~~ (done, [ADR 0029](../decisions/0029-cbr.md)), ~~CB7~~ (done, [ADR 0039](../decisions/0039-cb7.md); try it with
 comics from elsewhere), ~~a home page each person arranges, with recommendations~~ (done,
 [ADR 0038](../decisions/0038-home-and-recommendations.md); dismissing a suggestion done; open: caching for very large libraries), ~~highlights, notes and bookmarks~~ (done,
-[ADR 0034](../decisions/0034-annotations.md); try selecting text on real phones and in Safari and Firefox; open:
-changes without a connection, a list across books, highlighting in PDFs), ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
-feeds; ~~video~~ (done, try it with real feeds and on phones); ~~the app API~~ (done, try it with real apps), converting episodes not downloaded), ~~KOReader progress sync~~ (done, [ADR 0021](../decisions/0021-koreader-sync.md); try it on devices),
+[ADR 0034](../decisions/0034-annotations.md); highlighting in PDFs, changes without a connection and a list
+across books done; try selecting text on real phones and in Safari and Firefox, and try scanned and large
+PDFs), ~~podcasts~~ (done, [ADR 0013](../decisions/0013-podcasts.md); try them with real
+feeds; ~~video~~ (done, try it with real feeds and on phones); ~~the app API~~ (done, try it with real apps), ~~converting episodes not downloaded~~ (done, try it with real feeds)), ~~KOReader progress sync~~ (done, [ADR 0021](../decisions/0021-koreader-sync.md); try it on devices),
 Kobo sync (left out, see ADR 0021), ~~requests~~ (done, [ADR 0022](../decisions/0022-book-requests.md)),
 ~~typography, own fonts, continuous scrolling and goals~~ (done,
 [ADR 0036](../decisions/0036-reading-comfort-and-goals.md); try scrolling and fonts on real phones and in Safari
-and Firefox; open: WOFF2 fonts, a daily reading goal, which needs reading time to be recorded),
+and Firefox; ~~WOFF2 fonts~~, ~~a daily reading goal~~ (done; try reading time on real phones; open:
+counting reading in the mobile app)),
 ~~smart collections, statistics, typo-tolerant search~~ (done,
 [ADR 0014](../decisions/0014-statistics-and-smart-collections.md); ~~show smart collections to apps~~ (done, read-only)), ~~Calibre libraries~~ (done,
 [ADR 0015](../decisions/0015-metadata.md)); try one that Calibre itself made.
@@ -68,12 +71,14 @@ and Firefox; open: WOFF2 fonts, a daily reading goal, which needs reading time t
 
 ~~Scheduled database snapshots and retention~~ (done, [setup and restore](../installation/README.md#scheduled-backups)).
 ~~Encrypted copies to a second folder~~ (done, [setup](../installation/README.md#encrypted-copies-in-a-second-folder)).
-~~Encrypted copies uploaded to an S3 bucket~~ (done, [ADR 0031](../decisions/0031-backup-uploads.md)).
-Uploading to other services directly remains open.
+~~Encrypted copies uploaded to an S3 bucket or a WebDAV folder~~ (done,
+[ADR 0031](../decisions/0031-backup-uploads.md); try WebDAV with Nextcloud and NAS servers. Open:
+other services, chunked uploads).
 
 ~~Outgoing email: sending to e-readers, notifications, password recovery~~ (done,
 [ADR 0041](../decisions/0041-outgoing-email.md); try real mail services, a Kindle and other
-e-readers; ~~keeping the queue across restarts~~ (done); open: seeing bounces, translated messages).
+e-readers; ~~keeping the queue across restarts~~ (done); ~~seeing bounces~~ (done, try real mailboxes and
+providers); ~~translated messages~~ (done, have native speakers read them). Open: a translated web client).
 
 ~~API keys for scripts~~ (done, [ADR 0032](../decisions/0032-api-keys.md)). ~~Webhooks~~ (done,
 [ADR 0033](../decisions/0033-webhooks.md); try them with real receivers; ~~keeping deliveries across a
@@ -87,8 +92,8 @@ Hosting API, quotas, ~~OIDC~~ (done, [ADR 0016](../decisions/0016-passkeys-and-o
 try it with real providers), ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),
 ~~Prometheus metrics~~ (done), ~~administrator dashboard~~ (done,
 [ADR 0040](../decisions/0040-administrator-dashboard.md); try its readings on Linux, macOS, ARM
-and in containers, and the Grafana dashboard in a real Grafana; open: container limits for
-processor and memory), ~~passkeys~~ (done, ADR 0016; try them in Safari, on phones and with
+and in containers, and the Grafana dashboard in a real Grafana; ~~container limits for
+processor and memory~~ (done, try cgroup version 1 on a real host)), ~~passkeys~~ (done, ADR 0016; try them in Safari, on phones and with
 security keys), branding, WHMCS module, streaming nodes. One isolated
 instance per customer; no shared-database tenancy.
 
@@ -111,9 +116,10 @@ in the app's reader and podcasts in the car. ~~WMA files in libraries~~ (done,
 ## Unscheduled
 
 ~~FFmpeg sandboxing~~ (done on Linux, [ADR 0024](../decisions/0024-media-tool-launcher.md); try
-it on real kernels and ARM, and limit memory and files on Windows too), ~~plugin system~~ (done,
+it on real kernels and ARM; ~~limit memory and files on Windows~~, done as far as Windows allows), ~~plugin system~~ (done,
 [ADR 0044](../decisions/0044-plugins.md); try real plugins over https. Open: storage plugins, more
 actions than scanning, keeping events across restarts, plugins in looking up many books), ~~M4B tools~~ (done,
 [ADR 0042](../decisions/0042-audiobook-tools.md); try long real books and remote storage. Deleting made files
-and limiting their space: done. Open: moving saved places when tracks are reordered, two-pass loudness),
+and limiting their space: done. ~~Moving saved places when tracks are reordered, two-pass
+loudness~~ (done)),
 read-along.

@@ -1,4 +1,5 @@
-//! Media in a folder of a WebDAV server. Only `PROPFIND` and `GET` are ever sent.
+//! Media in a folder of a WebDAV server. Reading a library sends only `PROPFIND` and `GET`;
+//! the writing methods in `write` are for backups and are not part of the storage interface.
 //!
 //! Folders are listed one level at a time. The server's answers are not trusted: a name only
 //! counts if it is directly inside the folder that was asked about, addresses in an answer
@@ -6,6 +7,7 @@
 //! that a scan takes nothing in it for deleted.
 
 mod listing;
+mod write;
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;

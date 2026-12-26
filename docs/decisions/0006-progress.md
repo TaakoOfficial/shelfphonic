@@ -10,7 +10,9 @@ that from its own clock.
 **Why.** "Furthest wins" makes going back impossible and lets one accidental jump to the end stick.
 Device clocks can be wrong by hours, but a device can measure how much time has passed. Tying
 progress to the edition keeps two narrators' recordings apart, and lets progress follow a book whose
-files are moved.
+files are moved. When an edition's tracks are reordered the stored position moves with the audio
+and keeps its time, so it never wins over a newer report
+([ADR 0042](0042-audiobook-tools.md#places-follow-the-audio)).
 
 **Consequences.** Two devices playing the same book at once take turns overwriting each other. The
 web player asks for the latest position when resumed after a minute's pause. If a device's clock is

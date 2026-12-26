@@ -25,12 +25,15 @@ quick-xml = "0.43"
 rar-reader = "=0.1.0"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 unicode-normalization = "0.1.26"
+brotli-decompressor = "6.4.2"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["process", "stdio"] }
 
 [target.'cfg(windows)'.dependencies]
-process-wrap = { version = "11.1", default-features = false, features = ["tokio1", "job-object", "kill-on-drop"] }
+# The Job Object that holds a tool and limits its memory, which takes `unsafe` code that this
+# workspace doesn't have. Held to the version that was looked over.
+processkit = { version = "=3.3.4", features = ["limits"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
@@ -43,6 +46,7 @@ name = "launcher"
 harness = false
 
 [dev-dependencies]
+brotli = "9.1.6"
 tempfile.workspace = true
 
 [lints]

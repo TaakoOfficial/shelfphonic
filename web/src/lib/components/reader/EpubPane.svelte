@@ -16,6 +16,7 @@
 		status = $bindable(),
 		onmove,
 		onkey,
+		onact,
 		onturn,
 		annotations,
 		onchoose,
@@ -26,6 +27,8 @@
 		annotations: Annotation[];
 		/** The selection changed. */
 		onchoose: (chosen: Chosen | null) => void;
+		/** The person did something in the book's frame. */
+		onact: () => void;
 		/** A highlight in the text was pressed. */
 		onpick: (id: string) => void;
 		/** Which of the shown chapters' annotations are in them, and which can't be found. */
@@ -98,6 +101,10 @@
 		const inside = element.contentDocument!;
 		if (book.right_to_left) inside.documentElement.dir = 'rtl';
 		const made = new EpubView(element, book, edition, onmove, (result) => onpainted(result));
+		// What counts as reading. The frame's events don't reach the page around it.
+		for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'touchend']) {
+			inside.addEventListener(type, () => onact(), { passive: true });
+		}
 		inside.addEventListener('keydown', (event) => {
 			const link = (event.target as Element).closest<HTMLElement>('a[data-path]');
 			if (link && event.key === 'Enter') follow(link);

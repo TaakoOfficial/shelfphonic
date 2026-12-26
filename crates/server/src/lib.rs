@@ -31,12 +31,14 @@ mod lists;
 mod matching;
 mod metadata;
 mod metrics;
+mod moves;
 pub mod nodes;
 mod opds;
 mod plugins;
 mod podcasts;
 mod progress;
 mod reading;
+mod reading_time;
 mod relay;
 mod remote;
 mod requests;
@@ -57,6 +59,7 @@ use anyhow::Context;
 use axum::Router;
 use shelfphonic_media::audio::AudioTools;
 use shelfphonic_media::launcher::Launcher;
+use shelfphonic_media::pdf_cover;
 use shelfphonic_storage::Outbound;
 use tokio::sync::broadcast;
 
@@ -201,6 +204,12 @@ impl App {
         tokio::spawn(matching::work(Arc::downgrade(&app)));
         if let Some(applied) = app.audio_tools().launcher.report().await {
             tracing::info!(sandbox = applied, "FFmpeg and FFprobe are limited");
+        }
+        if !pdf_cover::available(&app.audio_tools().launcher, &app.config.pdftoppm) {
+            tracing::info!(
+                "PDF books without a cover will have none: install Poppler's pdftoppm or set \
+                 SHELFPHONIC_PDFTOPPM"
+            );
         }
         if app.config.watch_delay > 0 {
             tokio::spawn(watch::run(Arc::downgrade(&app)));

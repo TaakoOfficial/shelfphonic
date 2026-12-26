@@ -18,8 +18,12 @@ what the server itself fetches are not in it.
 
 **The machine** is read with [sysinfo](https://github.com/GuillaumeGomez/sysinfo), with only its
 `system` and `disk` features. The standard library has no way to ask for free disk space, or for
-memory and processor use outside Linux, and `unsafe` code is forbidden here. In a container the
-processor and memory figures are those of the host. Where the system gives no answer, such as for
+memory and processor use outside Linux, and `unsafe` code is forbidden here. In a container those
+processor and memory figures are those of the host, so on Linux the limits of the server's own
+control group are read as well, from `/proc` and `/sys/fs/cgroup`, for cgroup version 1 and 2: the
+processors allowed (the smaller of the CPU quota and the cpuset), the memory limit and the memory
+in use without the page cache that can be given up. The tightest limit of the group and the ones
+above it counts. A figure is shown only when it is below the host's. Where the system gives no answer, such as for
 a disk that is a network share on Windows, the page says so.
 
 **Storage** is asked for its health when the dashboard is opened, at most once a minute, with five
