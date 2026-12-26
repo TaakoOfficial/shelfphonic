@@ -110,6 +110,12 @@ pub async fn list(State(app): State<Shared>, _: Admin) -> Result<Private<Vec<Plu
     app.plugins.list().await.map(Private)
 }
 
+/// Folders a plugin holds are tried again at once after something about it changes, rather
+/// than when the wait after earlier failures ends.
+async fn wake(app: &Shared, id: &str) -> Result<()> {
+    Ok(app.storage.wake_plugin(&app.db.read, id).await?)
+}
+
 /// Read a plugin's description, to decide about it
 ///
 /// Nothing is sent to the plugin and it is given nothing until it is approved.
@@ -141,6 +147,7 @@ pub async fn approve(
 ) -> Result<Private<ApprovedPlugin>> {
     let (plugin, secret) = app.plugins.approve(&id, &body.digest).await?;
     record(&app, &admin, "plugin.approved", &id, &client).await;
+    wake(&app, &id).await?;
     Ok(Private(ApprovedPlugin { plugin, secret }))
 }
 
@@ -159,12 +166,16 @@ pub async fn update(
     let plugin = app.plugins.set_enabled(&id, body.enabled).await?;
     let action = if body.enabled { "plugin.enabled" } else { "plugin.disabled" };
     record(&app, &admin, action, &id, &client).await;
+    wake(&app, &id).await?;
     Ok(Private(plugin))
 }
 
 /// Remove a plugin, with its settings and secret
+///
+/// Refused while a library reads from it.
 #[utoipa::path(delete, path = "/plugins/{id}", tag = "plugins", params(("id" = String, Path)),
-    responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+    responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
+              (status = 409, body = ErrorBody)))]
 pub async fn remove(
     State(app): State<Shared>,
     Admin(admin): Admin,
@@ -190,6 +201,7 @@ pub async fn settings(
 ) -> Result<Private<Plugin>> {
     let plugin = app.plugins.set_settings(&id, &body.values.into_iter().collect()).await?;
     record(&app, &admin, "plugin.configured", &id, &client).await;
+    wake(&app, &id).await?;
     Ok(Private(plugin))
 }
 
@@ -207,6 +219,7 @@ pub async fn refresh(
 ) -> Result<Private<Plugin>> {
     let plugin = app.plugins.refresh(&id).await?;
     record(&app, &admin, "plugin.refreshed", &id, &client).await;
+    wake(&app, &id).await?;
     Ok(Private(plugin))
 }
 
@@ -222,6 +235,7 @@ pub async fn renew_secret(
 ) -> Result<Private<PluginSecret>> {
     let secret = app.plugins.renew_secret(&id).await?;
     record(&app, &admin, "plugin.secret_renewed", &id, &client).await;
+    wake(&app, &id).await?;
     Ok(Private(PluginSecret { secret }))
 }
 
@@ -232,6 +246,7 @@ pub async fn renew_secret(
     responses((status = 200, body = Plugin), (status = 403, body = ErrorBody),
               (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 pub async fn test(State(app): State<Shared>, _: Admin, Path(id): Path<String>) -> Result<Private<Plugin>> {
+    wake(&app, &id).await?;
     app.plugins.test(&id).await.map(Private)
 }
 

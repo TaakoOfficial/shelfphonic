@@ -42,7 +42,9 @@ Ordered by priority within each phase.
 5. ~~Ranged probing of remote media~~
 6. ~~Content-provider interface; Gutenberg, Standard Ebooks and LibriVox connectors~~ (done,
    [ADR 0019](../decisions/0019-content-sources.md); try them against the real services)
-7. ~~Looking up details on Open Library, choosing field by field~~ (done, [ADR 0015](../decisions/0015-metadata.md)); ~~matching many books at once~~ (done, [ADR 0023](../decisions/0023-matching-many-books.md); try it against the real service); more providers
+7. ~~Looking up details on Open Library, choosing field by field~~ (done, [ADR 0015](../decisions/0015-metadata.md)); ~~matching many books at once~~ (done, [ADR 0023](../decisions/0023-matching-many-books.md); try it against the real service); ~~more providers~~ (done: German National Library and
+   Library of Congress, [ADR 0049](../decisions/0049-lookup-sources.md); try them against the real
+   services. Open: Hardcover, once its terms are read; other national libraries; ISBN searches)
 8. PostgreSQL at full parity
 
 ## Phase 4: reading
@@ -85,8 +87,9 @@ providers); ~~translated messages~~ (done, have native speakers read them). Open
 restart~~ (done)).
 
 ~~Account expiry, a limit on streams and age ratings~~ (done,
-[ADR 0037](../decisions/0037-account-limits.md); try the stream limit with real phone apps. Open:
-ratings from online sources and for podcasts, and keeping stream places across restarts).
+[ADR 0037](../decisions/0037-account-limits.md); try the stream limit with real phone apps.
+~~Ratings from online sources~~ (done as suggestions, ADR 0049). Open: ratings for podcasts,
+accepting many suggestions at once, and keeping stream places across restarts).
 
 Hosting API, quotas, ~~OIDC~~ (done, [ADR 0016](../decisions/0016-passkeys-and-openid-connect.md);
 try it with real providers), ~~TOTP~~ (done, [ADR 0012](../decisions/0012-two-factor.md)),
@@ -117,9 +120,12 @@ in the app's reader and podcasts in the car. ~~WMA files in libraries~~ (done,
 
 ~~FFmpeg sandboxing~~ (done on Linux, [ADR 0024](../decisions/0024-media-tool-launcher.md); try
 it on real kernels and ARM; ~~limit memory and files on Windows~~, done as far as Windows allows), ~~plugin system~~ (done,
-[ADR 0044](../decisions/0044-plugins.md); try real plugins over https. Open: storage plugins, more
-actions than scanning, keeping events across restarts, plugins in looking up many books), ~~M4B tools~~ (done,
+[ADR 0044](../decisions/0044-plugins.md). ~~Storage plugins, more actions than scanning, keeping
+events across restarts, plugins in looking up many books~~ (done). Try real plugins over https,
+and a storage plugin over something slow and large), ~~M4B tools~~ (done,
 [ADR 0042](../decisions/0042-audiobook-tools.md); try long real books and remote storage. Deleting made files
 and limiting their space: done. ~~Moving saved places when tracks are reordered, two-pass
 loudness~~ (done)),
-read-along.
+~~read-along~~ (done for EPUB media overlays, [ADR 0048](../decisions/0048-read-along.md); try books
+from real producers, Safari, Firefox, real phones and screen readers. Open: pairing a separate
+audiobook from a sync file, narration in kept copies and the mobile app, counting it as listening).

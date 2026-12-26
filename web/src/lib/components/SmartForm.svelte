@@ -134,7 +134,7 @@
 						of
 					</label>
 					<button type="button" class="button" onclick={() => groups.splice(i, 1)}>
-						Remove group<span class="sr-only"> {i + 1}</span>
+						Remove group <span class="sr-only">{i + 1}</span>
 					</button>
 				</div>
 				<RuleRows bind:conditions={group.conditions} {lists} group="group {i + 1}" />

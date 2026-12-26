@@ -5,11 +5,12 @@
 //   PLUGIN_DATA/books/        EPUB files named "Author - Title.epub", offered as a source
 //   PLUGIN_DATA/records.json  your own details of books, offered in "Look up details"
 //   PLUGIN_DATA/covers/       cover pictures that records.json names
+//   PLUGIN_DATA/shelf/        audiobooks and ebooks a library can read from here
 //   PLUGIN_DATA/inbox/        when this changes, a library scan is asked for
 //   PLUGIN_DATA/events.log    what Shelfphonic said happened (written here)
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { appendFile, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -19,23 +20,29 @@ const host = process.env.PLUGIN_HOST ?? '127.0.0.1';
 const port = Number(process.env.PLUGIN_PORT ?? 9191);
 /** How old a request may be, in seconds. */
 const FRESH = 300;
+/** Files in one page of a listing. */
+const PAGE = Number(process.env.PLUGIN_PAGE ?? 500);
 const MAX_BODY = 32 * 1024 * 1024;
 
 const manifest = {
 	manifest: 1,
 	id: 'org.shelfphonic.example.shelf-folder',
 	name: 'Shelf folder',
-	version: '1.0.0',
+	version: '1.1.0',
 	description: 'Books, records and lists from one folder on your own machine.',
 	protocols: [1],
-	kinds: ['metadata', 'content', 'notifications', 'automation', 'export', 'import'],
+	kinds: ['metadata', 'content', 'notifications', 'automation', 'export', 'import', 'storage'],
 	permissions: [
 		'metadata.search',
+		'metadata.match_many',
+		'storage.read',
 		'content.search',
 		'events.books.added',
 		'events.request.created',
 		'libraries.read',
 		'libraries.scan',
+		'podcasts.refresh',
+		'backups.create',
 		'catalog.read',
 		'files.import'
 	],
@@ -45,6 +52,18 @@ const manifest = {
 			label: 'Library to scan when the inbox changes',
 			type: 'text',
 			help: 'Its name, exactly. Leave empty to scan nothing.'
+		},
+		{
+			key: 'refresh_podcasts',
+			label: 'Read the podcast feeds again when the inbox changes',
+			type: 'boolean',
+			default: false
+		},
+		{
+			key: 'backup',
+			label: 'Back up the database when the inbox changes',
+			type: 'boolean',
+			default: false
 		},
 		{ key: 'series_column', label: 'Put series in the export', type: 'boolean', default: true }
 	],
@@ -74,6 +93,49 @@ const entries = async (folder) =>
 		.filter((entry) => entry.isFile())
 		.map((entry) => entry.name)
 		.sort();
+
+/**
+ * Where something asked for is in the shelf. Only names inside it: nothing that climbs out,
+ * starts with a dot or holds a separator of another system.
+ */
+function onShelf(folder, path = '') {
+	const parts = [folder, path].flatMap((value) => {
+		if (typeof value !== 'string') throw new Refusal(404, 'No such file.');
+		return value === '' ? [] : value.split('/');
+	});
+	if (parts.some((part) => !part || part.startsWith('.') || /[\\\0]/.test(part))) {
+		throw new Refusal(404, 'No such file.');
+	}
+	return join(data, 'shelf', ...parts);
+}
+
+/** A file or folder of the shelf, or a refusal. Links are not followed out of it. */
+async function found(path) {
+	const about = await lstat(path).catch(() => null);
+	if (!about || (!about.isFile() && !about.isDirectory())) {
+		throw new Refusal(404, 'No such file.');
+	}
+	return about;
+}
+
+/** Every file below a folder, as paths from it. Links and hidden files are left out. */
+async function walk(folder, under = '', files = [], unreadable = []) {
+	let inside;
+	try {
+		inside = await readdir(join(folder, under), { withFileTypes: true });
+	} catch {
+		// Said, so that nothing there is taken for deleted.
+		unreadable.push(under);
+		return { files, unreadable };
+	}
+	for (const entry of inside) {
+		if (entry.name.startsWith('.')) continue;
+		const path = under ? `${under}/${entry.name}` : entry.name;
+		if (entry.isDirectory()) await walk(folder, path, files, unreadable);
+		else if (entry.isFile()) files.push(path);
+	}
+	return { files, unreadable };
+}
 
 /** "Author - Title.epub" */
 function described(file) {
@@ -150,6 +212,45 @@ const operations = {
 		return { file: join(data, 'covers', only(record.cover)) };
 	},
 
+	// One page of everything below a folder. The cursor is the last path already sent.
+	'storage.list': async ({ folder, cursor }) => {
+		const root = onShelf(folder);
+		if (!(await found(root)).isDirectory()) throw new Refusal(404, 'No such folder.');
+		const { files, unreadable } = await walk(root);
+		files.sort();
+		const after = cursor ? files.filter((path) => path > cursor) : files;
+		const page = after.slice(0, PAGE);
+		const listed = await Promise.all(
+			page.map(async (path) => {
+				const about = await stat(join(root, path));
+				return { path, size: about.size, modified_ms: Math.floor(about.mtimeMs) };
+			})
+		);
+		return {
+			files: listed,
+			unreadable: cursor ? [] : unreadable,
+			cursor: after.length > page.length ? page.at(-1) : null
+		};
+	},
+
+	'storage.stat': async ({ folder, path }) => {
+		const about = await found(onShelf(folder, path));
+		if (about.isDirectory()) return { folder: true };
+		return { size: about.size, modified_ms: Math.floor(about.mtimeMs) };
+	},
+
+	// The bytes from `start` up to `end`, or the whole file when both are null.
+	'storage.read': async ({ folder, path, start, end }) => {
+		const file = onShelf(folder, path);
+		const about = await found(file);
+		if (!about.isFile()) throw new Refusal(404, 'No such file.');
+		if (start === null) return { file };
+		if (!(start >= 0 && end > start && end <= about.size)) {
+			throw new Refusal(416, 'No such part.');
+		}
+		return { file, part: { start, end, size: about.size } };
+	},
+
 	'content.search': async ({ query, page }) => {
 		const wanted = query.toLowerCase();
 		const found = (await entries('books')).filter(
@@ -181,9 +282,13 @@ const operations = {
 		}
 		const changed = await inboxChanged();
 		const seen = Number(await readFile(join(data, 'inbox.seen'), 'utf8').catch(() => 0));
-		if (!library || changed <= seen) return { actions: [] };
-		await writeFile(join(data, 'inbox.seen'), String(changed));
-		return { actions: [{ type: 'scan_library', library_id: library.id }] };
+		if (changed <= seen) return { actions: [] };
+		const actions = [];
+		if (library) actions.push({ type: 'scan_library', library_id: library.id });
+		if (config.refresh_podcasts) actions.push({ type: 'refresh_podcasts' });
+		if (config.backup) actions.push({ type: 'create_backup' });
+		if (actions.length) await writeFile(join(data, 'inbox.seen'), String(changed));
+		return { actions };
 	},
 
 	'export.run': ({ books }, config) => {
@@ -221,7 +326,7 @@ const operations = {
 	}
 };
 
-/** Ids of requests already answered, with when, so that none is accepted twice. */
+/** Ids of requests already answered, with when, oldest first, so that none is accepted twice. */
 const answered = new Map();
 
 async function verified(request, body) {
@@ -257,21 +362,30 @@ async function answer(request, response) {
 		const body = Buffer.concat(chunks);
 		await verified(request, body);
 		const { id, operation, config, input } = JSON.parse(body.toString('utf8'));
-		for (const [old, at] of answered) if (Date.now() - at > 2 * FRESH * 1000) answered.delete(old);
+		// Kept in the order they were answered, so the old ones are at the front. A scan of a
+		// library stored here asks thousands of things.
+		for (const [old, at] of answered) {
+			if (Date.now() - at <= 2 * FRESH * 1000) break;
+			answered.delete(old);
+		}
 		if (answered.has(id)) throw new Refusal(409, 'That request was answered already.');
 		if (!Object.hasOwn(operations, operation)) throw new Refusal(404, 'Unknown operation.');
 		const result = await operations[operation](input, config);
 		// Only once done: a failed request is sent again under the same id.
 		answered.set(id, Date.now());
 		if (result.file) {
-			const { size: length } = await stat(result.file).catch(() => {
+			const { size } = await stat(result.file).catch(() => {
 				throw new Refusal(404, 'No such file.');
 			});
-			response.writeHead(200, {
+			const { part } = result;
+			response.writeHead(part ? 206 : 200, {
 				'content-type': 'application/octet-stream',
-				'content-length': length
+				'content-length': part ? part.end - part.start : size,
+				...(part && { 'content-range': `bytes ${part.start}-${part.end - 1}/${part.size}` })
 			});
-			return await pipeline(createReadStream(result.file), response);
+			// A stream's `end` is the last byte, not the one after it.
+			const options = part ? { start: part.start, end: part.end - 1 } : {};
+			return await pipeline(createReadStream(result.file, options), response);
 		}
 		if (result.bytes !== undefined) {
 			response.writeHead(200, { 'content-type': 'application/octet-stream' });

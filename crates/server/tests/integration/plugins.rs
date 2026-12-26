@@ -18,9 +18,9 @@ use crate::support::{PASSWORD, Server, epub, png};
 const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/plugins/shelf-folder/plugin.mjs");
 
 /// The example plugin, running, with its folder.
-struct Example {
+pub(super) struct Example {
     process: Child,
-    address: String,
+    pub(super) address: String,
     data: tempfile::TempDir,
 }
 
@@ -32,12 +32,17 @@ impl Drop for Example {
 }
 
 impl Example {
-    fn start() -> Self {
+    pub(super) fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    pub(super) fn start_with(environment: &[(&str, &str)]) -> Self {
         let data = tempfile::tempdir().unwrap();
         std::fs::create_dir(data.path().join("books")).unwrap();
         std::fs::create_dir(data.path().join("inbox")).unwrap();
         let mut process = Command::new("node")
             .arg(EXAMPLE)
+            .envs(environment.iter().copied())
             .env("PLUGIN_DATA", data.path())
             .env("PLUGIN_PORT", "0")
             .env("PLUGIN_HOST", "127.0.0.1")
@@ -51,7 +56,13 @@ impl Example {
         Self { process, address, data }
     }
 
-    fn path(&self, relative: &str) -> std::path::PathBuf {
+    /// Stops it, as if its machine went away.
+    pub(super) fn stop(&mut self) {
+        self.process.kill().unwrap();
+        self.process.wait().unwrap();
+    }
+
+    pub(super) fn path(&self, relative: &str) -> std::path::PathBuf {
         self.data.path().join(relative)
     }
 
@@ -64,13 +75,13 @@ impl Example {
     }
 }
 
-async fn server() -> Server {
+pub(super) async fn server() -> Server {
     let server = Server::new().await;
     server.restart(|config| config.plugin_allow = vec!["127.0.0.1/32".into()]).await
 }
 
 /// Adds and approves a plugin. Returns it and its secret.
-async fn install(server: &Server, address: &str) -> (Value, String) {
+pub(super) async fn install(server: &Server, address: &str) -> (Value, String) {
     let added = server.post("/plugins", json!({ "address": address })).await.ok();
     let id = added["id"].as_str().unwrap();
     let approval = json!({ "digest": added["digest"] });
@@ -78,11 +89,11 @@ async fn install(server: &Server, address: &str) -> (Value, String) {
     (approved["plugin"].clone(), approved["secret"].as_str().unwrap().to_owned())
 }
 
-fn id_of(plugin: &Value) -> String {
+pub(super) fn id_of(plugin: &Value) -> String {
     plugin["id"].as_str().unwrap().to_owned()
 }
 
-async fn wait_for(what: &str, mut done: impl AsyncFnMut() -> bool) {
+pub(super) async fn wait_for(what: &str, mut done: impl AsyncFnMut() -> bool) {
     for _ in 0..1000 {
         if done().await {
             return;
@@ -182,7 +193,10 @@ async fn the_example_plugin_works_once_approved_and_not_before() {
 }
 
 async fn metadata(server: &Server, id: &str) {
-    assert_eq!(server.get("/metadata/plugins").await.ok(), json!([{ "id": id, "name": "Shelf folder" }]));
+    assert_eq!(
+        server.get("/metadata/plugins").await.ok(),
+        json!([{ "id": id, "name": "Shelf folder", "many": true }])
+    );
     let work = server.only_work().await["id"].as_str().unwrap().to_owned();
     let found =
         server.get(&format!("/works/{work}/plugin-matches?plugin={id}&title=emma&author=austen")).await.ok();
@@ -248,10 +262,13 @@ async fn notifications(server: &Server, example: &Example) {
 async fn automation(server: &Server, example: &Example, id: &str) {
     let run = format!("/plugins/{id}/run");
     // Nothing in the inbox yet.
-    assert_eq!(server.post(&run, json!({})).await.ok(), json!({ "scanned": [], "refused": [] }));
+    assert_eq!(server.post(&run, json!({})).await.ok(), json!({ "scanned": [], "done": [], "refused": [] }));
     std::fs::write(example.path("inbox/new.txt"), "new").unwrap();
     let before = server.jobs().await.len();
-    assert_eq!(server.post(&run, json!({})).await.ok(), json!({ "scanned": ["Books"], "refused": [] }));
+    assert_eq!(
+        server.post(&run, json!({})).await.ok(),
+        json!({ "scanned": ["Books"], "done": [], "refused": [] })
+    );
     assert_eq!(server.jobs().await.len(), before + 1);
     let job = server.jobs().await[0]["id"].as_str().unwrap().to_owned();
     server.wait_for_job(&job).await;

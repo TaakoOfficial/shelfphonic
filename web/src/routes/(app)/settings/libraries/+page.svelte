@@ -5,16 +5,19 @@
 	import BucketFields from '#lib/components/BucketFields.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import PluginFolderFields from '#lib/components/PluginFolderFields.svelte';
 	import WebDavFields from '#lib/components/WebDavFields.svelte';
 	import { count } from '#lib/format.ts';
 	import { Task } from '#lib/task.svelte.ts';
 	import LibraryCard from './LibraryCard.svelte';
+	import RatingSuggestions from '#lib/components/RatingSuggestions.svelte';
 	import LookupSetting from './LookupSetting.svelte';
 
 	let { data } = $props();
 	let name = $state('');
 	let path = $state('');
-	let place = $state<'folder' | 'bucket' | 'webdav'>('folder');
+	let place = $state<'folder' | 'bucket' | 'webdav' | 'plugin'>('folder');
+	let plugin = $state({ plugin: '', folder: '' });
 	let webdav = $state({ address: '', username: '', password: '' });
 	let bucket = $state({
 		endpoint: '',
@@ -33,7 +36,9 @@
 				? { name, paths: [path] }
 				: place === 'bucket'
 					? { name, s3: bucket }
-					: { name, webdav };
+					: place === 'webdav'
+						? { name, webdav }
+						: { name, plugin };
 		const added = await adding.run(() => ok(api.POST('/api/v1/libraries', { body })));
 		if (added) await goto('/activity');
 	}
@@ -51,7 +56,7 @@
 {/if}
 
 {#each data.libraries as library (library.id)}
-	<LibraryCard {library} refresh={invalidateAll} />
+	<LibraryCard {library} storage={data.storage} refresh={invalidateAll} />
 {/each}
 
 <section class="mt-8">
@@ -77,6 +82,12 @@
 				<input type="radio" value="webdav" bind:group={place} />
 				On a WebDAV server
 			</label>
+			{#if data.storage.length > 0}
+				<label class="flex min-h-11 items-center gap-2">
+					<input type="radio" value="plugin" bind:group={place} />
+					From a storage plugin
+				</label>
+			{/if}
 		</fieldset>
 		{#if place === 'folder'}
 			<Field
@@ -89,12 +100,16 @@
 			/>
 		{:else if place === 'bucket'}
 			<BucketFields bind:bucket />
-		{:else}
+		{:else if place === 'webdav'}
 			<WebDavFields bind:folder={webdav} />
+		{:else}
+			<PluginFolderFields plugins={data.storage} bind:chosen={plugin} id="new" />
 		{/if}
 		{#if adding.error}<Notice>{adding.error}</Notice>{/if}
 		<button class="button button-main self-start" disabled={adding.busy}>Add and scan</button>
 	</form>
 </section>
 
-<LookupSetting enabled={data.lookup.enabled} />
+<LookupSetting sources={data.lookup.sources} />
+
+<RatingSuggestions />

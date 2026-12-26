@@ -59,10 +59,11 @@ A kind needs its permission, and a permission that none of your kinds uses is re
 
 | Kind | Needs | May also have |
 | --- | --- | --- |
-| `metadata` | `metadata.search` | |
+| `metadata` | `metadata.search` | `metadata.match_many` |
+| `storage` | `storage.read` | |
 | `content` | `content.search` and `content` | |
 | `notifications` | at least one `events.*` | |
-| `automation` | `libraries.scan` | `events.*`, `libraries.read`, `every_minutes` |
+| `automation` | at least one of `libraries.scan`, `podcasts.refresh`, `backups.create` | `events.*`, `libraries.read`, `every_minutes` |
 | `export` | `catalog.read` and `export` | |
 | `import` | `files.import` | |
 
@@ -160,6 +161,56 @@ HTML in a description is reduced to text.
 For a match with `has_cover`, `metadata.cover` is sent with `input` `{ "match_id": "emma-1815" }`.
 Answer with the picture itself (JPEG, PNG or WebP).
 
+With `metadata.match_many` your plugin can also be chosen under **Look up many books**. The same
+two operations are then sent for up to 500 books, one book at a time with a rest between them.
+Nothing you return is used until a person has looked at it. Answer 429 or 503 when you want to be
+left for a while: the run waits and carries on. A match id is kept until the run is discarded,
+so `metadata.cover` may be asked for it much later.
+
+### `storage.stat`, `storage.list` and `storage.read`
+
+A storage plugin holds the files of a library's folder. An administrator names the plugin and a
+folder of it, and the server scans, streams and reads books from there as from WebDAV, keeping
+[copies on disk](../storage-providers/README.md). Every `input` has `folder`, the one that was
+entered (empty for everything), and paths are relative to it, with `/` between names. **Check
+both yourself**: refuse `..`, empty names, `\` and anything that leads outside what you mean to
+offer, links included.
+
+`storage.stat`, `input` `{ "folder": "books", "path": "Ann/Emma.epub" }`. An empty `path` means
+the folder itself.
+
+```json
+{ "size": 412000, "modified_ms": 1766577600000 }
+```
+
+Answer `{ "folder": true }` for a folder, 404 for what is not there, and 403 for what you won't
+give. Never answer 404 because something of yours is down: that says the file is gone.
+
+`storage.list`, `input` `{ "folder": "books", "cursor": null }`: one page of every file below the
+folder.
+
+```json
+{ "files": [ { "path": "Ann/Emma.epub", "size": 412000, "modified_ms": 1766577600000 } ],
+  "unreadable": [ "Bob" ], "cursor": "Ann/Emma.epub" }
+```
+
+`cursor` is any string of yours up to 2000 characters, sent back to get the next page; `null` or
+none ends the listing. A page is at most 1 MiB. **Name every folder you could not read in
+`unreadable`** (`""` for the whole of it), or its books are marked missing. A listing that breaks
+off, repeats a cursor, takes over two hours or passes 10,000 pages, a million files or 32 levels
+counts as incomplete, and nothing not listed is taken to be gone. Hidden files and folders (a
+leading dot) are skipped, and a name that would leave the folder is not used.
+
+`storage.read`, `input` `{ "folder": "books", "path": "Ann/Emma.epub", "start": 0, "end": 4096 }`:
+the bytes from `start` up to but not including `end`, or the whole file when both are `null`.
+Answer 206 with `content-range: bytes 0-4095/412000`. Answering 200 with the whole file works too,
+but the server then keeps a whole copy before it can seek. What you send beyond the length asked
+for is dropped, and too little is an error. The four requests at once count until your answer begins, so more
+than four bodies can be on their way at the same time.
+
+A scan asks about many files, so sign checking and replay memory must be cheap. While a plugin is
+off, unapproved or unreachable, its books are kept and shown as unavailable.
+
 ### `content.search`, `content.plan` and `content.file`
 
 `content.search`, `input` `{ "query": "emma", "page": 0 }`. An empty query means: browse.
@@ -200,9 +251,11 @@ and to 100 a day from each plugin.
 
 `data` is the same as [webhooks](../user-guide.md#webhooks) send: never who asked, notes, error
 texts or paths. `input.id` stays the same when the server tries again; the envelope's `id` does not.
-Events waiting when the server restarts are lost, and past 100 waiting they are dropped.
+Waiting events are kept through a restart, so one can arrive twice if the server stopped before
+it noted your answer: use `input.id`. An event is tried three times, is dropped after a day, and
+past 100 waiting for one plugin new ones are dropped.
 
-Answer `{}`, or with actions if you have `libraries.scan`.
+Answer `{}`, or with actions.
 
 ### `schedule.run`
 
@@ -216,11 +269,18 @@ data of `books.added` events carries it.
 The reply to `event` or `schedule.run` may be:
 
 ```json
-{ "actions": [ { "type": "scan_library", "library_id": "…" } ] }
+{ "actions": [ { "type": "scan_library", "library_id": "…" },
+  { "type": "refresh_podcasts" }, { "type": "create_backup" } ] }
 ```
 
-That is the only action. It needs `libraries.scan`, at most 20 are looked at, and a library is
-scanned for one plugin at most once in ten minutes.
+| Action | Needs | What happens | How often, for each plugin |
+| --- | --- | --- | --- |
+| `scan_library` | `libraries.scan` | The library is scanned | Once in ten minutes for each library |
+| `refresh_podcasts` | `podcasts.refresh` | Every feed is read again, one at a time, and new episodes are handled as each show is set up | Once an hour |
+| `create_backup` | `backups.create` | A database snapshot is taken on the server, named `plugin-…`; old ones of these are removed, never yours or the scheduled ones | Once a day |
+
+At most 20 actions are looked at. The limits are kept through restarts. A plugin is not told the
+result and never receives the backup.
 
 ### `export.run`
 

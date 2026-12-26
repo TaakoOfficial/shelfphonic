@@ -9,6 +9,7 @@ use shelfphonic_storage::{S3Config, StorageProvider};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 
+use super::plugin_folders::{self, NewPluginFolder};
 use super::webdav::{self, NewWebDav};
 use super::{Body, Path, Private, Shared};
 use crate::audit;
@@ -48,7 +49,7 @@ pub struct Location {
     #[serde(skip)]
     library_id: String,
     /// `local` for a folder on the server, `s3` for one in a bucket, `webdav` for one on
-    /// a WebDAV server.
+    /// a WebDAV server, `plugin` for one a storage plugin offers.
     kind: String,
     path: String,
     /// `unknown`, `online` or `offline`, as of the last scan.
@@ -77,6 +78,8 @@ pub struct NewLibrary {
     s3: Option<NewS3>,
     /// A folder on a WebDAV server, likewise.
     webdav: Option<NewWebDav>,
+    /// A folder a storage plugin offers, likewise.
+    plugin: Option<NewPluginFolder>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -332,7 +335,10 @@ pub async fn create(
     Body(body): Body<NewLibrary>,
 ) -> Result<Private<Library>> {
     let name = check_name(&body.name)?;
-    let folders = body.paths.len() + usize::from(body.s3.is_some()) + usize::from(body.webdav.is_some());
+    let folders = body.paths.len()
+        + usize::from(body.s3.is_some())
+        + usize::from(body.webdav.is_some())
+        + usize::from(body.plugin.is_some());
     if folders == 0 || folders > 50 {
         return Err(AppError::invalid("folders_required", "Choose between 1 and 50 folders."));
     }
@@ -350,6 +356,10 @@ pub async fn create(
     };
     let remote_folder = match &body.webdav {
         Some(new) => Some(webdav::check(&app, new).await?),
+        None => None,
+    };
+    let plugin_folder = match &body.plugin {
+        Some(new) => Some(plugin_folders::check(&app, new).await?),
         None => None,
     };
     let (id, now) = (new_id(), now_ms());
@@ -378,6 +388,9 @@ pub async fn create(
     }
     if let Some(folder) = &remote_folder {
         webdav::insert(&app, &mut tx, &id, folder).await?;
+    }
+    if let Some(folder) = &plugin_folder {
+        plugin_folders::insert(&mut tx, &id, folder).await?;
     }
     tx.commit().await?;
     app.jobs.enqueue_scan(&id, false, false, Some(&admin.user_id)).await?;

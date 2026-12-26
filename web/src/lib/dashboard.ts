@@ -41,6 +41,7 @@ const SOURCES: Record<string, string> = {
 	local: 'Local folder',
 	s3: 'S3 bucket',
 	webdav: 'WebDAV server',
+	plugin: 'Storage plugin',
 	download: 'Episode kept on the server',
 	feed: "Passed on from the podcast's server"
 };

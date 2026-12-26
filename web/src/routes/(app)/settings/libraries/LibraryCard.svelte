@@ -1,19 +1,23 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { api, ok, type Library } from '#lib/api/client.ts';
+	import { api, ok, type Library, type Plugin } from '#lib/api/client.ts';
 	import BucketFields from '#lib/components/BucketFields.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import PluginFolderFields from '#lib/components/PluginFolderFields.svelte';
 	import WebDavFields from '#lib/components/WebDavFields.svelte';
 	import { count, when } from '#lib/format.ts';
 	import { Task } from '#lib/task.svelte.ts';
 
 	interface Props {
 		library: Library;
+		/** The storage plugins that are on. */
+		storage: Plugin[];
 		refresh: () => Promise<void>;
 	}
-	let { library, refresh }: Props = $props();
+	let { library, storage, refresh }: Props = $props();
+	let pluginFolder = $state({ plugin: '', folder: '' });
 	const params = $derived({ path: { id: library.id } });
 	const task = new Task();
 	let folder = $state('');
@@ -89,6 +93,14 @@
 		void task.run(async () => {
 			await ok(api.POST('/api/v1/libraries/{id}/webdav', { params, body: webdav }));
 			webdav = emptyWebDav();
+			await goto('/activity');
+		});
+	}
+	function addPluginFolder(event: SubmitEvent) {
+		event.preventDefault();
+		void task.run(async () => {
+			await ok(api.POST('/api/v1/libraries/{id}/plugin-folder', { params, body: pluginFolder }));
+			pluginFolder = { plugin: '', folder: '' };
 			await goto('/activity');
 		});
 	}
@@ -276,6 +288,19 @@
 					<button class="button self-start" disabled={task.busy}>Add WebDAV folder and scan</button>
 				</form>
 			</details>
+			{#if storage.length > 0}
+				<details>
+					<summary class="cursor-pointer py-2 font-medium">
+						Add a folder from a storage plugin
+					</summary>
+					<form class="mt-2 flex max-w-md flex-col gap-4" onsubmit={addPluginFolder}>
+						<PluginFolderFields plugins={storage} bind:chosen={pluginFolder} id={library.id} />
+						<button class="button self-start" disabled={task.busy}>
+							Add plugin folder and scan
+						</button>
+					</form>
+				</details>
+			{/if}
 			<div class="flex flex-col gap-1.5">
 				<label class="font-medium" for="interval-{library.id}">Look for changes</label>
 				<select

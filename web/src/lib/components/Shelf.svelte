@@ -53,7 +53,7 @@
 						checked={picked.has(work.id)}
 						onchange={(e) => pick(work.id, e.currentTarget.checked)}
 					/>
-					Pick<span class="sr-only"> {work.title}</span>
+					Pick <span class="sr-only">{work.title}</span>
 				</label>
 			{/if}
 			<a href="/book/{work.id}" class="book">
@@ -102,7 +102,7 @@
 			</a>
 			{#if dismiss}
 				<button class="button small mt-1.5 min-h-11" onclick={() => dismiss(work)}>
-					Not interested<span class="sr-only"> in {work.title}</span>
+					Not interested <span class="sr-only">in {work.title}</span>
 				</button>
 			{/if}
 		</li>

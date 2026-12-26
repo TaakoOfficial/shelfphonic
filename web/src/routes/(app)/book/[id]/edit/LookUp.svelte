@@ -6,6 +6,7 @@
 		type Match,
 		type MetadataSource,
 		type PluginMatch,
+		type SourceSetting,
 		type WorkDetail
 	} from '#lib/api/client.ts';
 	import Cover from '#lib/components/Cover.svelte';
@@ -16,23 +17,29 @@
 
 	interface Props {
 		work: WorkDetail;
-		/** Whether Open Library may be asked. */
-		enabled: boolean;
+		/** The built-in sources that are turned on. */
+		builtIn: SourceSetting[];
 		/** Plugins that may be asked. */
 		plugins: MetadataSource[];
 		/** Called after something was applied to the book. */
 		onapplied: () => Promise<void>;
+		/** Called after a search of a built-in source. */
+		onsearched: () => void;
 	}
-	let { work, enabled, plugins, onapplied }: Props = $props();
+	let { work, builtIn, plugins, onapplied, onsearched }: Props = $props();
 
-	/** Open Library is the one with no id. */
-	const sources = $derived([...(enabled ? [{ id: '', name: 'Open Library' }] : []), ...plugins]);
+	/** A built-in source has a `builtIn` name; the others are plugins. */
+	type Choice = { key: string; id: string; name: string; builtIn?: SourceSetting['id'] };
+	const sources = $derived<Choice[]>([
+		...builtIn.map((s) => ({ key: s.id, id: s.id, name: s.name, builtIn: s.id })),
+		...plugins.map((p) => ({ key: `plugin ${p.id}`, id: p.id, name: p.name }))
+	]);
 	let picked = $state<string>();
-	const source = $derived(sources.find((s) => s.id === picked) ?? sources[0]);
+	const source = $derived(sources.find((s) => s.key === picked) ?? sources[0]);
 	/** Where the matches shown came from. */
-	let from = $state({ id: '', name: '' });
+	let from = $state<Choice>({ key: '', id: '', name: '' });
 	/** A match from either kind of source, with what its cover is asked for by. */
-	type Found = Omit<Match, 'cover_id'> & {
+	type Found = Omit<Match, 'cover_id' | 'source'> & {
 		cover_id?: number | string | null;
 		description?: string | null;
 	};
@@ -57,8 +64,10 @@
 			from = asked;
 			const path = { id: work.id };
 			const query = { title, author: author || null };
-			if (!asked.id) {
-				matches = await ok(api.GET('/api/v1/works/{id}/matches', { params: { path, query } }));
+			if (asked.builtIn) {
+				const params = { path, query: { ...query, source: asked.builtIn } };
+				matches = await ok(api.GET('/api/v1/works/{id}/matches', { params }));
+				onsearched();
 				return;
 			}
 			const params = { path, query: { ...query, plugin: asked.id } };
@@ -92,7 +101,9 @@
 			},
 			{
 				key: 'published_year',
-				label: 'First published',
+				// A library catalogue knows editions, not when the work first came out.
+				label:
+					from.builtIn && from.builtIn !== 'openlibrary' ? 'Year of edition' : 'First published',
 				now: work.published_year?.toString(),
 				found: match.published_year?.toString()
 			},
@@ -113,14 +124,17 @@
 	const compare = (match: Found) =>
 		searching.run(async () => {
 			let description = match.description ?? null;
-			if (!from.id) {
+			if (from.builtIn === 'openlibrary') {
 				const params = { path: { id: work.id, match_id: match.id } };
 				const detail = await ok(api.GET('/api/v1/works/{id}/matches/{match_id}', { params }));
 				description = detail.description ?? null;
 			}
 			chosen = { match, description };
 			// Only gaps are filled unless the person says otherwise.
-			take = rows.filter((row) => !row.now && !locked(row.key)).map((row) => row.key);
+			take = rows
+				.filter((row) => !row.now && !locked(row.key))
+				.filter((row) => row.label !== 'Year of edition')
+				.map((row) => row.key);
 			if (match.cover_id && !work.cover && !locked('cover')) take.push('cover');
 		});
 
@@ -173,17 +187,17 @@
 		</p>
 	{:else}
 		<p class="mt-2 text-soft">
-			Searching sends the title and author below to {source?.id
-				? `the ${source.name} plugin`
-				: 'Open Library, an outside service'}.
+			Searching sends the title and author below to {source?.builtIn
+				? `${source.name}, an outside service`
+				: `the ${source?.name} plugin`}.
 		</p>
 		<form class="mt-4 flex flex-wrap items-end gap-3" onsubmit={search}>
 			{#if sources.length > 1}
 				<label class="flex flex-col gap-1.5 font-medium">
 					Look in
-					<select class="field" bind:value={() => source?.id ?? '', (v) => (picked = v)}>
-						{#each sources as option (option.id)}
-							<option value={option.id}>{option.name}</option>
+					<select class="field" bind:value={() => source?.key ?? '', (v) => (picked = v)}>
+						{#each sources as option (option.key)}
+							<option value={option.key}>{option.name}</option>
 						{/each}
 					</select>
 				</label>
@@ -212,6 +226,11 @@
 							<span class="block text-sm text-soft">
 								{[joined(match.authors), match.published_year].filter(Boolean).join(', ')}
 							</span>
+							{#if match.age_rating != null}
+								<span class="block text-sm">
+									Says age {match.age_rating} and up: “{match.age_statement}”
+								</span>
+							{/if}
 						</span>
 						<button
 							class="button shrink-0"
@@ -272,7 +291,7 @@
 								</figure>
 								<figure class="w-28">
 									<img
-										src={from.id
+										src={!from.builtIn
 											? `/api/v1/metadata/plugins/${from.id}/cover?match_id=${encodeURIComponent(chosen.match.id)}`
 											: `/api/v1/metadata/covers/${chosen.match.cover_id}`}
 										alt="Cover found on {from.name}"
@@ -284,6 +303,12 @@
 						</li>
 					{/if}
 				</ul>
+				{#if chosen.match.age_rating != null}
+					<p class="mt-3 text-sm text-soft">
+						{from.name} says age {chosen.match.age_rating} and up. This is not applied here; an administrator
+						decides under “Suggested age ratings”, if this is the same title and author as the book.
+					</p>
+				{/if}
 				<div class="mt-4 flex gap-3">
 					<button class="button button-main" disabled={applying.busy || take.length === 0}>
 						Use chosen details

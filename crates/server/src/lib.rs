@@ -37,6 +37,7 @@ mod opds;
 mod plugins;
 mod podcasts;
 mod progress;
+mod ratings;
 mod reading;
 mod reading_time;
 mod relay;
@@ -77,7 +78,7 @@ pub struct App {
     /// Streaming nodes, if any are configured.
     nodes: nodes::Nodes,
     storage: remote::Remotes,
-    lookup: metadata::OpenLibrary,
+    lookup: metadata::Lookup,
     matching: matching::Matching,
     /// Held while an import runs, so that there is only one.
     importing: tokio::sync::Mutex<()>,
@@ -155,8 +156,8 @@ impl App {
                 .serving(config.public_address(), Outbound::new(config.oidc_networks()?))
                 .requiring_admin_two_factor(config.require_admin_two_factor),
             jobs: Jobs::new(db.clone()),
-            storage: remote::Remotes::new(&config)?,
-            lookup: metadata::OpenLibrary::new(&config)?,
+            storage: remote::Remotes::new(&config, plugins.clone())?,
+            lookup: metadata::Lookup::new(&config)?,
             matching: matching::Matching::default(),
             importing: tokio::sync::Mutex::default(),
             started_at: db::now_ms(),
@@ -172,7 +173,7 @@ impl App {
             koreader: koreader::Sync::default(),
             streams: streams::Streams::default(),
             content: content::Content::new(&config, plugins.clone())?,
-            webhooks: webhooks::Webhooks::new(&config, db.clone())?,
+            webhooks: webhooks::Webhooks::new(&config, db.clone(), plugins.clone())?,
             plugins,
             mail: email::Mailer::new(&config, db.clone())?,
             sending: Arc::default(),
@@ -183,6 +184,7 @@ impl App {
         });
         tokio::spawn(webhooks::work(Arc::downgrade(&app)));
         tokio::spawn(plugins::schedule(Arc::downgrade(&app)));
+        tokio::spawn(plugins::work(Arc::downgrade(&app)));
         ereaders::recover(&app).await.map_err(|e| anyhow::anyhow!("{e}"))?;
         email::start(&app);
         let recovered = app.jobs.recover().await?;

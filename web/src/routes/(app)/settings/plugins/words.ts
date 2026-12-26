@@ -4,6 +4,10 @@ import type { Plugin } from '#lib/api/client.ts';
 const permissions: Record<Plugin['permissions'][number], string> = {
 	'metadata.search':
 		'Be sent the title and author someone types when looking up a book’s details, and offer details and covers',
+	'metadata.match_many':
+		'Be sent the titles and first authors of many books at once, when an editor looks them up together',
+	'storage.read':
+		'Hold the files of a library: list them and send their contents, which this server reads and plays',
 	'content.search':
 		'Be sent searches of its books, and offer files that are added to a library when someone asks',
 	'events.books.added': 'Be told of new books: titles, authors and the library’s name',
@@ -13,6 +17,8 @@ const permissions: Record<Plugin['permissions'][number], string> = {
 	'events.backup.failed': 'Be told that a scheduled backup failed',
 	'libraries.read': 'Be sent the names of your libraries when it runs',
 	'libraries.scan': 'Ask for a library to be scanned, at most once in ten minutes each',
+	'podcasts.refresh': 'Ask for every podcast feed to be read again, at most once an hour',
+	'backups.create': 'Ask for the database to be backed up on this server, at most once a day',
 	'catalog.read':
 		'Be sent the titles, authors, series, years and formats of every book, when you export',
 	'files.import': 'Be sent a file you choose, to read the list of books in it'
@@ -27,7 +33,8 @@ const kinds: Record<Plugin['kinds'][number], string> = {
 	notifications: 'Notifications',
 	automation: 'Automation',
 	export: 'Export',
-	import: 'Import'
+	import: 'Import',
+	storage: 'Storage for libraries'
 };
 
 export const kindText = (kind: Plugin['kinds'][number]) => kinds[kind];

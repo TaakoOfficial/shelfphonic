@@ -4,6 +4,15 @@
 
 First working version.
 
+- Details can also be looked up in the German National Library and the Library of Congress, one
+  book at a time or many. Each is off until an administrator turns it on.
+- Where those give a recommended age, it is offered to administrators as a suggested age rating;
+  nothing changes until one is accepted. MOBI and AZW3 books marked *Adult only* are rated 18 at
+  their next scan.
+
+- EPUB books that hold their own narration (EPUB 3 media overlays) can be read along with in the
+  web reader: the sentence being read is highlighted and followed across pages and chapters.
+
 - PDFs can now be highlighted, with notes, as books of running text can.
 
 - Highlights, notes and bookmarks, in ebooks and audiobooks, can be made, changed and removed
@@ -78,7 +87,11 @@ First working version.
 - Plugins: separate services, installed by address under Settings, that add sources of details and
   books, notifications, automations and import or export formats. An administrator approves what
   each may do; a private address must be listed in `SHELFPHONIC_PLUGIN_ALLOW`. Comes with an
-  example plugin and an author guide. Storage can't be added by plugin.
+  example plugin and an author guide.
+- Plugins can hold a library's files, read in parts and never written; be chosen in **Look up many
+  books**, where nothing they find is used until looked at; and ask for the podcast feeds to be
+  read again or the database to be backed up, as well as for a scan. Events waiting for a plugin
+  are kept through a restart.
 - For people who host Shelfphonic for others: a management API, off unless
   `SHELFPHONIC_MANAGEMENT_TOKEN` is set, with limits on accounts, libraries, storage, monthly
   transfer, transfer rate and conversions; suspension; a name, logo, colour and support address;

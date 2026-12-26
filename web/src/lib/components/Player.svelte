@@ -19,7 +19,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { names, timestamp } from '#lib/format.ts';
 	import { outbox } from '#lib/outbox.ts';
-	import { BACK, FORWARD, player } from '#lib/player.svelte.ts';
+	import { BACK, FORWARD, player, RATES } from '#lib/player.svelte.ts';
 	import { queue } from '#lib/queue.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import Bookmarks from './Bookmarks.svelte';
@@ -52,7 +52,6 @@
 	/** How tall the player is, which the video sits above. */
 	let height = $state(0);
 
-	const RATES = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 	/** What is in the player, book or episode, and where it has its page. */
 	const now = $derived.by(() => {
 		if (player.episode) {

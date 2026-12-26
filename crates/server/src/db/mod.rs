@@ -291,4 +291,76 @@ mod tests {
         saved.close().await;
         Ok(())
     }
+
+    /// A lookup of many books from before there was more than one source, with a book still
+    /// to go and Open Library's rest being sat out.
+    const UNFINISHED_LOOKUP: &str =
+        "INSERT INTO users (id, username, password_hash, role, created_at, updated_at)
+             VALUES ('u', 'reader', '', 'user', 1, 1);
+         INSERT INTO libraries (id, name, created_at, updated_at) VALUES ('l', 'Books', 1, 1);
+         INSERT INTO works (id, library_id, title, sort_title, created_at, updated_at)
+             VALUES ('w', 'l', 'Tides', 'Tides', 1, 1);
+         INSERT INTO match_runs (id, user_id, state, apply_confident, created_at)
+             VALUES ('r', 'u', 'looking', FALSE, 1);
+         INSERT INTO match_items (run_id, work_id, position) VALUES ('r', 'w', 0);
+         INSERT INTO match_pause (id, until) VALUES (1, 99);";
+
+    async fn carries_on(db: &Db) -> anyhow::Result<()> {
+        let run: (String, String, String, Option<String>) = query_as(
+            "SELECT r.state, r.source, i.state, i.cover_ref
+             FROM match_runs r JOIN match_items i ON i.run_id = r.id",
+        )
+        .fetch_one(&db.read)
+        .await?;
+        let expected = ("looking".into(), "openlibrary".into(), "waiting".into(), None);
+        assert_eq!(run, expected);
+        // Each source now rests by itself.
+        query("INSERT INTO match_pause (source, until) VALUES ('dnb', 1), ('loc', 2)")
+            .execute(&db.write)
+            .await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn upgrading_keeps_an_unfinished_lookup() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("shelfphonic.db");
+        let old = SqlitePool::connect_with(options(&path).create_if_missing(true)).await?;
+        MIGRATOR.run_to(46, &old).await?;
+        sqlx::raw_sql(UNFINISHED_LOOKUP).execute(&old).await?;
+        old.close().await;
+
+        let db = Db::open(&path).await?;
+        carries_on(&db).await?;
+        db.close().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn upgrading_postgresql_keeps_an_unfinished_lookup() -> anyhow::Result<()> {
+        use sqlx::Connection;
+        let Ok(server) = std::env::var("SHELFPHONIC_TEST_DATABASE_URL") else { return Ok(()) };
+        if server.is_empty() {
+            return Ok(());
+        }
+        let name = format!("upgrade_{}", new_id().replace('-', ""));
+        let mut admin = sqlx::PgConnection::connect(&server).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&mut admin).await?;
+        let (base, _) = server.rsplit_once('/').context("an address with a database")?;
+        let url = format!("{base}/{name}");
+
+        let old = sqlx::PgPool::connect(&url).await?;
+        postgres::MIGRATOR.run_to(46, &old).await?;
+        sqlx::raw_sql(UNFINISHED_LOOKUP).execute(&old).await?;
+        old.close().await;
+
+        let dir = tempfile::tempdir()?;
+        let db = postgres::open(&url, dir.path()).await?;
+        carries_on(&db).await?;
+        db.close().await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP DATABASE {name} WITH (FORCE)")))
+            .execute(&mut admin)
+            .await?;
+        Ok(())
+    }
 }

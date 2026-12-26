@@ -18,10 +18,19 @@ test.beforeAll(async () => {
 	data = mkdtempSync(join(tmpdir(), 'shelfphonic-plugin-'));
 	mkdirSync(join(data, 'books'));
 	mkdirSync(join(data, 'inbox'));
+	// A book the plugin holds as storage. A PDF has only the names it is filed under.
+	mkdirSync(join(data, 'shelf', 'Ann Author'), { recursive: true });
+	writeFileSync(join(data, 'shelf', 'Ann Author', 'Tide Tables.pdf'), '%PDF-1.4 nothing');
 	writeFileSync(
 		join(data, 'records.json'),
 		JSON.stringify([
-			{ id: 'f', title: 'Frankenstein', authors: ['Mary Shelley'], genres: ['Science fiction'] }
+			{ id: 'f', title: 'Frankenstein', authors: ['Mary Shelley'], genres: ['Science fiction'] },
+			{
+				id: 't',
+				title: 'Tide Tables',
+				authors: ['Ann Author'],
+				description: 'When the sea comes in.'
+			}
 		])
 	);
 	plugin = spawn(process.execPath, [example], {
@@ -63,6 +72,7 @@ async function prepared(request: APIRequestContext) {
 			return works.total;
 		})
 		.toBeGreaterThan(0);
+	return headers;
 }
 
 /** Fails on accessibility violations, in both themes. */
@@ -79,7 +89,7 @@ test('installs a plugin, uses it and removes it', async ({ page, request }) => {
 	page.on('pageerror', (error) => {
 		throw error;
 	});
-	await prepared(request);
+	const headers = await prepared(request);
 	await page.goto('/login');
 	await page.getByLabel('Username').fill('admin');
 	await page.getByLabel('Password').fill(PASSWORD);
@@ -139,6 +149,52 @@ test('installs a plugin, uses it and removes it', async ({ page, request }) => {
 	await page.getByRole('checkbox', { name: /Genres/ }).check();
 	await page.getByRole('button', { name: 'Use chosen details' }).click();
 	await expect(page.getByText('Details updated.')).toBeVisible();
+
+	await page.goto('/settings/libraries');
+	await page.getByLabel('Name', { exact: true }).fill('From the shelf');
+	await page.getByRole('radio', { name: 'From a storage plugin' }).check();
+	await accessible(page);
+	await page.getByRole('button', { name: 'Add and scan' }).click();
+	await expect(page).toHaveURL(/\/activity$/);
+	await expect
+		.poll(async () => {
+			const works = await (await request.get('/api/v1/works?q=Tide', { headers })).json();
+			return works.total;
+		})
+		.toBeGreaterThan(0);
+
+	await page.goto('/match');
+	await expect(page.getByRole('heading', { name: 'Choose books' })).toBeVisible();
+	// There is a choice only while another source is on.
+	const asked = page.getByLabel('Look in');
+	if (await asked.count()) await asked.selectOption({ label: 'Shelf folder' });
+	await expect(page.getByText('are sent to Shelf folder')).toBeVisible();
+	await expect(page.getByLabel('Use certain matches without asking')).toHaveCount(0);
+	await page.getByLabel('Library to look up').selectOption({ label: 'From the shelf' });
+	await accessible(page);
+	await page.getByRole('button', { name: 'Look up books missing details' }).click();
+	const compare = page.locator('summary', { hasText: 'Compare and choose' });
+	// The book's name is a word of its own to a screen reader.
+	await expect(compare).toHaveText('Compare and choose Tide Tables');
+	await compare.click();
+	await page.getByRole('button', { name: 'Use chosen details' }).click();
+	await expect(page.getByText('Updated “Tide Tables”.')).toBeVisible();
+	await page.getByRole('button', { name: 'Discard this lookup' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click();
+
+	// The library goes before the plugin that holds it can.
+	await page.goto('/settings/plugins');
+	await card.getByRole('button', { name: 'Remove Shelf folder' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+	await expect(card.getByRole('alert')).toContainText('Books are read from it');
+	await page.goto('/settings/libraries');
+	const shelf = page
+		.locator('section')
+		.filter({ has: page.getByRole('heading', { name: 'From the shelf' }) });
+	await shelf.getByText('Options').click();
+	await shelf.getByRole('button', { name: 'Delete library' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete library' }).click();
+	await expect(shelf).toHaveCount(0);
 
 	await page.goto('/settings/plugins');
 	await card.getByRole('button', { name: 'Remove Shelf folder' }).click();

@@ -13,27 +13,45 @@ use crate::auth::Viewer;
 use crate::auth::extract::{Admin, ClientInfo};
 use crate::catalog::{self, WorkDetail, edit};
 use crate::error::{AppError, ErrorBody, Result};
-use crate::metadata::{self, Match, Pace};
+use crate::matching::Known;
+use crate::metadata::{self, Match, Pace, Source};
+use crate::ratings;
 
 #[derive(Serialize, ToSchema)]
 pub struct LookupSettings {
-    /// Whether searches may be sent to Open Library.
+    /// Whether any source is turned on.
     enabled: bool,
+    sources: Vec<SourceSetting>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SourceSetting {
+    pub id: Source,
+    pub name: String,
+    /// Whether searches may be sent to it.
+    pub enabled: bool,
 }
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LookupChange {
+    /// Which source. Open Library if not said.
+    #[serde(default)]
+    source: Source,
     enabled: bool,
 }
 
 #[derive(Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 pub struct MatchQuery {
-    /// Sent to Open Library.
+    /// Sent to the source.
     title: String,
-    /// Sent to Open Library.
+    /// Sent to the source.
     author: Option<String>,
+    /// Where to look. Open Library if not said.
+    #[serde(default)]
+    #[param(inline)]
+    source: Source,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -48,9 +66,9 @@ pub struct CoverChoice {
     cover_id: u64,
 }
 
-pub(super) async fn require_lookup(app: &Shared, viewer: &Viewer) -> Result<()> {
+pub(super) async fn require_lookup(app: &Shared, viewer: &Viewer, source: Source) -> Result<()> {
     require_editor(viewer)?;
-    if metadata::enabled(&app.db).await? {
+    if metadata::enabled(&app.db, source).await? {
         Ok(())
     } else {
         Err(AppError::conflict(
@@ -58,6 +76,19 @@ pub(super) async fn require_lookup(app: &Shared, viewer: &Viewer) -> Result<()> 
             "Looking up details online is off. An administrator can turn it on in Settings, under Libraries.",
         ))
     }
+}
+
+pub(super) async fn source_settings(app: &Shared) -> Result<Vec<SourceSetting>> {
+    let on = metadata::enabled_sources(&app.db).await?;
+    Ok(Source::ALL
+        .into_iter()
+        .map(|id| SourceSetting { id, name: id.name().to_owned(), enabled: on.contains(&id) })
+        .collect())
+}
+
+async fn lookup_settings(app: &Shared) -> Result<Private<LookupSettings>> {
+    let sources = source_settings(app).await?;
+    Ok(Private(LookupSettings { enabled: sources.iter().any(|s| s.enabled), sources }))
 }
 
 /// Runs a lookup in one of the person's places. It runs on its own task, so that giving up
@@ -81,10 +112,10 @@ async fn in_turn<T: Send + 'static>(
     responses((status = 200, body = LookupSettings), (status = 403, body = ErrorBody)))]
 pub async fn settings(State(app): State<Shared>, viewer: Viewer) -> Result<Private<LookupSettings>> {
     require_editor(&viewer)?;
-    Ok(Private(LookupSettings { enabled: metadata::enabled(&app.db).await? }))
+    lookup_settings(&app).await
 }
 
-/// Turn looking up details online on or off
+/// Turn a source of details on or off
 #[utoipa::path(put, path = "/metadata", tag = "metadata", request_body = LookupChange,
     responses((status = 200, body = LookupSettings), (status = 403, body = ErrorBody)))]
 pub async fn save_settings(
@@ -93,15 +124,15 @@ pub async fn save_settings(
     client: ClientInfo,
     Body(body): Body<LookupChange>,
 ) -> Result<Private<LookupSettings>> {
-    metadata::set_enabled(&app.db, body.enabled).await?;
+    metadata::set_enabled(&app.db, body.source, body.enabled).await?;
     app.matching.wake();
     let action = if body.enabled { "metadata.enable" } else { "metadata.disable" };
     let actor = Some((viewer.user_id.as_str(), viewer.username.as_str()));
-    audit::record(&app.db, actor, action, Some("openlibrary"), Some(&client)).await;
-    Ok(Private(LookupSettings { enabled: body.enabled }))
+    audit::record(&app.db, actor, action, Some(body.source.id()), Some(&client)).await;
+    lookup_settings(&app).await
 }
 
-/// Search Open Library for a book, to copy details from
+/// Search a source for a book, to copy details from
 #[utoipa::path(get, path = "/works/{id}/matches", tag = "metadata", params(("id" = String, Path), MatchQuery),
     responses((status = 200, body = [Match]), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody),
               (status = 422, body = ErrorBody), (status = 502, body = ErrorBody), (status = 503, body = ErrorBody)))]
@@ -111,16 +142,28 @@ pub async fn matches(
     Path(id): Path<String>,
     Query(query): Query<MatchQuery>,
 ) -> Result<Private<Vec<Match>>> {
-    require_lookup(&app, &viewer).await?;
-    catalog::get_work(&app.db.read, &viewer, &id).await?;
+    require_lookup(&app, &viewer, query.source).await?;
+    let work = catalog::get_work(&app.db.read, &viewer, &id).await?;
     let fits = |value: &str, most: usize| clean(value).filter(|v| v.len() <= most);
     let title = fits(&query.title, 300)
         .ok_or_else(|| AppError::invalid("title_required", "Give a title of at most 300 characters."))?;
     let author = query.author.as_deref().and_then(|a| fits(a, 200));
     let server = app.clone();
-    in_turn(&app, &viewer, async move { server.lookup.search(&title, author.as_deref(), Pace::Person).await })
-        .await
-        .map(Private)
+    let source = query.source;
+    let found = in_turn(&app, &viewer, async move {
+        server.lookup.search(source, &title, author.as_deref(), Pace::Person).await
+    })
+    .await?;
+    // Judged against what the book says, not what was typed into the search.
+    let authors: Vec<String> = work.summary.authors.iter().map(|a| a.name.clone()).collect();
+    let known = Known {
+        title: &work.summary.title,
+        subtitle: work.summary.subtitle.as_deref(),
+        authors: &authors,
+        published_year: work.summary.published_year,
+    };
+    ratings::suggest(&app.db, &id, source, &known, &found).await?;
+    Ok(Private(found))
 }
 
 /// What a search leaves out about one match
@@ -133,7 +176,7 @@ pub async fn match_detail(
     viewer: Viewer,
     Path((id, match_id)): Path<(String, String)>,
 ) -> Result<Private<MatchDetail>> {
-    require_lookup(&app, &viewer).await?;
+    require_lookup(&app, &viewer, Source::Openlibrary).await?;
     catalog::get_work(&app.db.read, &viewer, &id).await?;
     if !metadata::is_match_id(&match_id) {
         return Err(AppError::not_found("match_not_found", "That is not a match."));
@@ -155,7 +198,7 @@ pub async fn preview(
     viewer: Viewer,
     Path(cover_id): Path<u64>,
 ) -> Result<Response> {
-    require_lookup(&app, &viewer).await?;
+    require_lookup(&app, &viewer, Source::Openlibrary).await?;
     let server = app.clone();
     let bytes =
         in_turn(&app, &viewer, async move { server.lookup.cover(cover_id, false, Pace::Person).await })
@@ -183,7 +226,7 @@ pub async fn use_cover(
     Path(id): Path<String>,
     Body(body): Body<CoverChoice>,
 ) -> Result<Private<WorkDetail>> {
-    require_lookup(&app, &viewer).await?;
+    require_lookup(&app, &viewer, Source::Openlibrary).await?;
     catalog::get_work(&app.db.read, &viewer, &id).await?;
     let server = app.clone();
     let bytes =

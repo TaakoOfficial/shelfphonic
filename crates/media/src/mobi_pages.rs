@@ -652,7 +652,7 @@ pub fn outline(path: &Path) -> Result<Outline, MediaError> {
         .parts
         .iter()
         .enumerate()
-        .map(|(n, p)| Chapter { path: format!("part-{n}.html"), size: p.bytes.len() as u64 })
+        .map(|(n, p)| Chapter { path: format!("part-{n}.html"), size: p.bytes.len() as u64, narrated: false })
         .collect();
     Ok(Outline { chapters, contents, right_to_left: false })
 }

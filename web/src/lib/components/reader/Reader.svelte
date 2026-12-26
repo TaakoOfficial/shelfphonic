@@ -9,6 +9,7 @@
 		ChevronLeft,
 		ChevronRight,
 		ChevronUp,
+		Headphones,
 		List,
 		NotebookPen,
 		Settings2,
@@ -35,6 +36,7 @@
 	import TextSettings from './TextSettings.svelte';
 	import ComicPane from './ComicPane.svelte';
 	import EpubPane from './EpubPane.svelte';
+	import NarrationBar from './NarrationBar.svelte';
 	import SelectionBar from './SelectionBar.svelte';
 
 	interface Props {
@@ -82,6 +84,11 @@
 	// svelte-ignore state_referenced_locally
 	const store = new Annotations(edition);
 	let chosen = $state.raw<Chosen | null>(null);
+	/** Reading along with the book's own narration. */
+	// svelte-ignore state_referenced_locally
+	const narrated = book.chapters.some((c) => c.narrated);
+	let aloud = $state(false);
+	let narration = $state<NarrationBar>();
 	const missing = new SvelteSet<string>();
 	let said = $state('');
 
@@ -281,6 +288,17 @@
 				<List size={20} />
 			</button>
 		{/if}
+		{#if narrated}
+			<button
+				class="tool"
+				onclick={() => (aloud = !aloud)}
+				aria-label="Read along"
+				aria-pressed={aloud}
+				title="Read along"
+			>
+				<Headphones size={20} />
+			</button>
+		{/if}
 		<button
 			class="tool"
 			onclick={() => annotations?.open()}
@@ -315,6 +333,9 @@
 				onkey={key}
 				onturn={turn}
 				onact={act}
+				onshown={() => narration?.shown()}
+				onplay={(chapter, anchor) => narration?.playFrom(chapter, anchor)}
+				onwander={() => narration?.wandered()}
 			/>
 		{:else if book.format === 'comic'}
 			<ComicPane
@@ -368,50 +389,66 @@
 		<p class="sr-only" role="status">{said}</p>
 	</main>
 
-	<footer class="flex items-center gap-2 border-t border-line bg-panel px-1 py-1">
-		<button
-			class="tool"
-			onclick={() => turn('left')}
-			aria-label={scrolling
-				? leftwards
-					? 'Scroll down'
-					: 'Scroll up'
-				: leftwards
-					? 'Next page'
-					: 'Previous page'}
-		>
-			{#if scrolling}<ChevronUp size={22} />{:else}<ChevronLeft size={22} />{/if}
-		</button>
-		<div class="min-w-0 flex-1">
-			<input
-				type="range"
-				class="block w-full accent-accent"
-				dir={leftwards ? 'rtl' : 'ltr'}
-				aria-label="Place in the book"
-				aria-valuetext={status.label}
-				min={status.min}
-				max={status.max}
-				value={status.value}
-				onchange={(event) => pane?.seek(Number(event.currentTarget.value))}
+	<div>
+		{#if aloud}
+			<NarrationBar
+				bind:this={narration}
+				{book}
+				{edition}
+				title={work.title}
+				stage={() => text?.stage() ?? null}
+				onmove={moved}
+				onclose={() => (aloud = false)}
 			/>
-			<p class="truncate text-center text-sm text-soft tabular-nums" aria-live="polite">
-				{status.label}
-			</p>
-		</div>
-		<button
-			class="tool"
-			onclick={() => turn('right')}
-			aria-label={scrolling
-				? leftwards
-					? 'Scroll up'
-					: 'Scroll down'
-				: leftwards
-					? 'Previous page'
-					: 'Next page'}
-		>
-			{#if scrolling}<ChevronDown size={22} />{:else}<ChevronRight size={22} />{/if}
-		</button>
-	</footer>
+		{/if}
+		<footer class="flex items-center gap-2 border-t border-line bg-panel px-1 py-1">
+			<button
+				class="tool"
+				onclick={() => turn('left')}
+				aria-label={scrolling
+					? leftwards
+						? 'Scroll down'
+						: 'Scroll up'
+					: leftwards
+						? 'Next page'
+						: 'Previous page'}
+			>
+				{#if scrolling}<ChevronUp size={22} />{:else}<ChevronLeft size={22} />{/if}
+			</button>
+			<div class="min-w-0 flex-1">
+				<input
+					type="range"
+					class="block w-full accent-accent"
+					dir={leftwards ? 'rtl' : 'ltr'}
+					aria-label="Place in the book"
+					aria-valuetext={status.label}
+					min={status.min}
+					max={status.max}
+					value={status.value}
+					onchange={(event) => pane?.seek(Number(event.currentTarget.value))}
+				/>
+				<p
+					class="truncate text-center text-sm text-soft tabular-nums"
+					aria-live={aloud ? 'off' : 'polite'}
+				>
+					{status.label}
+				</p>
+			</div>
+			<button
+				class="tool"
+				onclick={() => turn('right')}
+				aria-label={scrolling
+					? leftwards
+						? 'Scroll up'
+						: 'Scroll down'
+					: leftwards
+						? 'Previous page'
+						: 'Next page'}
+			>
+				{#if scrolling}<ChevronDown size={22} />{:else}<ChevronRight size={22} />{/if}
+			</button>
+		</footer>
+	</div>
 </div>
 
 <AnnotationList

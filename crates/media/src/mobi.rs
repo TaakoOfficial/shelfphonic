@@ -100,6 +100,8 @@ fn parse(record: &[u8]) -> Result<(BookTags, Option<usize>), MediaError> {
                 103 => tags.description = text::html_to_text(&decode(data)),
                 104 => tags.isbn = text::isbn(&decode(data)),
                 105 if tags.genres.len() < 20 => tags.genres.extend(short(data)),
+                // Mobipocket's "Adult only" box. It names no age, so it counts as adults only.
+                117 if decode(data).trim().eq_ignore_ascii_case("yes") => tags.age_rating = Some(18),
                 106 => tags.published_year = text::year(&decode(data)),
                 113 | 504 => tags.asin = tags.asin.take().or_else(|| text::asin(&decode(data))),
                 201 => cover_offset = number(data, 0).filter(|o| *o != NONE),
@@ -206,6 +208,16 @@ mod tests {
         // Without an updated title the full name stands.
         let file = book(&[&header(&[], "Plain")]);
         assert_eq!(read(file.path()).unwrap().tags.title.as_deref(), Some("Plain"));
+    }
+
+    #[test]
+    fn only_the_adult_mark_rates_a_book() {
+        for (mark, age) in [(&b"yes"[..], Some(18)), (b"no", None), (b"", None)] {
+            let file = book(&[&header(&[(117, mark)], "T")]);
+            assert_eq!(read(file.path()).unwrap().tags.age_rating, age);
+        }
+        let file = book(&[&header(&[], "T")]);
+        assert_eq!(read(file.path()).unwrap().tags.age_rating, None);
     }
 
     #[test]

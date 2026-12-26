@@ -13,6 +13,7 @@ import {
 	type Span,
 	type Words
 } from './anchor.ts';
+import type { Stage } from './narrator.svelte.ts';
 import { parseChapter, rebuild, safeRules, stylesOf } from './sanitize.ts';
 import { epubAt, epubFraction, type Place } from './position.ts';
 import type { Flow, Margins } from './settings.svelte.ts';
@@ -72,6 +73,10 @@ const BASE = `
 	reader-mark[data-colour='blue'] { background: var(--mark-blue); }
 	reader-mark[data-colour='pink'] { background: var(--mark-pink); }
 	reader-mark[data-noted] { border-bottom: 2px dotted currentColor; }
+	[data-clip] { cursor: pointer; }
+	/* What is being read aloud. */
+	[data-narrated] { background: var(--narrated) !important; outline: 2px solid var(--link);
+		outline-offset: 1px; }
 `;
 
 /** A passage chosen in the book, ready to be highlighted. */
@@ -96,7 +101,7 @@ interface Loaded {
 	sheet: CSSStyleSheet;
 }
 
-export class EpubView {
+export class EpubView implements Stage {
 	chapter = $state(0);
 	page = $state(0);
 	pages = $state(1);
@@ -144,6 +149,16 @@ export class EpubView {
 	#fonts = new Map<string, Promise<void>>();
 	#onmove: (place: Place) => void;
 	#onpaint: (result: Painted) => void;
+	/** The latest going somewhere, which may still be fetching. */
+	#arriving: Promise<void> = Promise.resolve();
+	/** The person moved through the book themselves. */
+	wandered: () => void = () => {};
+	/** The elements of each chapter that can be played from. */
+	// Nothing on screen follows this.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	#offers = new Map<number, Set<string>>();
+	/** What is being read aloud. */
+	#spoken: { chapter: number; anchor: string } | null = null;
 
 	constructor(
 		frame: HTMLIFrameElement,
@@ -268,7 +283,18 @@ export class EpubView {
 		this.#place({ offset: this.#offset });
 	}
 
-	async goTo(chapter: number, target: Target, moved = false, again = false) {
+	goTo(chapter: number, target: Target, moved = false, again = false): Promise<void> {
+		// Said at once: what follows the voice must not pull the page back while this loads.
+		if (moved) this.wandered();
+		return (this.#arriving = this.#goTo(chapter, target, moved, again));
+	}
+
+	/** Resolves once the latest place asked for is on screen. */
+	settled(): Promise<void> {
+		return this.#arriving;
+	}
+
+	async #goTo(chapter: number, target: Target, moved: boolean, again: boolean) {
 		const turn = ++this.#turn;
 		const at = Math.min(Math.max(chapter, 0), this.#book.chapters.length - 1);
 		this.#asked = { chapter: at, target, moved };
@@ -303,6 +329,7 @@ export class EpubView {
 			this.#loaded = made.filter((l) => l !== null);
 			this.#adopt();
 			this.#view.replaceChildren(...this.#loaded.map((l) => l.holder));
+			for (const loaded of this.#loaded) this.#dress(loaded);
 			this.#holder.style.transform = '';
 			this.chapter = at;
 			this.#measure();
@@ -600,6 +627,121 @@ export class EpubView {
 		return failed ? 'failed' : 'missing';
 	}
 
+	/** The character of the chapter on screen that the screen begins with. */
+	get offset(): number {
+		return this.#offset;
+	}
+
+	offer(chapter: number, anchors: string[]) {
+		const before = this.#offers.get(chapter);
+		if (before?.size === anchors.length && anchors.every((a) => before.has(a))) return;
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		this.#offers.set(chapter, new Set(anchors));
+		for (const loaded of this.#loaded) this.#dress(loaded);
+	}
+
+	hush() {
+		this.#offers.clear();
+		this.#spoken = null;
+		for (const loaded of this.#loaded) this.#dress(loaded);
+	}
+
+	/** Marks what can be played, and what is playing, in a chapter as it is now. */
+	#dress({ chapter, holder }: Loaded) {
+		for (const element of holder.querySelectorAll<HTMLElement>('[data-clip]')) {
+			delete element.dataset.clip;
+			delete element.dataset.narrated;
+			element.removeAttribute('aria-current');
+		}
+		const anchors = this.#offers.get(chapter);
+		if (!anchors?.size) return;
+		for (const element of holder.querySelectorAll<HTMLElement>('[id]')) {
+			if (!anchors.has(element.id)) continue;
+			element.dataset.clip = element.id;
+			if (this.#spoken?.chapter === chapter && this.#spoken.anchor === element.id) {
+				this.#light(element);
+			}
+		}
+	}
+
+	#light(element: HTMLElement) {
+		element.dataset.narrated = '';
+		element.setAttribute('aria-current', 'true');
+	}
+
+	async show(chapter: number): Promise<boolean> {
+		const there = this.#loaded.some((l) => l.chapter === chapter);
+		if (there && !this.error && (this.#flow === 'scroll' || chapter === this.chapter)) return true;
+		await this.goTo(chapter, { start: true });
+		return !this.error;
+	}
+
+	spans(chapter: number, anchors: string[]): Map<string, Span> {
+		// Built and thrown away here; nothing follows it.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const found = new Map<string, Span>();
+		const holder = this.#loaded.find((l) => l.chapter === chapter)?.holder;
+		if (!holder) return found;
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const wanted = new Set(anchors);
+		const walker = this.#document.createTreeWalker(
+			holder,
+			NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT
+		);
+		let at = 0;
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			if (node.nodeType === Node.TEXT_NODE) at += (node as Text).length;
+			else if (wanted.has((node as Element).id)) {
+				found.set((node as Element).id, { start: at, end: at + node.textContent!.length });
+			}
+		}
+		return found;
+	}
+
+	speak(chapter: number, anchor: string | null, follow: boolean) {
+		const current = this.#view.querySelector<HTMLElement>('[data-narrated]');
+		if (current) {
+			delete current.dataset.narrated;
+			current.removeAttribute('aria-current');
+		}
+		this.#spoken = anchor === null ? null : { chapter, anchor };
+		const loaded = this.#loaded.find((l) => l.chapter === chapter);
+		if (!loaded || this.loading || (this.#flow === 'paged' && chapter !== this.chapter))
+			return null;
+		const element = anchor === null ? loaded.holder : this.#element(loaded.holder, anchor);
+		if (!element) return null;
+		if (anchor !== null) this.#light(element);
+		let start = 0;
+		if (anchor !== null) {
+			const before = this.#document.createRange();
+			before.setStart(loaded.holder, 0);
+			before.setEndBefore(element);
+			start = before.toString().length;
+		}
+		let turned = false;
+		const rects = Array.from(element.getClientRects());
+		const first = rects[0];
+		if (follow && first && this.#flow === 'paged') {
+			// A sentence that began on the page before is left where it can be seen.
+			if (!rects.some((rect) => this.#column(rect) === this.page)) {
+				this.#show(this.#column(first));
+				turned = true;
+			}
+			this.#offset = this.#column(first) === this.page ? start : this.#offsetOfPage(this.page);
+		} else if (follow && first) {
+			const view = this.#view.getBoundingClientRect();
+			if (!rects.some((rect) => rect.top >= view.top - 1 && rect.bottom <= view.bottom + 1)) {
+				this.#view.scrollTop += first.top - view.top - view.height / 4;
+				this.#settled = this.#view.scrollTop;
+				this.#read();
+				turned = true;
+				void this.#extend();
+			}
+			this.#offset = this.chapter === chapter ? start : this.#offsetAtTop();
+		}
+		return { place: { location: `${chapter}:${start}`, fraction: this.fraction }, turned };
+	}
+
 	#turnTo(page: number) {
 		this.#show(page);
 		this.#offset = this.#offsetOfPage(this.page);
@@ -609,6 +751,7 @@ export class EpubView {
 	#report() {
 		clearTimeout(this.#saving);
 		this.#saving = undefined;
+		this.wandered();
 		this.#onmove({ location: `${this.chapter}:${this.#offset}`, fraction: this.fraction });
 	}
 
@@ -661,6 +804,7 @@ export class EpubView {
 				this.#settled = this.#view.scrollTop;
 				this.#read();
 				this.#offset = this.#offsetAtTop();
+				this.wandered();
 				clearTimeout(this.#saving);
 				this.#saving = setTimeout(() => this.#report(), RESTED);
 			}
@@ -714,6 +858,7 @@ export class EpubView {
 					}
 					this.#adopt();
 				});
+				this.#dress(made);
 				const result: Painted = { found: [], missing: [] };
 				this.#paintOne(made, result);
 				this.#onpaint(result);

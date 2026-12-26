@@ -2,14 +2,14 @@
 //! table of contents, and single entries. The files inside are passed on as they are; the
 //! reader must treat them as hostile.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::archive::{self, Archive};
-use crate::epub::{Package, attribute, find_opf, resolve};
+use crate::epub::{ManifestItem, Package, attribute, find_opf, resolve};
 use crate::text::clean;
 use crate::{MediaError, epub};
 
@@ -26,6 +26,8 @@ pub struct Chapter {
     pub path: String,
     /// Bytes, which is only used to weigh chapters against each other.
     pub size: u64,
+    /// It has a media overlay: a recording that reads it, with times.
+    pub narrated: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -61,15 +63,22 @@ pub fn outline(path: &Path) -> Result<Outline, MediaError> {
     let opf_path = find_opf(&container)?;
     let package = Package::parse(&archive::entry(&mut archive, &opf_path, epub::MAX_XML)?)?;
 
-    let by_id: HashMap<&str, &str> =
-        package.manifest.iter().map(|i| (i.id.as_str(), i.href.as_str())).collect();
+    let by_id: HashMap<&str, &ManifestItem> = package.manifest.iter().map(|i| (i.id.as_str(), i)).collect();
+    // Looked up once: a hostile manifest can be long, and so can its spine.
+    let overlays: HashSet<&str> = package
+        .manifest
+        .iter()
+        .filter(|i| i.media_type == "application/smil+xml")
+        .filter(|i| resolve(&opf_path, &i.href).is_some_and(|name| archive.index_for_name(&name).is_some()))
+        .map(|i| i.id.as_str())
+        .collect();
     let mut chapters = Vec::new();
     for idref in package.spine.iter().take(MAX_CHAPTERS) {
-        let Some(name) = by_id.get(idref.as_str()).and_then(|href| resolve(&opf_path, href)) else {
-            continue;
-        };
+        let Some(item) = by_id.get(idref.as_str()) else { continue };
+        let Some(name) = resolve(&opf_path, &item.href) else { continue };
         if let Ok(file) = archive.by_name(&name) {
-            chapters.push(Chapter { size: file.size().min(MAX_TEXT), path: name });
+            let narrated = overlays.contains(item.overlay.as_str());
+            chapters.push(Chapter { size: file.size().min(MAX_TEXT), path: name, narrated });
         }
     }
     if chapters.is_empty() {
@@ -135,7 +144,7 @@ pub fn resource(path: &Path, name: &str) -> Result<Option<Resource>, MediaError>
 
 /// Books locked by their seller stay locked. Scrambled fonts are not a lock: the reader
 /// uses its own.
-fn refuse_protected(archive: &mut Archive) -> Result<(), MediaError> {
+pub(crate) fn refuse_protected(archive: &mut Archive) -> Result<(), MediaError> {
     if archive.index_for_name("META-INF/encryption.xml").is_none() {
         return Ok(());
     }
@@ -313,6 +322,27 @@ mod tests {
         let paths: Vec<_> = outline.chapters.iter().map(|c| c.path.as_str()).collect();
         assert_eq!(paths, ["O/text/a.xhtml", "O/text/b.xhtml"]);
         assert_eq!(outline.contents, [heading("One & only", 0, None, 0), heading("Two", 1, Some("s2"), 1)]);
+    }
+
+    #[test]
+    fn chapters_with_an_overlay_are_marked() {
+        let opf = OPF
+            .replace(r#"href="text/a.xhtml""#, r#"href="text/a.xhtml" media-overlay="am""#)
+            .replace(r#"href="text/b.xhtml""#, r#"href="text/b.xhtml" media-overlay="bm""#)
+            .replace(
+                "</manifest>",
+                r#"<item id="am" href="a.smil" media-type="application/smil+xml"/>
+                   <item id="bm" href="gone.smil" media-type="application/smil+xml"/></manifest>"#,
+            );
+        let file = epub(&[
+            ("META-INF/container.xml", CONTAINER.as_bytes()),
+            ("O/book.opf", opf.as_bytes()),
+            ("O/text/a.xhtml", b"<html/>"),
+            ("O/text/b.xhtml", b"<html/>"),
+            ("O/a.smil", b"<smil/>"),
+        ]);
+        let chapters = outline(file.path()).unwrap().chapters;
+        assert_eq!(chapters.iter().map(|c| c.narrated).collect::<Vec<_>>(), [true, false]);
     }
 
     #[test]

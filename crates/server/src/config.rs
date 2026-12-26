@@ -181,6 +181,20 @@ pub struct Config {
     )]
     pub openlibrary_covers_url: String,
 
+    /// The German National Library's search service, asked once an administrator has turned
+    /// it on. Changed only to use a stand-in for testing.
+    #[arg(
+        long,
+        env = "SHELFPHONIC_DNB_URL",
+        default_value = "https://services.dnb.de/sru/dnb",
+        global = true
+    )]
+    pub dnb_url: String,
+
+    /// The Library of Congress catalogue's search service, likewise.
+    #[arg(long, env = "SHELFPHONIC_LOC_URL", default_value = "https://lx2.loc.gov/sru/lcdb", global = true)]
+    pub loc_url: String,
+
     /// The Project Gutenberg mirror that books and the catalogue are fetched from, once an
     /// administrator has turned that source on. Its main site does not allow automated use.
     #[arg(

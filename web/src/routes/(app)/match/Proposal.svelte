@@ -6,13 +6,18 @@
 	interface Props {
 		item: MatchItem;
 		enabled: boolean;
+		/** What was asked. */
+		source: string;
+		/** Whether the source's year is that of an edition, not of first publication. */
+		editionYear: boolean;
 		busy: boolean;
 		selected: SvelteSet<string>;
 		choices: SvelteMap<string, string[]>;
 		onaccept: (fields: LookupField[]) => void;
 		onskip: () => void;
 	}
-	let { item, enabled, busy, selected, choices, onaccept, onskip }: Props = $props();
+	let { item, enabled, source, editionYear, busy, selected, choices, onaccept, onskip }: Props =
+		$props();
 
 	const LABELS: Record<LookupField, string> = {
 		title: 'Title',
@@ -27,7 +32,10 @@
 	/** Only gaps are ticked until the person says otherwise. */
 	const take = $derived(
 		choices.get(item.work_id) ??
-			item.changes.filter((c) => !c.current && !c.edited).map((c) => c.field)
+			item.changes
+				.filter((c) => !c.current && !c.edited)
+				.filter((c) => !editionYear || c.field !== 'published_year')
+				.map((c) => c.field)
 	);
 	const taken = $derived(
 		item.changes.filter((c) => !c.edited && take.includes(c.field)).map((c) => c.field)
@@ -39,6 +47,10 @@
 		if (on) selected.add(item.work_id);
 		else selected.delete(item.work_id);
 	}
+	const picture = $derived(
+		item.match_cover_url ??
+			(item.match_cover_id ? `/api/v1/metadata/covers/${item.match_cover_id}` : null)
+	);
 	const found = $derived(
 		[item.match_title, item.match_authors.join('; '), item.match_year].filter(Boolean).join(', ')
 	);
@@ -70,6 +82,12 @@
 					</span>
 					{found}
 				</p>
+				{#if item.match_age_rating != null}
+					<p class="mt-1 text-sm text-soft">
+						It says age {item.match_age_rating} and up. An administrator decides about that in Settings,
+						under Libraries.
+					</p>
+				{/if}
 			{/if}
 			{#if item.note}<p class="mt-1 text-sm text-soft">{item.note}</p>{/if}
 			{#if item.state === 'skipped'}<p class="mt-1 text-sm text-soft">You skipped it.</p>{/if}
@@ -79,7 +97,8 @@
 	{#if item.state === 'proposed'}
 		<details class="mt-3" bind:open>
 			<summary class="button w-fit cursor-pointer">
-				Compare and choose<span class="sr-only"> {item.title}</span>
+				<!-- The space is outside: Svelte drops it at the start of an element. -->
+				Compare and choose <span class="sr-only">{item.title}</span>
 			</summary>
 			{#if open}
 				<form
@@ -100,7 +119,11 @@
 										onchange={(e) => tick(change.field, e.currentTarget.checked)}
 									/>
 									<span class="min-w-0 flex-1 break-words">
-										<span class="font-medium">{LABELS[change.field]}</span>
+										<span class="font-medium">
+											{change.field === 'published_year' && editionYear
+												? 'Year of edition'
+												: LABELS[change.field]}
+										</span>
 										{#if change.edited}
 											<span class="text-sm text-warn"> Edited by hand, so it is kept</span>
 										{/if}
@@ -114,10 +137,10 @@
 										{/if}
 									</span>
 								</label>
-								{#if change.field === 'cover' && item.match_cover_id && enabled}
+								{#if change.field === 'cover' && picture && enabled}
 									<img
-										src="/api/v1/metadata/covers/{item.match_cover_id}"
-										alt="Cover found on Open Library"
+										src={picture}
+										alt="Cover found by {source}"
 										class="mt-3 ml-7 aspect-2/3 w-28 rounded-md bg-raised object-cover"
 									/>
 								{/if}
@@ -135,7 +158,7 @@
 		</details>
 		{#if !open}
 			<button class="button mt-2" onclick={onskip} disabled={busy}>
-				Skip<span class="sr-only"> {item.title}</span>
+				Skip <span class="sr-only">{item.title}</span>
 			</button>
 		{/if}
 	{/if}

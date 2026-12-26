@@ -158,6 +158,11 @@ async fn other_libraries_are_invisible() {
     get(format!("/works/{hidden}/cover")).await.fails(404, "cover_not_found");
     get(format!("/files/{file}/content")).await.fails(404, "file_not_found");
     get(format!("/files/{file}/stream")).await.fails(404, "file_not_found");
+    for part in ["narration", "audio"] {
+        let path =
+            format!("/editions/{}/book/{part}?path=x.mp3", book["editions"][0]["id"].as_str().unwrap());
+        get(path).await.fails(404, "edition_not_found");
+    }
     let edition = format!("/editions/{}/progress", book["editions"][0]["id"].as_str().unwrap());
     get(edition.clone()).await.fails(404, "edition_not_found");
     let report = Some(json!({ "position_ms": 1 }));

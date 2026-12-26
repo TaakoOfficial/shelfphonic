@@ -54,8 +54,9 @@ Streams:
 Ratings:
 
 - Podcasts have no age rating and are not affected.
-- Nothing is looked up online. FB2, MOBI and PDF files are not read for a rating. Books already in a
-  library stay unrated until a full scan reads their files again, or someone rates them.
+- Ages from online sources are only suggestions for an administrator, and of files only MOBI and
+  AZW3 were added, for their adults-only mark ([ADR 0049](0049-lookup-sources.md)). Books already in
+  a library stay unrated until a scan reads their files again, or someone rates them.
 - The names and descriptions of collections stay visible when all their books are hidden.
 
 Expiry:

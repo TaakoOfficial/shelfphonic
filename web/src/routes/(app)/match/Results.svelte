@@ -9,11 +9,13 @@
 
 	interface Props {
 		run: MatchRun;
+		/** What was asked. */
+		source: string;
 		enabled: boolean;
 		/** Called after a decision, to bring the counts up to date. */
 		onchange: () => Promise<void>;
 	}
-	let { run, enabled, onchange }: Props = $props();
+	let { run, source, enabled, onchange }: Props = $props();
 
 	type Show = 'review' | 'applied' | 'rest';
 	let show = $state<Show>('review');
@@ -145,6 +147,8 @@
 				<Proposal
 					{item}
 					{enabled}
+					{source}
+					editionYear={run.source === 'dnb' || run.source === 'loc'}
 					{selected}
 					{choices}
 					busy={deciding.busy}

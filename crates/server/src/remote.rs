@@ -15,6 +15,7 @@ use sqlx::FromRow;
 use tokio::sync::Mutex;
 
 use crate::config::Config;
+use crate::plugins::{PluginStorage, Plugins};
 use crate::secrets::Secrets;
 
 const LOST_KEYS: &str = "the stored keys for this bucket can't be read; enter them again";
@@ -24,6 +25,7 @@ pub struct Remotes {
     cache: Arc<Cache>,
     outbound: Outbound,
     secrets: Secrets,
+    plugins: Arc<Plugins>,
     /// Providers in use, by location.
     open: Mutex<HashMap<String, Open>>,
 }
@@ -55,11 +57,12 @@ struct Row {
 }
 
 impl Remotes {
-    pub fn new(config: &Config) -> anyhow::Result<Self> {
+    pub fn new(config: &Config, plugins: Arc<Plugins>) -> anyhow::Result<Self> {
         Ok(Self {
             cache: Arc::new(Cache::new(config.cache_dir(), config.cache_mb.saturating_mul(1024 * 1024))),
             outbound: Outbound::new(config.outbound_networks()?),
             secrets: Secrets::new(&config.secrets_key_path())?,
+            plugins,
             open: Mutex::default(),
         })
     }
@@ -110,6 +113,24 @@ impl Remotes {
         WebDavStorage::new(config, &self.outbound)
     }
 
+    /// A folder that a storage plugin offers.
+    pub fn plugin_folder(&self, plugin_id: &str, folder: &str) -> PluginStorage {
+        PluginStorage::new(self.plugins.clone(), plugin_id, folder)
+    }
+
+    /// Tries every folder of a plugin again at once, as when it has just been changed.
+    pub async fn wake_plugin(&self, pool: &Pool, plugin_id: &str) -> Result<(), sqlx::Error> {
+        let locations: Vec<String> =
+            db::query_scalar("SELECT location_id FROM plugin_locations WHERE plugin_id = ?")
+                .bind(plugin_id)
+                .fetch_all(pool)
+                .await?;
+        for location in locations {
+            self.wake(&location).await;
+        }
+        Ok(())
+    }
+
     /// The sign-in as it goes into the database.
     pub fn seal_login(&self, location_id: &str, config: &WebDavConfig) -> anyhow::Result<Vec<u8>> {
         let login = Login { username: config.username.clone(), password: config.password.clone() };
@@ -149,14 +170,23 @@ impl Remotes {
         let unavailable = |reason: String| StorageError::Unavailable(reason);
         match provider {
             "local" => Ok(Arc::new(LocalStorage::new(path))),
-            "s3" | "webdav" => {
+            "s3" | "webdav" | "plugin" => {
                 // Held while loading, so that `reload` can't be overtaken by old settings.
                 let mut open = self.open.lock().await;
                 if let Some(found) = open.get(location_id) {
                     return Ok(found.storage.clone());
                 }
                 let database = |e: sqlx::Error| unavailable(e.to_string());
-                let inner: Arc<dyn StorageProvider> = if provider == "s3" {
+                let inner: Arc<dyn StorageProvider> = if provider == "plugin" {
+                    let row: Option<(String, String)> =
+                        db::query_as("SELECT plugin_id, folder FROM plugin_locations WHERE location_id = ?")
+                            .bind(location_id)
+                            .fetch_optional(pool)
+                            .await
+                            .map_err(database)?;
+                    let (plugin_id, folder) = row.ok_or(StorageError::NotFound)?;
+                    Arc::new(self.plugin_folder(&plugin_id, &folder))
+                } else if provider == "s3" {
                     let config = self
                         .settings(pool, location_id)
                         .await

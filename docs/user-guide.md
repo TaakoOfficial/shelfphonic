@@ -129,21 +129,35 @@ under **Settings, Made files**, with the space it takes, and can delete it there
 
 ### Looking up details
 
-Shelfphonic can search [Open Library](https://openlibrary.org) for a book. This is off until an
-administrator turns it on under **Settings, Libraries**, because a search sends the book's title
-and author to an outside service.
+Shelfphonic can search for a book in three places. Each is off until an administrator turns it on
+under **Settings, Libraries**, because a search sends the book's title and author to an outside
+service.
 
-On **Edit details**, under **Look up details**, adjust the title and author if needed and search.
-Choose **Compare** on a result to see what differs: title, subtitle, authors, year first
-published, genres, description and cover. Empty fields are ticked for you; tick others to replace
-them. Fields you edited by hand are marked and never ticked for you. What you take is kept
+| Source | Good for | Covers | Age ratings |
+| --- | --- | --- | --- |
+| [Open Library](https://openlibrary.org) | Most books | Yes | No |
+| [Deutsche Nationalbibliothek](https://www.dnb.de) | German-language books | No | The publisher's recommended age |
+| [Library of Congress](https://catalog.loc.gov) | Books published in the United States | No | For some children's books |
+
+The two catalogues list editions, so their year is that of the earliest edition found, not
+necessarily of first publication, and is not ticked for you. The Library of Congress allows ten
+searches a minute, so it is slow.
+
+On **Edit details**, under **Look up details**, pick the source under **Look in** if there is more
+than one, adjust the title and author if needed and search. [Plugins](#plugins) that give details
+of books are listed there too, also while the three above are off. Choose **Compare** on a result
+to see what differs: title, subtitle, authors, year, genres, description and cover. Empty fields
+are ticked for you; tick others to replace them. Fields you edited by hand are marked and never ticked for you. What you take is kept
 through later scans, as if you had typed it.
 
 ### Looking up many books
 
 Open **Library** and choose **Look up many books** to do a whole library's books that lack a
 description, cover, year, genre or author. To choose books yourself, choose **Pick books**, tick
-them, then **Look up picked books**. Each book's title and first author are sent to Open Library.
+them, then **Look up picked books**. If there is more than one, choose the source under **Look in**:
+one that is turned on, or a plugin that may be asked about many books. Each book's title and first
+author are sent to it. One lookup uses one source. To try another on what was not found, discard
+the lookup when you are done and start a new one.
 
 Books are looked up one at a time, slowly, so that the service is not overloaded: allow a few
 seconds each, and at most 500 books in one go. You can leave the page; it carries on, also after
@@ -158,7 +172,19 @@ one. Nothing you edited by hand is ever changed, and your files are only read.
 **Use certain matches without asking** is off unless you tick it. A match is certain only when
 the title is the same (apart from capitals, accents and punctuation), it names exactly the same
 authors, spelled the same way, no other result fits as well, and it wasn't first published after
-the year your book gives. Such a match fills empty details; everything else waits for you.
+the year your book gives. Such a match fills empty details; everything else waits for you. A
+plugin's matches are never called certain or used without you: the box isn't offered for one.
+
+#### Suggested age ratings
+
+When a search or lookup of one of the two catalogues finds an age for a book with the same title
+and author, it is kept as a suggestion. Plugins don't suggest ages. It limits nothing until an administrator accepts it, under **Settings, Libraries** or
+on the book's **Edit details** page, where the source's own words are shown. Accepting rates the
+book and keeps scans from changing that. Lowering an existing rating asks first. Remember that a
+rating also shows the book to accounts whose limit allows that age but which don't see unrated
+books. **Dismiss** removes a suggestion until the source gives another age.
+
+The ages are publishers' and cataloguers' recommendations, not a check of what is in the book.
 
 You have one lookup at a time. Finish reviewing it, or choose **Discard this lookup**, before
 starting another. Books keep what was already applied.
@@ -363,6 +389,25 @@ above the player. **Hide video** keeps the sound going, and **Full screen** fill
 a feed offers both, the audio is taken. Video files are large: the download limits apply to them
 too. A browser that can't decode a video can't play it, because video is not converted. Phone apps are
 offered podcasts as a library of their own, but this has not been tried with any app.
+
+### Reading along
+
+Some EPUB books hold their own narration, with the time each sentence is read (EPUB 3 "media
+overlays"). Those have a **Read along** button, the headphones at the top. It opens a second bar
+with play and pause, previous and next sentence, a slider over the sentences of the chapter and the
+speed, which is the same one as for audiobooks. The sentence being read is highlighted, and the
+pages turn or the text scrolls with it, on into the following chapters. Chapters without narration
+are passed over.
+
+- **Play** starts from the page you are on. Press or tap any sentence to play from there.
+- Turn away while it plays and the text stays where you put it; **Back to the narration** returns.
+- By keyboard, the bar's buttons and slider work as usual, and the arrow keys and Page Up and
+  Page Down still turn pages.
+- Your place is saved as it reads, so you can carry on from the sentence on another device.
+
+Read along only ever uses timings the book itself holds. It can't line up an ordinary ebook with a
+separate audiobook. It needs a connection, also for a book kept on the device, and listening this
+way isn't counted in your statistics or reading time. Protected books stay closed.
 
 ## Without a connection
 
@@ -745,8 +790,9 @@ Under **Settings, People**, an account can also be given:
   search, series, authors, statistics, covers, files or apps. Books without a rating are hidden too,
   unless you allow them. Administrators can't be held to a rating, and podcasts have none.
 
-A book's age rating is read from an EPUB's or comic's own details where they give one, and audio
-tagged as explicit counts as 18. Set or correct it under **Edit details**. After updating, run a
+A book's age rating is read from an EPUB's or comic's own details where they give one; audio
+tagged as explicit, and MOBI or AZW3 books marked *Adult only*, count as 18. Online sources can
+[suggest one](#suggested-age-ratings). Set or correct it under **Edit details**. After updating, run a
 full scan so that books already in the library are read for ratings, and check what is left
 unrated. [ADR 0037](decisions/0037-account-limits.md) says what these limits can't do.
 
@@ -834,15 +880,19 @@ plugin that fails five times in a row is left alone for a while; **Send test** t
 
 | Kind | Where it appears |
 | --- | --- |
-| Details of books | **Look in**, under *Look up details* when editing a book. Not in looking up many books. |
+| Details of books | **Look in**, under *Look up details* when editing a book. If it may, also **Look in**, under *Look up many books*; its matches always wait for you to look at them. No online source needs to be on. |
+| Storage | **Settings, Libraries**: *From a storage plugin* when adding a library, or *Add a folder from a storage plugin* under a library's options. |
 | Source of books | **Add books**, beside the other sources, for those who may add free books. Give the library a folder for added books under **Settings, Content sources**, as for [free books](#adding-free-books). |
 | Notifications | Nothing to do: it is told as things happen. |
-| Automation | **Run now**, or by itself. All it can do is have a library scanned. |
+| Automation | **Run now**, or by itself. As far as you approved it, it can have a library scanned (once in ten minutes), the podcast feeds read again (once an hour) and the database backed up on the server (once a day). |
 | Export | **Download**, on its card: the titles, authors, series, years and formats of your books, in the plugin's format. |
 | Import | **Import a list of books**, on its card: choose a file, see which of its books are here, and make a playlist of them. |
 
-Plugins can't add a kind of storage. For storage the server doesn't speak to, something such as
-`rclone serve` can offer it as [WebDAV](#files-on-a-webdav-server) or S3.
+Books on a storage plugin behave like books on a [WebDAV server](#files-on-a-webdav-server):
+files are read as needed, copies are kept on disk, and while the plugin can't be reached the books
+are kept, not marked missing. The server never writes to it. A plugin that holds a library can't
+be removed until that folder or library is. Backups hold which plugin and folder a library uses,
+not the files. A storage plugin sees which files you read, and when.
 
 To try one, or write your own, see the [example plugin](../examples/plugins/shelf-folder) and the
 [author guide](development/plugins.md).

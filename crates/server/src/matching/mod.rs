@@ -19,12 +19,12 @@ use crate::catalog::edit::{self, WorkPatch};
 use crate::catalog::{self, Cover, WorkDetail};
 use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
-use crate::metadata::Match;
+use crate::metadata::{Match, Source};
 
-pub use confidence::{same_person, title_key};
+pub use confidence::{Known, same_person, suggested_age, title_key};
 pub use worker::work;
 
-/// The most books one run takes. Open Library asks not to be used for bulk copying.
+/// The most books one run takes. The sources ask not to be used for bulk copying.
 pub const MOST_BOOKS: usize = 500;
 const PAGE: i64 = 20;
 
@@ -105,6 +105,16 @@ const EVERY_FIELD: [LookupField; 7] = [
 struct Proposal {
     found: Match,
     description: Option<String>,
+    /// How a plugin names the match whose cover it has. Open Library names covers by number,
+    /// in `found`.
+    #[serde(default)]
+    cover_ref: Option<String>,
+}
+
+impl Proposal {
+    fn has_cover(&self) -> bool {
+        self.found.cover_id.is_some() || self.cover_ref.is_some()
+    }
 }
 
 #[derive(Debug, Default, Serialize, ToSchema)]
@@ -123,6 +133,12 @@ pub struct MatchCounts {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MatchRun {
+    /// Where this run looks books up: a built-in source's id, or a metadata plugin's.
+    pub source: String,
+    /// What the source is called. Absent for a plugin that has been removed.
+    pub source_name: Option<String>,
+    /// Whether the source is a plugin.
+    pub plugin: bool,
     pub state: RunState,
     pub apply_confident: bool,
     /// Why nothing is being asked for the moment.
@@ -136,7 +152,7 @@ pub struct MatchChange {
     pub field: LookupField,
     /// What the book says now. Absent when it says nothing.
     pub current: Option<String>,
-    /// What Open Library says. Empty for a cover.
+    /// What the source says. Empty for a cover.
     pub found: String,
     /// Edited by hand, so never changed from here.
     pub edited: bool,
@@ -156,8 +172,13 @@ pub struct MatchItem {
     pub match_title: Option<String>,
     pub match_authors: Vec<String>,
     pub match_year: Option<i64>,
+    /// The youngest age the source gives for the book. An administrator decides about it
+    /// apart from the rest.
+    pub match_age_rating: Option<i64>,
     /// Ask `/metadata/covers/{match_cover_id}` to see it.
     pub match_cover_id: Option<u64>,
+    /// Where to see a cover a plugin has.
+    pub match_cover_url: Option<String>,
     /// What differs, for a proposal.
     pub changes: Vec<MatchChange>,
 }
@@ -246,6 +267,7 @@ pub async fn start(
     viewer: &Viewer,
     books: Books,
     apply_confident: bool,
+    source: &str,
 ) -> Result<()> {
     let books = match books {
         Books::These(ids) => {
@@ -278,13 +300,14 @@ pub async fn start(
     db::query("DELETE FROM match_runs WHERE user_id = ?").bind(&viewer.user_id).execute(&mut *tx).await?;
     let run = new_id();
     db::query(
-        "INSERT INTO match_runs (id, user_id, state, apply_confident, created_at)
-         VALUES (?, ?, 'looking', ?, ?)",
+        "INSERT INTO match_runs (id, user_id, state, apply_confident, created_at, source)
+         VALUES (?, ?, 'looking', ?, ?, ?)",
     )
     .bind(&run)
     .bind(&viewer.user_id)
     .bind(apply_confident)
     .bind(now_ms())
+    .bind(source)
     .execute(&mut *tx)
     .await?;
     db::query(
@@ -300,21 +323,35 @@ pub async fn start(
     Ok(())
 }
 
+/// Where the person's run looks, or Open Library when they have none.
+pub async fn source_of(db: &Db, viewer: &Viewer) -> Result<String> {
+    let source: Option<String> = db::query_scalar("SELECT source FROM match_runs WHERE user_id = ?")
+        .bind(&viewer.user_id)
+        .fetch_optional(&db.read)
+        .await?;
+    Ok(source.unwrap_or_else(|| Source::default().id().to_owned()))
+}
+
 /// The person's run, if they have one.
 pub async fn current(db: &Db, viewer: &Viewer) -> Result<Option<MatchRun>> {
     #[derive(FromRow)]
     struct Row {
         id: String,
+        source: String,
         state: RunState,
         apply_confident: bool,
         note: Option<String>,
         created_at: i64,
+        plugin_manifest: Option<String>,
     }
-    let row: Option<Row> =
-        db::query_as("SELECT id, state, apply_confident, note, created_at FROM match_runs WHERE user_id = ?")
-            .bind(&viewer.user_id)
-            .fetch_optional(&db.read)
-            .await?;
+    let row: Option<Row> = db::query_as(
+        "SELECT r.id, r.state, r.apply_confident, r.note, r.created_at, r.source,
+                p.manifest AS plugin_manifest
+         FROM match_runs r LEFT JOIN plugins p ON p.id = r.source WHERE r.user_id = ?",
+    )
+    .bind(&viewer.user_id)
+    .fetch_optional(&db.read)
+    .await?;
     let Some(row) = row else { return Ok(None) };
     let tally: Vec<(ItemState, i64, i64)> = db::query_as(
         "SELECT state, COUNT(*), COUNT(cover_id) FROM match_items WHERE run_id = ? GROUP BY state",
@@ -335,7 +372,19 @@ pub async fn current(db: &Db, viewer: &Viewer) -> Result<Option<MatchRun>> {
             ItemState::Failed => &mut counts.failed,
         } += number;
     }
+    let built_in = Source::from_id(&row.source);
+    let source_name = match built_in {
+        Some(source) => Some(source.name().to_owned()),
+        // The plugin's name is inside its description.
+        None => row.plugin_manifest.and_then(|manifest| {
+            let manifest: serde_json::Value = serde_json::from_str(&manifest).ok()?;
+            manifest.get("name")?.as_str().map(str::to_owned)
+        }),
+    };
     Ok(Some(MatchRun {
+        plugin: built_in.is_none(),
+        source_name,
+        source: row.source,
         state: row.state,
         apply_confident: row.apply_confident,
         note: row.note,
@@ -373,7 +422,7 @@ fn changes(work: &WorkDetail, proposal: &Proposal) -> Vec<MatchChange> {
                 LookupField::Description => (work.description.clone(), proposal.description.clone()),
                 LookupField::Cover => (
                     summary.cover.as_ref().map(|_| "A cover".to_owned()),
-                    found.cover_id.map(|_| String::new()),
+                    proposal.has_cover().then(String::new),
                 ),
             };
             let current = current.filter(|c| !c.is_empty());
@@ -386,9 +435,15 @@ fn changes(work: &WorkDetail, proposal: &Proposal) -> Vec<MatchChange> {
         .collect()
 }
 
-/// What can be filled in without replacing anything.
-fn gaps(work: &WorkDetail, proposal: &Proposal) -> Vec<LookupField> {
-    changes(work, proposal).iter().filter(|c| c.current.is_none() && !c.edited).map(|c| c.field).collect()
+/// What can be filled in without replacing anything. `source` is the run's.
+fn gaps(work: &WorkDetail, proposal: &Proposal, source: &str) -> Vec<LookupField> {
+    // A library catalogue's year is that of an edition, not of the first one.
+    let first = !matches!(Source::from_id(source), Some(Source::Dnb | Source::Loc));
+    changes(work, proposal)
+        .iter()
+        .filter(|c| c.current.is_none() && !c.edited && (first || c.field != LookupField::PublishedYear))
+        .map(|c| c.field)
+        .collect()
 }
 
 fn patch(proposal: &Proposal, fields: &[LookupField]) -> WorkPatch {
@@ -417,17 +472,23 @@ async fn apply(
     only_gaps: bool,
 ) -> Result<()> {
     edit::fill_work(db, viewer, work_id, patch(proposal, fields), only_gaps).await?;
+    let wanted = fields.contains(&LookupField::Cover);
+    let cover_ref = proposal.cover_ref.as_deref().filter(|_| wanted);
+    // A cover waits while cover_id is set; for a plugin's it is 0 and cover_ref names it.
     let cover = proposal
         .found
         .cover_id
-        .filter(|_| fields.contains(&LookupField::Cover))
-        .and_then(|id| i64::try_from(id).ok());
+        .filter(|_| wanted)
+        .and_then(|id| i64::try_from(id).ok())
+        .or(cover_ref.map(|_| 0));
     db::query(
-        "UPDATE match_items SET state = 'applied', note = NULL, cover_id = ?, cover_replace = ?
+        "UPDATE match_items SET state = 'applied', note = NULL, cover_id = ?, cover_replace = ?,
+                cover_ref = ?
          WHERE run_id = ? AND work_id = ?",
     )
     .bind(cover)
     .bind(!only_gaps)
+    .bind(cover_ref)
     .bind(run)
     .bind(work_id)
     .execute(&db.write)
@@ -477,13 +538,14 @@ pub async fn accept_many(db: &Db, matching: &Matching, viewer: &Viewer, work_ids
     }
     let _applying = matching.applying.lock().await;
     let run = run_of(db, viewer).await?;
+    let source = source_of(db, viewer).await?;
     let mut taken = 0;
     for work_id in visible(db, viewer, work_ids).await? {
         // One decided elsewhere in the meantime is left as it is.
         let Ok(proposal) = proposal_of(db, &run, &work_id).await else { continue };
         // Deleted or moved out of sight since the list was made.
         let Ok(work) = catalog::get_work(&db.read, viewer, &work_id).await else { continue };
-        let fields = gaps(&work, &proposal);
+        let fields = gaps(&work, &proposal, &source);
         apply(db, viewer, &run, &work_id, &proposal, &fields, true).await?;
         taken += 1;
     }
@@ -534,6 +596,7 @@ pub async fn items(db: &Db, viewer: &Viewer, show: Show, page: i64) -> Result<Ma
         proposal: Option<String>,
     }
     let run = run_of(db, viewer).await?;
+    let source = source_of(db, viewer).await?;
     let page = page.clamp(1, 10_000);
     let filter = |query: &mut QueryBuilder| {
         query.push(" FROM match_items i JOIN works w ON w.id = i.work_id WHERE i.run_id = ");
@@ -557,8 +620,13 @@ pub async fn items(db: &Db, viewer: &Viewer, show: Show, page: i64) -> Result<Ma
             Some(proposal) if row.state == ItemState::Proposed => changes(&work, proposal),
             _ => vec![],
         };
+        let match_cover_url = proposal.as_ref().and_then(|p| p.cover_ref.as_deref()).map(|id| {
+            let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+            format!("/api/v1/metadata/plugins/{source}/cover?match_id={id}")
+        });
         let found = proposal.map(|p| p.found);
         items.push(MatchItem {
+            match_cover_url,
             work_id: row.work_id,
             state: row.state,
             confident: row.confident,
@@ -567,6 +635,7 @@ pub async fn items(db: &Db, viewer: &Viewer, show: Show, page: i64) -> Result<Ma
             match_title: found.as_ref().map(|f| f.title.clone()),
             match_authors: found.as_ref().map(|f| f.authors.clone()).unwrap_or_default(),
             match_year: found.as_ref().and_then(|f| f.published_year),
+            match_age_rating: found.as_ref().and_then(|f| f.age_rating),
             match_cover_id: found.as_ref().and_then(|f| f.cover_id),
             authors: work.summary.authors.into_iter().map(|a| a.name).collect(),
             title: work.summary.title,

@@ -59,8 +59,9 @@ account to run. Larger installations can keep the database in
 - Your own statistics: time listened, streaks, books finished, favourite authors and narrators,
   and [goals](docs/user-guide.md#goals) for books a year and reading or listening a day
 - Corrections that scans never undo, and that survive moving or renaming files
-- [Looking up details](docs/user-guide.md#looking-up-details) and covers on Open Library, for one
-  book or many, with your review before anything changes, off until you turn it on
+- [Looking up details](docs/user-guide.md#looking-up-details) on Open Library, the German National
+  Library and the Library of Congress, for one book or many, with your review before anything
+  changes, off until you turn them on
 - Accounts for the people you live with, each limited to the libraries you choose, and if you like
   to a [last day, a number of streams and an age rating](docs/user-guide.md#limits-on-an-account)
 - Scans that can be paused or cancelled, carry on after a restart, and never empty your
@@ -89,7 +90,8 @@ account to run. Larger installations can keep the database in
 - Signed [webhooks](docs/user-guide.md#webhooks) when books arrive, requests are made or answered,
   or a backup fails
 - [Plugins](docs/user-guide.md#plugins), run as separate services, for more sources of details and
-  books, notifications, automations and import or export formats, with permissions you approve
+  books, more kinds of storage, notifications, automations and import or export formats, with
+  permissions you approve
 - [Email](docs/user-guide.md#email), once an SMTP server is set up: send books to a Kindle or
   other e-reader, be told about answered requests and new episodes, and reset a forgotten password
 - [Scheduled database backups](docs/installation/README.md#scheduled-backups) with integrity
@@ -135,8 +137,7 @@ Before letting other computers reach it, read
   book until you look at it
 - Tested support for OPDS reading apps
 - Webhooks have only been tried against stand-in receivers, not real services. Nothing is formatted for a particular chat service.
-- Plugins can't add kinds of storage, and only the [example](examples/plugins/shelf-folder) has been
-  tried against the server
+- Only the [example plugin](examples/plugins/shelf-folder) has been tried against the server
 - Kobo's built-in sync ([why](docs/decisions/0021-koreader-sync.md#kobo)), and KOReader sync tried on
   a real device
 - Pages after the first in "solid" CBR comics of the older RAR 4 kind, pages in CB7 comics packed
@@ -151,9 +152,8 @@ Before letting other computers reach it, read
   Nextcloud and NAS servers are still untested.
 - Passkeys have only been tried with Chromium's virtual authenticator, and provider sign-in only
   against a test provider
-- Looking up details from providers other than Open Library. Looking up many books at once has
-  only been tried against stand-ins, not the real service.
-- Age ratings from online sources or from FB2, MOBI and PDF files, and ratings for podcasts
+- Looking up details, on any of the three sources, has in this server only been tried against
+  stand-ins, not the real services. There are no age ratings for podcasts
 - A sandbox for FFmpeg and pdftoppm on Windows and macOS
   ([what they get](docs/decisions/0024-media-tool-launcher.md#what-is-not-covered))
 - Tested offline copies in Safari, Firefox or on real phones, and downloads that carry on after the

@@ -53,6 +53,7 @@ shell access to the host is out of scope.
 | Reading across libraries | Catalog queries all take the caller's scope; covers and files included; 404 instead of 403 | Done |
 | Path traversal | Validated key type, then resolved-path containment check | Done |
 | Admin session used to read arbitrary host folders | Optional `SHELFPHONIC_MEDIA_ROOTS` allow-list | Done, opt-in |
+| A narrated book naming other files or addresses, or huge recordings | Overlay links must stay inside the archive; recordings are archive entries with an audio name, capped in size, unpacked no more than is sent; see [ADR 0048](../decisions/0048-read-along.md) | Done |
 | Decompression bomb in EPUB | Every entry read has a hard byte cap regardless of declared size; nothing is extracted to disk | Done |
 | Hostile or oversized backup to import | Administrators only; the upload and the database inside are each capped at 4 GB whatever size is declared; opened read-only with untrusted schema functions off | Done |
 | A backup drive or synced folder that others can read | Scheduled copies sent there are encrypted to a public key; the server holds no key that opens them; see [ADR 0025](../decisions/0025-scheduled-backups.md). Manual backups and the snapshots in the data folder are not encrypted | Done, opt-in |
@@ -146,7 +147,11 @@ shell access to the host is out of scope.
 | Audio jobs used to exhaust the server, or reach other books | *Edit book details* and access to the book, checked on each request; downloading also needs *Download files*; one worker, 20 jobs waiting, one per book, caps on length, output and stalls; duplicates reported only among books the viewer sees | Done, but see the accepted risk on space |
 | A plugin reaching the host's files, credentials or database | No plugin code runs in the server or is started by it. A plugin is a service asked over HTTP and given no path, key or access to the database; see [ADR 0044](../decisions/0044-plugins.md) | Done |
 | A plugin given more than it was approved for | Nothing is sent before an administrator approves the exact description shown; a closed list of permissions, checked at every request; asking for more removes the approval | Done |
-| A plugin's answers used to harm the server or its users | Caps on size, time, count and requests at once; text cleaned and shown as text; covers decoded and re-encoded; content files named by the server, their first bytes checked, and no address of the plugin's choosing fetched; the only action is a scan, limited and audited | Done |
+| A plugin's answers used to harm the server or its users | Caps on size, time, count and requests at once; text cleaned and shown as text; covers decoded and re-encoded; content files named by the server, their first bytes checked, and no address of the plugin's choosing fetched; actions are a scan, reading podcast feeds again and a database snapshot, each approved, rate limited across restarts and audited | Done |
+| A storage plugin naming files outside its folder, or sending other bytes than asked | Listed names must be valid relative keys, hidden ones are skipped, nothing is written under its names but hashed cache files; bodies are held to the length asked for and a wrong range is refused | Done |
+| A storage plugin that fails making books look deleted | A failed, broken-off, endless or partly unreadable listing marks nothing missing; a file is only gone while the folder still answers; off or unapproved counts as unavailable | Done |
+| A plugin used to send out the whole catalogue through bulk lookups | A separate permission, `metadata.match_many`; a run is started by an editor, over books they may see, at most 500; results are never applied without a person | Done |
+| A plugin filling the disk with backups or losing the administrator's | Once a day each; kept apart by name and pruned only among themselves | Done |
 | A plugin address used to reach the private network | The guarded client with its own allow list, no redirects, plain http only to listed addresses | Done |
 | Forged or replayed request to a plugin | HMAC-SHA-256 over time and body; the plugin has to check it | Done, plugin's part |
 | A failing or slow plugin holding up the server | Events are queued and never waited for; bounded queues; four requests at once; left alone after repeated failures | Done |
@@ -282,5 +287,8 @@ also allows the nodes' origins.
 - A plugin sees what its permissions cover and can send it anywhere. Approving one is trusting its
   author and whoever runs it. The server does not isolate the plugin's own process: run it as
   another user or in a container without the data and media folders.
-- Books from a content plugin join a library and are parsed like any other file.
+- Books from a content plugin join a library and are parsed like any other file, as are files on a
+  storage plugin, which can also change a file between two reads or report one as gone.
+- Events waiting for a plugin are stored in the database as they will be sent (titles and authors,
+  never who asked) until delivered or a day old.
 - What a plugin says when it fails is shown to whoever asked, so it could mislead them.

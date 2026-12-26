@@ -16,6 +16,7 @@ pub mod mobi;
 mod mobi_huff;
 pub mod mobi_pages;
 pub mod naming;
+pub mod overlay;
 pub mod pdf;
 pub mod pdf_cover;
 pub mod rating;

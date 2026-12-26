@@ -74,12 +74,22 @@ pub fn best(known: &Known, found: &[Match]) -> Option<usize> {
         .or_else(|| (!found.is_empty()).then_some(0))
 }
 
+/// The strictest age among the results that are this book, with the words it came from.
+pub fn suggested_age<'a>(known: &Known, found: &'a [Match]) -> Option<(i64, &'a str)> {
+    found
+        .iter()
+        .filter(|m| same_book(known, m))
+        .filter_map(|m| Some((m.age_rating?, m.age_statement.as_deref().unwrap_or_default())))
+        .max_by_key(|(age, _)| *age)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn found(title: &str, subtitle: Option<&str>, authors: &[&str], year: Option<i64>) -> Match {
         Match {
+            source: Default::default(),
             id: "OL1W".into(),
             title: title.into(),
             subtitle: subtitle.map(Into::into),
@@ -87,6 +97,9 @@ mod tests {
             published_year: year,
             genres: vec![],
             cover_id: None,
+            description: None,
+            age_rating: None,
+            age_statement: None,
         }
     }
 
@@ -110,6 +123,16 @@ mod tests {
         let twins = [exact, found("Frankenstein", None, &["Mary Shelley"], None)];
         assert_eq!(certain(&known, &twins), None);
         assert_eq!(best(&known, &twins), Some(0));
+    }
+
+    #[test]
+    fn an_age_is_suggested_only_from_the_same_book() {
+        let authors = vec!["Jane Austen".to_owned()];
+        let known = Known { title: "Emma", authors: &authors, ..Known::default() };
+        let aged = |title: &str, age| Match { age_rating: age, ..found(title, None, &["Jane Austen"], None) };
+        let results = [aged("Emma", Some(10)), aged("Emma", Some(12)), aged("Emma and I", Some(18))];
+        assert_eq!(suggested_age(&known, &results), Some((12, "")));
+        assert_eq!(suggested_age(&known, &[aged("Emma", None), aged("Other", Some(3))]), None);
     }
 
     #[test]

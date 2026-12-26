@@ -23,11 +23,14 @@ mod lists;
 mod management;
 mod matching;
 mod metadata;
+mod narration;
 mod oidc;
 mod passkeys;
+mod plugin_folders;
 mod plugins;
 mod podcasts;
 mod progress;
+mod ratings;
 mod reading;
 mod requests;
 mod session;
@@ -186,6 +189,7 @@ fn libraries(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(libraries::set_keys))
         .routes(routes!(webdav::add_webdav))
         .routes(routes!(webdav::set_login))
+        .routes(routes!(plugin_folders::add_plugin_folder))
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::purge_missing))
         .routes(routes!(system::list_jobs))
@@ -213,6 +217,9 @@ fn catalog(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(metadata::matches))
         .routes(routes!(metadata::match_detail))
         .routes(routes!(metadata::preview))
+        .routes(routes!(ratings::list))
+        .routes(routes!(ratings::accept))
+        .routes(routes!(ratings::dismiss))
         .routes(routes!(matching::status, matching::start, matching::discard))
         .routes(routes!(matching::items))
         .routes(routes!(matching::accept))
@@ -256,6 +263,8 @@ fn personal(api: OpenApiRouter<Shared>) -> OpenApiRouter<Shared> {
         .routes(routes!(reading::file))
         .routes(routes!(reading::resource))
         .routes(routes!(reading::page))
+        .routes(routes!(narration::narration))
+        .routes(routes!(narration::audio))
         .routes(routes!(annotations::all, annotations::add))
         .routes(routes!(annotations::everything))
         .routes(routes!(annotations::export))
@@ -432,6 +441,7 @@ mod tests {
             "made-files",
             "oidc",
             "plugins",
+            "rating-suggestions",
             "reading-time",
             "setup",
             "users",

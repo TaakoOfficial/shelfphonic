@@ -20,12 +20,17 @@ The price: whoever runs a plugin has to run a service, and isolating that servic
 container, no mount of the media or data folder) is their job. The server limits only what it
 spends and reveals.
 
-**Five kinds** of the six asked for: metadata, content, notifications, automation, and import or
-export (two kinds in a manifest). **Storage providers are left out.** S3 and WebDAV are already
-storage protocols that a separate process can speak, `rclone serve` among them, so much of what a
-storage plugin would be for works today. A protocol of our own would need streamed listings and
-ranged reads, a new form of `storage_locations` and a way for FFprobe to reach the files, and would
-be half a storage layer until all of that was done.
+**Kinds**: metadata, content, notifications, automation, import, export and storage.
+
+**Storage** was left out at first, since `rclone serve` can already offer much as WebDAV or S3.
+It is now one more `StorageProvider` behind the same circuit breaker and disk cache as WebDAV
+([ADR 0020](0020-webdav-and-resting-storage.md)), so scanning, playback and FFprobe needed nothing
+new. Three operations: `storage.stat`, `storage.list` (paged) and `storage.read` (ranged). Nothing
+is written. Listing errs towards "unknown": anything not listed whole is reported unreadable, and a
+missing file is believed only while the folder itself still answers. A plugin that is off or has
+lost approval is an outage, not an empty folder, and one that holds a library can't be removed.
+Requests are one call each with the usual signing; a scan of many files means many calls, which is
+the price of keeping one protocol.
 
 **Installing.** An administrator adds an address. The server reads `<address>/manifest`, checks it
 and stores it; nothing is sent to the plugin. The manifest names the form it is written in and the
@@ -36,6 +41,16 @@ The description is read again only when an administrator asks. One that asks for
 or kind loses its approval until it is given again; a different plugin id is refused; a stored
 setting whose type changed is dropped, so that a secret is never shown because a new description
 calls it text.
+
+**Actions** beyond a scan are those that are safe to repeat, bounded by something that already
+exists and undoable or harmless: reading the podcast feeds again (the queue that reads them one at
+a time, which then does what each show is already set to do) and taking a database snapshot (under
+its own name and retention, so it can't push out anyone else's). Left out: forgetting missing
+books, deleting and account changes (destructive), looking up many books (the run belongs to a
+person who reviews it) and downloads (content plugins have a permission-checked way already).
+
+**Events** are written to `plugin_deliveries` before anything is sent, as webhooks are, so a
+restart loses none; delivery is at least once. The limits on actions are kept in `plugin_actions`.
 
 **Permissions** are a closed list, and each names data or an action. A kind must ask for what it
 uses and may ask for nothing else. There is no permission for paths, files of the library, accounts,
@@ -52,12 +67,16 @@ The protocol is in [the author guide](../development/plugins.md).
 same paths as other outside data:
 
 - Metadata matches are compared and applied by a person through the ordinary edit. Covers are
-  decoded and re-encoded. They are offered for one book at a time, not to "look up many books".
+  decoded and re-encoded. In "look up many books" ([ADR 0023](0023-matching-many-books.md)) they
+  need `metadata.match_many`, its own permission because it sends far more than one search, and
+  are never applied as certain: a plugin decides what it returns, so the rule could be satisfied
+  by copying the question.
 - A content plugin is one more [content source](0019-content-sources.md), with its queue, limits,
   folders and permission. It serves the files itself; the server fetches no address it names, builds
   the file names and the extensions, and checks the first bytes.
-- An automation can ask for one thing, that a library be scanned, at most once in ten minutes for
-  each library. Each is in the audit log.
+- An automation can ask for a scan (once in ten minutes for each library), for the podcast feeds
+  (once an hour) and for a snapshot (once a day). Each needs its own permission and is in the
+  audit log.
 - An export is downloaded as an attachment. An import writes nothing: the person sees which books
   are here and makes a playlist through the ordinary API.
 
@@ -74,8 +93,7 @@ looking up details and adding books.
 ## Consequences
 
 A plugin sees whatever its permissions cover and can send it anywhere; approval is trust in its
-author and in whoever runs it. Events waiting, the ten-minute limit on scans and the rest after
-failures are in memory and reset on restart. An automation can't do more than ask for a scan:
-further actions are added as permissions of their own when there is a use for them. An error
+author and in whoever runs it. The rest after failures is in memory and resets on restart.
+Further actions are added as permissions of their own when there is a use for them. An error
 message a plugin sends is shown, cut to 200 characters, to whoever made the request. Changing the
 protocol means a new version beside version 1.

@@ -132,6 +132,29 @@ pub async fn edit_work(db: &Db, viewer: &Viewer, id: &str, patch: WorkPatch) -> 
     Ok(())
 }
 
+/// Gives a book the age a source suggested. Lowering the age a book has would show it to
+/// accounts that can't see it now, so that takes `allow_lower`, decided in the same
+/// transaction that writes.
+pub async fn rate_work(db: &Db, viewer: &Viewer, id: &str, age: i64, allow_lower: bool) -> Result<()> {
+    if viewer.rating_limit().is_some() {
+        return Err(AppError::forbidden());
+    }
+    let mut tx = db.write.begin().await?;
+    let library_id = library_of(&mut tx, viewer, id).await?;
+    let current: Option<i64> =
+        db::query_scalar("SELECT age_rating FROM works WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+    if !allow_lower && current.is_some_and(|current| age < current) {
+        return Err(AppError::conflict(
+            "rating_would_loosen",
+            "That is lower than the book's age rating, so more accounts would see it. Confirm to lower it.",
+        ));
+    }
+    let patch = WorkPatch { age_rating: Some(Some(age)), ..WorkPatch::default() };
+    write_work(&mut tx, &library_id, id, patch).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Copies what a lookup found into a book, deciding in the same transaction that writes.
 /// Fields edited by hand are never written; with `only_gaps`, nor are fields that already
 /// say something. What is written is locked like any edit.
@@ -430,6 +453,16 @@ pub async fn merge(db: &Db, viewer: &Viewer, target: &str, sources: &[String]) -
                  ELSE locked_fields END
              WHERE id = ?1",
         ))
+        .bind(target)
+        .bind(source)
+        .execute(&mut *tx)
+        .await?;
+        // Ages that sources gave for either book stay up for an administrator to decide.
+        db::query(
+            "INSERT INTO rating_suggestions (work_id, source, age, statement, dismissed, found_at)
+             SELECT ?1, source, age, statement, dismissed, found_at FROM rating_suggestions WHERE work_id = ?2
+             ON CONFLICT (work_id, source) DO NOTHING",
+        )
         .bind(target)
         .bind(source)
         .execute(&mut *tx)

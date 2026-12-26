@@ -8,6 +8,7 @@
 	import { ageLabel, AGES, names, splitNames } from '#lib/format.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
+	import RatingSuggestions from '#lib/components/RatingSuggestions.svelte';
 	import LookUp from './LookUp.svelte';
 
 	let { data } = $props();
@@ -81,6 +82,8 @@
 	};
 	/** Whoever is held to an age rating may not decide one. */
 	const mayRate = $derived(!session.user?.age_limited);
+	/** A search may bring a suggested age with it. */
+	let searches = $state(0);
 	const locked = $derived(work.locked_fields.filter((f) => mayRate || f !== 'age_rating'));
 	const unlocking = new Task();
 	const unlock = () =>
@@ -199,7 +202,17 @@
 		</div>
 	</form>
 
-	<LookUp {work} enabled={data.lookup.enabled} plugins={data.sources} onapplied={refresh} />
+	<LookUp
+		{work}
+		builtIn={data.lookup.sources.filter((s) => s.enabled)}
+		plugins={data.sources}
+		onapplied={refresh}
+		onsearched={() => (searches += 1)}
+	/>
+
+	{#if session.user?.role === 'admin'}
+		<RatingSuggestions workId={work.id} seen={searches} onaccepted={refresh} />
+	{/if}
 
 	{#if locked.length > 0}
 		<section class="mt-12 border-t border-line pt-6">

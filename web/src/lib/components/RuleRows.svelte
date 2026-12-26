@@ -85,5 +85,5 @@
 	{/each}
 </ul>
 <button type="button" class="button mt-3" onclick={() => conditions.push(condition())}>
-	Add a condition<span class="sr-only"> to {group}</span>
+	Add a condition <span class="sr-only">to {group}</span>
 </button>

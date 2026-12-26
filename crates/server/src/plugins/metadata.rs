@@ -7,7 +7,7 @@ use shelfphonic_media::cover::MAX_SOURCE_BYTES;
 use shelfphonic_media::text::html_to_text;
 use utoipa::ToSchema;
 
-use super::{CALL_WITHIN, Permission, Plugins, tidy};
+use super::{CALL_WITHIN, MAX_ANSWER, Permission, Plugins, tidy};
 use crate::error::{AppError, Result};
 
 const RESULTS: usize = 8;
@@ -18,6 +18,8 @@ const MAX_COVER: usize = MAX_SOURCE_BYTES as usize / 2;
 pub struct MetadataSource {
     pub id: String,
     pub name: String,
+    /// Whether it may be asked about many books in one lookup.
+    pub many: bool,
 }
 
 /// One book a plugin says might be the one searched for.
@@ -66,10 +68,14 @@ fn read(found: PluginMatch) -> Option<PluginMatch> {
 
 pub async fn providers(plugins: &Plugins) -> Result<Vec<MetadataSource>> {
     Ok(plugins
-        .holding(Permission::MetadataSearch)
+        .holding_where(|granted| granted.contains(&Permission::MetadataSearch))
         .await?
         .into_iter()
-        .map(|(id, manifest)| MetadataSource { id, name: manifest.name })
+        .map(|(id, manifest, granted)| MetadataSource {
+            id,
+            name: manifest.name,
+            many: granted.contains(&Permission::MetadataMatchMany),
+        })
         .collect())
 }
 
@@ -81,6 +87,50 @@ pub async fn search(
 ) -> Result<Vec<PluginMatch>> {
     let input = json!({ "title": title, "author": author });
     let found: Found = plugins.call(id, "metadata.search", Permission::MetadataSearch, input).await?;
+    Ok(found.matches.into_iter().filter_map(read).take(RESULTS).collect())
+}
+
+/// Why a lookup of many books got no answer about one of them.
+pub enum Unanswered {
+    /// The plugin is off or waits for an administrator. Nothing is wrong with the book.
+    NotReady(String),
+    /// It failed in a way that may pass.
+    Later(String),
+    /// The plugin has been removed.
+    Gone,
+    /// It refused or garbled this one.
+    Book(String),
+}
+
+/// As [`search`], for one book of many, which takes its own permission.
+pub async fn search_many(
+    plugins: &Plugins,
+    id: &str,
+    title: &str,
+    author: Option<&str>,
+) -> std::result::Result<Vec<PluginMatch>, Unanswered> {
+    if plugins.resting(id) {
+        return Err(Unanswered::NotReady(
+            "The plugin keeps failing, so it is left alone for a while.".into(),
+        ));
+    }
+    let input = json!({ "title": title, "author": author });
+    let operation = "metadata.search";
+    let prepared = plugins.prepare(id, operation, Some(Permission::MetadataMatchMany), input).await.map_err(
+        |error| match error.code() {
+            "plugin_not_found" => Unanswered::Gone,
+            _ => Unanswered::NotReady(error.to_string()),
+        },
+    )?;
+    let found: Found =
+        plugins.finish(id, operation, prepared, MAX_ANSWER, CALL_WITHIN).await.map_err(|error| {
+            // A wrong secret would otherwise fail every book in turn.
+            if error.again || matches!(error.status, Some(401 | 403)) {
+                Unanswered::Later(error.message)
+            } else {
+                Unanswered::Book(error.message)
+            }
+        })?;
     Ok(found.matches.into_iter().filter_map(read).take(RESULTS).collect())
 }
 

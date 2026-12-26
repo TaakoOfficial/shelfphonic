@@ -52,7 +52,7 @@ pub(crate) fn resolve(opf_path: &str, href: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn percent_decode(raw: &str) -> String {
+pub(crate) fn percent_decode(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -120,6 +120,8 @@ pub(crate) struct ManifestItem {
     pub(crate) href: String,
     pub(crate) media_type: String,
     pub(crate) properties: String,
+    /// The id of the media overlay that reads it, or "".
+    pub(crate) overlay: String,
 }
 
 #[derive(Debug, Default)]
@@ -160,6 +162,7 @@ impl Package {
                             href: attribute(&tag, "href").unwrap_or_default(),
                             media_type: attribute(&tag, "media-type").unwrap_or_default(),
                             properties: attribute(&tag, "properties").unwrap_or_default(),
+                            overlay: attribute(&tag, "media-overlay").unwrap_or_default(),
                         }),
                         _ if in_metadata => {
                             if name == "meta"
@@ -221,6 +224,14 @@ impl Package {
             }
             buffer.clear();
         }
+    }
+
+    /// The media overlay that reads an item, if the manifest has one for it.
+    pub(crate) fn overlay_of(&self, item: &ManifestItem) -> Option<&ManifestItem> {
+        if item.overlay.is_empty() {
+            return None;
+        }
+        self.manifest.iter().find(|i| i.id == item.overlay && i.media_type == "application/smil+xml")
     }
 
     fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Element> {

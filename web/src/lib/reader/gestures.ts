@@ -35,7 +35,8 @@ export function gestures(
 	function click(event: Event) {
 		const { clientX } = event as MouseEvent;
 		const element = event.target as Element;
-		if (swiped || element.closest('a, button, input, [role="link"], reader-mark')) return;
+		if (swiped || element.closest('a, button, input, [role="link"], reader-mark, [data-clip]'))
+			return;
 		if (document.getSelection()?.toString()) return;
 		const at = (clientX - (whole ? 0 : box.getBoundingClientRect().left)) / box.clientWidth;
 		if (at < 0.25) turn('left');

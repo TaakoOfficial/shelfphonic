@@ -83,6 +83,8 @@ fn taken(name: &str, prefix: &str) -> Option<i64> {
 
 /// Snapshots asked for through the management API, which are kept apart from scheduled ones.
 const ASKED: &str = "manual-";
+/// Snapshots a plugin asked for, counted apart again so that they never push out the others.
+const BY_PLUGIN: &str = "plugin-";
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub(crate) struct Snapshot {
@@ -102,7 +104,11 @@ pub(crate) async fn list(app: &App) -> anyhow::Result<Vec<Snapshot>> {
     let mut found = Vec::new();
     while let Some(entry) = files.next_entry().await? {
         let Ok(name) = entry.file_name().into_string() else { continue };
-        let Some(created_at) = timestamp(&name).or_else(|| taken(&name, ASKED)) else { continue };
+        let Some(created_at) =
+            timestamp(&name).or_else(|| taken(&name, ASKED)).or_else(|| taken(&name, BY_PLUGIN))
+        else {
+            continue;
+        };
         let meta = entry.metadata().await?;
         if meta.is_file() {
             found.push(Snapshot { name, created_at, size: meta.len() });
@@ -124,15 +130,24 @@ pub(crate) async fn path_of(app: &App, name: &str) -> anyhow::Result<Option<Path
 
 /// Takes a snapshot now. As many of these are kept as of the scheduled ones.
 pub(crate) async fn take(app: &App) -> anyhow::Result<Snapshot> {
+    take_as(app, ASKED).await
+}
+
+/// Takes a snapshot because a plugin asked for one.
+pub(crate) async fn take_for_plugin(app: &App) -> anyhow::Result<Snapshot> {
+    take_as(app, BY_PLUGIN).await
+}
+
+async fn take_as(app: &App, prefix: &str) -> anyhow::Result<Snapshot> {
     let dir = app.config.data_dir.join("backups");
     let now = db::now_ms();
     // Makes the folder, if this is the first.
     snapshots(&dir, now).await?;
-    let name = format!("{ASKED}{now}-{}.db", db::new_id());
+    let name = format!("{prefix}{now}-{}.db", db::new_id());
     let target = dir.join(&name);
     app.db.backup(&target).await?;
     let older: Vec<Snapshot> =
-        list(app).await?.into_iter().filter(|s| taken(&s.name, ASKED).is_some()).collect();
+        list(app).await?.into_iter().filter(|s| taken(&s.name, prefix).is_some()).collect();
     for old in older.into_iter().skip(app.config.backup_keep) {
         if old.name != name
             && let Err(error) = fs::remove_file(dir.join(&old.name)).await

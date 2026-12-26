@@ -1101,6 +1101,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/editions/{id}/book/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A recording a media overlay reads from. Supports byte ranges; for a recording that is
+         *     compressed inside the book, one answer may hold less than the range asked for.
+         */
+        get: operations["reading_audio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/editions/{id}/book/file": {
         parameters: {
             query?: never;
@@ -1110,6 +1130,23 @@ export interface paths {
         };
         /** A PDF, to show in the browser. Needs no download permission. Supports byte ranges. */
         get: operations["reading_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/editions/{id}/book/narration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** When each part of a chapter is read aloud, as an EPUB's media overlay says */
+        get: operations["reading_narration"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2225,6 +2262,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/libraries/{id}/plugin-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a folder of a storage plugin to a library and scan it */
+        post: operations["libraries_add_plugin_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/libraries/{id}/s3": {
         parameters: {
             query?: never;
@@ -2415,7 +2469,7 @@ export interface paths {
         /** How your lookup of many books is going */
         get: operations["matching_status"];
         put?: never;
-        /** Look up many books. Their titles and first authors are sent to Open Library. */
+        /** Look up many books. Their titles and first authors are sent to the chosen source. */
         post: operations["matching_start"];
         /** Forget your lookup and what it proposed */
         delete: operations["matching_discard"];
@@ -2518,7 +2572,7 @@ export interface paths {
         };
         /** Whether details of books may be looked up online */
         get: operations["metadata_settings"];
-        /** Turn looking up details online on or off */
+        /** Turn a source of details on or off */
         put: operations["metadata_save_settings"];
         post?: never;
         delete?: never;
@@ -2648,7 +2702,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a plugin, with its settings and secret */
+        /**
+         * Remove a plugin, with its settings and secret
+         * @description Refused while a library reads from it.
+         */
         delete: operations["plugins_remove"];
         options?: never;
         head?: never;
@@ -2918,6 +2975,57 @@ export interface paths {
         put?: never;
         /** Read the feed again now */
         post: operations["podcasts_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rating-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Age ratings that online sources suggest, waiting for an administrator */
+        get: operations["metadata_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rating-suggestions/{work_id}/{source}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Turn down a suggested age. It comes back only if the source says another one. */
+        delete: operations["metadata_dismiss"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rating-suggestions/{work_id}/{source}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give a book the age a source suggests. Scans then leave it alone. */
+        post: operations["metadata_accept"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3469,7 +3577,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search Open Library for a book, to copy details from */
+        /** Search a source for a book, to copy details from */
         get: operations["metadata_matches"];
         put?: never;
         post?: never;
@@ -3870,6 +3978,8 @@ export interface components {
             right_to_left: boolean;
         };
         BookChapter: {
+            /** @description It has a media overlay, so `/editions/{id}/book/narration` can say when it is read. */
+            narrated: boolean;
             /** @description Ask for it with this from `/editions/{id}/book/resource`. */
             path: string;
             /**
@@ -3877,6 +3987,19 @@ export interface components {
              * @description Weighs chapters against each other, to tell how much of the book is read.
              */
             size: number;
+        };
+        BookClip: {
+            /** @description The element of the chapter that is read, or null if the book only names the chapter. */
+            anchor?: string | null;
+            /** @description Ask for the recording with this from `/editions/{id}/book/audio`. */
+            audio: string;
+            /**
+             * Format: int64
+             * @description Null: to the end of the recording.
+             */
+            end_ms?: number | null;
+            /** Format: int64 */
+            start_ms: number;
         };
         /** @enum {string} */
         BookFormat: "epub" | "pdf" | "comic";
@@ -3887,6 +4010,10 @@ export interface components {
             chapter: number;
             depth: number;
             title: string;
+        };
+        BookNarration: {
+            /** @description In the order they are read. Empty for a chapter without a media overlay. */
+            clips: components["schemas"]["BookClip"][];
         };
         BookProblem: {
             path: string;
@@ -4600,7 +4727,7 @@ export interface components {
         /** @enum {string} */
         JobState: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
         /** @enum {string} */
-        Kind: "metadata" | "content" | "notifications" | "automation" | "export" | "import";
+        Kind: "metadata" | "content" | "notifications" | "automation" | "export" | "import" | "storage";
         /** @enum {string} */
         Language: "en" | "es" | "fr" | "de";
         /** @description How the latest request to a plugin went. */
@@ -4769,7 +4896,7 @@ export interface components {
             id: string;
             /**
              * @description `local` for a folder on the server, `s3` for one in a bucket, `webdav` for one on
-             *     a WebDAV server.
+             *     a WebDAV server, `plugin` for one a storage plugin offers.
              */
             kind: string;
             last_error?: string | null;
@@ -4790,6 +4917,8 @@ export interface components {
         };
         LookupChange: {
             enabled: boolean;
+            /** @description Which source. Open Library if not said. */
+            source?: components["schemas"]["Source"];
         };
         /**
          * @description A part of a book's details that a match can supply.
@@ -4797,8 +4926,9 @@ export interface components {
          */
         LookupField: "title" | "subtitle" | "authors" | "published_year" | "genres" | "description" | "cover";
         LookupSettings: {
-            /** @description Whether searches may be sent to Open Library. */
+            /** @description Whether any source is turned on. */
             enabled: boolean;
+            sources: components["schemas"]["SourceSetting"][];
         };
         /** @description A reading is `None` where the system doesn't give it. */
         Machine: {
@@ -4912,20 +5042,30 @@ export interface components {
         MailboxSecurity: "tls" | "none";
         /** @description One book that might be the one searched for. */
         Match: {
+            /**
+             * Format: int64
+             * @description The youngest age the source says the book is for. A suggestion, never applied by itself.
+             */
+            age_rating?: number | null;
+            /** @description The source's own words that the age was read from. */
+            age_statement?: string | null;
             authors: string[];
             /**
              * Format: int64
-             * @description Ask `/metadata/covers/{cover_id}` to see it.
+             * @description Ask `/metadata/covers/{cover_id}` to see it. Open Library only.
              */
             cover_id?: number | null;
+            /** @description Given with the search by a library catalogue. For Open Library, ask for the match. */
+            description?: string | null;
             genres: string[];
-            /** @description Its Open Library work key, such as `OL45883W`. */
+            /** @description The source's own number for it, such as the Open Library work key `OL45883W`. */
             id: string;
             /**
              * Format: int64
-             * @description When it was first published.
+             * @description When it was first published. For a library catalogue, the earliest edition it listed.
              */
             published_year?: number | null;
+            source?: components["schemas"]["Source"];
             subtitle?: string | null;
             title: string;
         };
@@ -4946,7 +5086,7 @@ export interface components {
             /** @description Edited by hand, so never changed from here. */
             edited: boolean;
             field: components["schemas"]["LookupField"];
-            /** @description What Open Library says. Empty for a cover. */
+            /** @description What the source says. Empty for a cover. */
             found: string;
         };
         MatchCounts: {
@@ -4983,12 +5123,20 @@ export interface components {
             /** @description Met the strict rule: same title and authors, and no other result that also fits. */
             confident: boolean;
             cover?: components["schemas"]["Cover"] | null;
+            /**
+             * Format: int64
+             * @description The youngest age the source gives for the book. An administrator decides about it
+             *     apart from the rest.
+             */
+            match_age_rating?: number | null;
             match_authors: string[];
             /**
              * Format: int64
              * @description Ask `/metadata/covers/{match_cover_id}` to see it.
              */
             match_cover_id?: number | null;
+            /** @description Where to see a cover a plugin has. */
+            match_cover_url?: string | null;
             /** @description The match's title and authors, to tell whether it is the same book. */
             match_title?: string | null;
             /** Format: int64 */
@@ -5016,6 +5164,12 @@ export interface components {
             created_at: number;
             /** @description Why nothing is being asked for the moment. */
             note?: string | null;
+            /** @description Whether the source is a plugin. */
+            plugin: boolean;
+            /** @description Where this run looks books up: a built-in source's id, or a metadata plugin's. */
+            source: string;
+            /** @description What the source is called. Absent for a plugin that has been removed. */
+            source_name?: string | null;
             state: components["schemas"]["RunState"];
         };
         /** @description Give `work_ids` or `missing_in`, not both. */
@@ -5024,13 +5178,23 @@ export interface components {
             apply_confident?: boolean;
             /** @description A library whose books that lack details are looked up, at most 500 at a time. */
             missing_in?: string | null;
+            /**
+             * @description Where to look: `openlibrary`, `dnb`, `loc` or a metadata plugin's id. Open Library if
+             *     not said. A plugin's matches are never applied without a person looking.
+             */
+            source?: string | null;
             /** @description The books to look up, at most 500. */
             work_ids?: string[] | null;
         };
         MatchStatus: {
-            /** @description Whether looking up online is turned on. */
+            /**
+             * @description Whether your run's source is turned on, or without a run, any built-in source. A run
+             *     that asks a plugin needs none.
+             */
             enabled: boolean;
             run?: components["schemas"]["MatchRun"] | null;
+            /** @description The built-in sources, and which are on. */
+            sources: components["schemas"]["SourceSetting"][];
         };
         Me: {
             /** @description Books are kept from this account by their age rating, so it may not change one. */
@@ -5073,6 +5237,8 @@ export interface components {
         };
         MetadataSource: {
             id: string;
+            /** @description Whether it may be asked about many books in one lookup. */
+            many: boolean;
             name: string;
         };
         NamedRef: {
@@ -5129,6 +5295,7 @@ export interface components {
             name: string;
             /** @description Folders on the server. */
             paths?: string[];
+            plugin?: components["schemas"]["NewPluginFolder"] | null;
             s3?: components["schemas"]["NewS3"] | null;
             webdav?: components["schemas"]["NewWebDav"] | null;
         };
@@ -5144,6 +5311,12 @@ export interface components {
         NewPlugin: {
             /** @description Where the plugin listens. Its description is read from `manifest` below it. */
             address: string;
+        };
+        NewPluginFolder: {
+            /** @description The folder in what it offers, such as `books/audio`. All of it if left empty. */
+            folder?: string;
+            /** @description A storage plugin that is on. */
+            plugin: string;
         };
         NewPodcast: {
             /** @description Download new episodes to the server. */
@@ -5333,7 +5506,7 @@ export interface components {
          * @description One thing a plugin may be given or allowed to do. Nothing else is possible.
          * @enum {string}
          */
-        Permission: "metadata.search" | "content.search" | "events.books.added" | "events.scan.finished" | "events.request.created" | "events.request.answered" | "events.backup.failed" | "libraries.read" | "libraries.scan" | "catalog.read" | "files.import";
+        Permission: "metadata.search" | "metadata.match_many" | "storage.read" | "content.search" | "events.books.added" | "events.scan.finished" | "events.request.created" | "events.request.answered" | "events.backup.failed" | "libraries.read" | "libraries.scan" | "podcasts.refresh" | "backups.create" | "catalog.read" | "files.import";
         PersonChoice: {
             action: components["schemas"]["Action"];
             source_id: string;
@@ -5621,6 +5794,30 @@ export interface components {
             state: components["schemas"]["DownloadState"];
             title: string;
         };
+        RatingSuggestion: {
+            /** Format: int64 */
+            age: number;
+            /**
+             * Format: int64
+             * @description The age the book has now; absent when it is unrated.
+             */
+            current?: number | null;
+            source: components["schemas"]["Source"];
+            source_name: string;
+            /** @description The words of the source that the age was read from. */
+            statement: string;
+            title: string;
+            work_id: string;
+        };
+        RatingSuggestionPage: {
+            items: components["schemas"]["RatingSuggestion"][];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+        };
         ReadDay: {
             /** @description `YYYY-MM-DD`, where the reader was. */
             day: string;
@@ -5782,6 +5979,8 @@ export interface components {
         };
         /** @description What became of the actions a plugin asked for. */
         RunReport: {
+            /** @description Other things that were done. */
+            done: string[];
             /** @description What was asked for and not done, and why. */
             refused: string[];
             /** @description Libraries that are now being scanned. */
@@ -6009,8 +6208,19 @@ export interface components {
             /** Format: int64 */
             updated_at: number;
         };
+        /**
+         * @description A built-in source of book details.
+         * @enum {string}
+         */
+        Source: "openlibrary" | "dnb" | "loc";
         SourceChange: {
             enabled: boolean;
+        };
+        SourceSetting: {
+            /** @description Whether searches may be sent to it. */
+            enabled: boolean;
+            id: components["schemas"]["Source"];
+            name: string;
         };
         Statistics: {
             /** @description Most listened to first. */
@@ -6069,6 +6279,15 @@ export interface components {
              */
             updated_at: number;
             work?: components["schemas"]["WorkSummary"] | null;
+        };
+        SuggestionAccept: {
+            /**
+             * Format: int64
+             * @description The suggested age that was shown.
+             */
+            age: number;
+            /** @description Needed to lower the age a book already has. */
+            allow_lower?: boolean;
         };
         SystemInfo: {
             /** Format: int64 */
@@ -8840,6 +9059,76 @@ export interface operations {
             };
         };
     };
+    reading_audio: {
+        parameters: {
+            query: {
+                /** @description The entry's name inside the book. */
+                path: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     reading_file: {
         parameters: {
             query?: never;
@@ -8880,6 +9169,54 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reading_narration: {
+        parameters: {
+            query: {
+                /** @description The entry's name inside the book. */
+                path: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookNarration"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             422: {
                 headers: {
@@ -11689,6 +12026,55 @@ export interface operations {
             };
         };
     };
+    libraries_add_plugin_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPluginFolder"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     libraries_add_bucket: {
         parameters: {
             query?: never;
@@ -12892,6 +13278,14 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     plugins_update: {
@@ -13753,6 +14147,122 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_list: {
+        parameters: {
+            query?: {
+                /** @description Only those of one book. */
+                work_id?: string | null;
+                /** @description From 1. */
+                page?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingSuggestionPage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+                source: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    metadata_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+                source: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionAccept"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15209,10 +15719,12 @@ export interface operations {
     metadata_matches: {
         parameters: {
             query: {
-                /** @description Sent to Open Library. */
+                /** @description Sent to the source. */
                 title: string;
-                /** @description Sent to Open Library. */
+                /** @description Sent to the source. */
                 author?: string | null;
+                /** @description Where to look. Open Library if not said. */
+                source?: "openlibrary" | "dnb" | "loc";
             };
             header?: never;
             path: {

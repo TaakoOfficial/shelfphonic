@@ -3151,6 +3151,83 @@
         }
       }
     },
+    "/api/v1/editions/{id}/book/audio": {
+      "get": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "A recording a media overlay reads from. Supports byte ranges; for a recording that is\ncompressed inside the book, one answer may hold less than the range asked for.",
+        "operationId": "reading_audio",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "The entry's name inside the book.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "206": {
+            "content": {
+              "audio/*": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/editions/{id}/book/file": {
       "get": {
         "tags": [
@@ -3189,6 +3266,72 @@
             }
           },
           "416": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/editions/{id}/book/narration": {
+      "get": {
+        "tags": [
+          "reading"
+        ],
+        "summary": "When each part of a chapter is read aloud, as an EPUB's media overlay says",
+        "operationId": "reading_narration",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "The entry's name inside the book.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookNarration"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -6763,6 +6906,73 @@
         }
       }
     },
+    "/api/v1/libraries/{id}/plugin-folder": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Add a folder of a storage plugin to a library and scan it",
+        "operationId": "libraries_add_plugin_folder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPluginFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Library"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/libraries/{id}/s3": {
       "post": {
         "tags": [
@@ -7498,7 +7708,7 @@
         "tags": [
           "matching"
         ],
-        "summary": "Look up many books. Their titles and first authors are sent to Open Library.",
+        "summary": "Look up many books. Their titles and first authors are sent to the chosen source.",
         "operationId": "matching_start",
         "requestBody": {
           "content": {
@@ -7869,7 +8079,7 @@
         "tags": [
           "metadata"
         ],
-        "summary": "Turn looking up details online on or off",
+        "summary": "Turn a source of details on or off",
         "operationId": "metadata_save_settings",
         "requestBody": {
           "content": {
@@ -8264,6 +8474,7 @@
           "plugins"
         ],
         "summary": "Remove a plugin, with its settings and secret",
+        "description": "Refused while a library reads from it.",
         "operationId": "plugins_remove",
         "parameters": [
           {
@@ -8287,6 +8498,15 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -9407,6 +9627,177 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rating-suggestions": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Age ratings that online sources suggest, waiting for an administrator",
+        "operationId": "metadata_list",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "query",
+            "description": "Only those of one book.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 1.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingSuggestionPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rating-suggestions/{work_id}/{source}": {
+      "delete": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Turn down a suggested age. It comes back only if the source says another one.",
+        "operationId": "metadata_dismiss",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rating-suggestions/{work_id}/{source}/accept": {
+      "post": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Give a book the age a source suggests. Scans then leave it alone.",
+        "operationId": "metadata_accept",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -11492,7 +11883,7 @@
         "tags": [
           "metadata"
         ],
-        "summary": "Search Open Library for a book, to copy details from",
+        "summary": "Search a source for a book, to copy details from",
         "operationId": "metadata_matches",
         "parameters": [
           {
@@ -11506,7 +11897,7 @@
           {
             "name": "title",
             "in": "query",
-            "description": "Sent to Open Library.",
+            "description": "Sent to the source.",
             "required": true,
             "schema": {
               "type": "string"
@@ -11515,12 +11906,27 @@
           {
             "name": "author",
             "in": "query",
-            "description": "Sent to Open Library.",
+            "description": "Sent to the source.",
             "required": false,
             "schema": {
               "type": [
                 "string",
                 "null"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "Where to look. Open Library if not said.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "A built-in source of book details.",
+              "enum": [
+                "openlibrary",
+                "dnb",
+                "loc"
               ]
             }
           }
@@ -12797,9 +13203,14 @@
         "type": "object",
         "required": [
           "path",
-          "size"
+          "size",
+          "narrated"
         ],
         "properties": {
+          "narrated": {
+            "type": "boolean",
+            "description": "It has a media overlay, so `/editions/{id}/book/narration` can say when it is read."
+          },
           "path": {
             "type": "string",
             "description": "Ask for it with this from `/editions/{id}/book/resource`."
@@ -12808,6 +13219,40 @@
             "type": "integer",
             "format": "int64",
             "description": "Weighs chapters against each other, to tell how much of the book is read.",
+            "minimum": 0
+          }
+        }
+      },
+      "BookClip": {
+        "type": "object",
+        "required": [
+          "audio",
+          "start_ms"
+        ],
+        "properties": {
+          "anchor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The element of the chapter that is read, or null if the book only names the chapter."
+          },
+          "audio": {
+            "type": "string",
+            "description": "Ask for the recording with this from `/editions/{id}/book/audio`."
+          },
+          "end_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null: to the end of the recording.",
+            "minimum": 0
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64",
             "minimum": 0
           }
         }
@@ -12846,6 +13291,21 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "BookNarration": {
+        "type": "object",
+        "required": [
+          "clips"
+        ],
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookClip"
+            },
+            "description": "In the order they are read. Empty for a chapter without a media overlay."
           }
         }
       },
@@ -15123,7 +15583,8 @@
           "notifications",
           "automation",
           "export",
-          "import"
+          "import",
+          "storage"
         ]
       },
       "Language": {
@@ -15565,7 +16026,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`local` for a folder on the server, `s3` for one in a bucket, `webdav` for one on\na WebDAV server."
+            "description": "`local` for a folder on the server, `s3` for one in a bucket, `webdav` for one on\na WebDAV server, `plugin` for one a storage plugin offers."
           },
           "last_error": {
             "type": [
@@ -15627,6 +16088,10 @@
         "properties": {
           "enabled": {
             "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "Which source. Open Library if not said."
           }
         },
         "additionalProperties": false
@@ -15647,12 +16112,19 @@
       "LookupSettings": {
         "type": "object",
         "required": [
-          "enabled"
+          "enabled",
+          "sources"
         ],
         "properties": {
           "enabled": {
             "type": "boolean",
-            "description": "Whether searches may be sent to Open Library."
+            "description": "Whether any source is turned on."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceSetting"
+            }
           }
         }
       },
@@ -15963,6 +16435,21 @@
           "genres"
         ],
         "properties": {
+          "age_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The youngest age the source says the book is for. A suggestion, never applied by itself."
+          },
+          "age_statement": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The source's own words that the age was read from."
+          },
           "authors": {
             "type": "array",
             "items": {
@@ -15975,8 +16462,15 @@
               "null"
             ],
             "format": "int64",
-            "description": "Ask `/metadata/covers/{cover_id}` to see it.",
+            "description": "Ask `/metadata/covers/{cover_id}` to see it. Open Library only.",
             "minimum": 0
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Given with the search by a library catalogue. For Open Library, ask for the match."
           },
           "genres": {
             "type": "array",
@@ -15986,7 +16480,7 @@
           },
           "id": {
             "type": "string",
-            "description": "Its Open Library work key, such as `OL45883W`."
+            "description": "The source's own number for it, such as the Open Library work key `OL45883W`."
           },
           "published_year": {
             "type": [
@@ -15994,7 +16488,10 @@
               "null"
             ],
             "format": "int64",
-            "description": "When it was first published."
+            "description": "When it was first published. For a library catalogue, the earliest edition it listed."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
           },
           "subtitle": {
             "type": [
@@ -16075,7 +16572,7 @@
           },
           "found": {
             "type": "string",
-            "description": "What Open Library says. Empty for a cover."
+            "description": "What the source says. Empty for a cover."
           }
         }
       },
@@ -16178,6 +16675,14 @@
               }
             ]
           },
+          "match_age_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The youngest age the source gives for the book. An administrator decides about it\napart from the rest."
+          },
           "match_authors": {
             "type": "array",
             "items": {
@@ -16192,6 +16697,13 @@
             "format": "int64",
             "description": "Ask `/metadata/covers/{match_cover_id}` to see it.",
             "minimum": 0
+          },
+          "match_cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to see a cover a plugin has."
           },
           "match_title": {
             "type": [
@@ -16263,6 +16775,8 @@
       "MatchRun": {
         "type": "object",
         "required": [
+          "source",
+          "plugin",
           "state",
           "apply_confident",
           "created_at",
@@ -16286,6 +16800,21 @@
             ],
             "description": "Why nothing is being asked for the moment."
           },
+          "plugin": {
+            "type": "boolean",
+            "description": "Whether the source is a plugin."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where this run looks books up: a built-in source's id, or a metadata plugin's."
+          },
+          "source_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the source is called. Absent for a plugin that has been removed."
+          },
           "state": {
             "$ref": "#/components/schemas/RunState"
           }
@@ -16306,6 +16835,13 @@
             ],
             "description": "A library whose books that lack details are looked up, at most 500 at a time."
           },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to look: `openlibrary`, `dnb`, `loc` or a metadata plugin's id. Open Library if\nnot said. A plugin's matches are never applied without a person looking."
+          },
           "work_ids": {
             "type": [
               "array",
@@ -16322,12 +16858,13 @@
       "MatchStatus": {
         "type": "object",
         "required": [
-          "enabled"
+          "enabled",
+          "sources"
         ],
         "properties": {
           "enabled": {
             "type": "boolean",
-            "description": "Whether looking up online is turned on."
+            "description": "Whether your run's source is turned on, or without a run, any built-in source. A run\nthat asks a plugin needs none."
           },
           "run": {
             "oneOf": [
@@ -16339,6 +16876,13 @@
                 "type": "null"
               }
             ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceSetting"
+            },
+            "description": "The built-in sources, and which are on."
           }
         }
       },
@@ -16463,11 +17007,16 @@
         "type": "object",
         "required": [
           "id",
-          "name"
+          "name",
+          "many"
         ],
         "properties": {
           "id": {
             "type": "string"
+          },
+          "many": {
+            "type": "boolean",
+            "description": "Whether it may be asked about many books in one lookup."
           },
           "name": {
             "type": "string"
@@ -16659,6 +17208,17 @@
             },
             "description": "Folders on the server."
           },
+          "plugin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewPluginFolder",
+                "description": "A folder a storage plugin offers, likewise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "s3": {
             "oneOf": [
               {
@@ -16727,6 +17287,23 @@
             "type": "string",
             "description": "Where the plugin listens. Its description is read from `manifest` below it.",
             "maxLength": 2048
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewPluginFolder": {
+        "type": "object",
+        "required": [
+          "plugin"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "The folder in what it offers, such as `books/audio`. All of it if left empty."
+          },
+          "plugin": {
+            "type": "string",
+            "description": "A storage plugin that is on."
           }
         },
         "additionalProperties": false
@@ -17272,6 +17849,8 @@
         "description": "One thing a plugin may be given or allowed to do. Nothing else is possible.",
         "enum": [
           "metadata.search",
+          "metadata.match_many",
+          "storage.read",
           "content.search",
           "events.books.added",
           "events.scan.finished",
@@ -17280,6 +17859,8 @@
           "events.backup.failed",
           "libraries.read",
           "libraries.scan",
+          "podcasts.refresh",
+          "backups.create",
           "catalog.read",
           "files.import"
         ]
@@ -18226,6 +18807,76 @@
           }
         }
       },
+      "RatingSuggestion": {
+        "type": "object",
+        "required": [
+          "work_id",
+          "title",
+          "source",
+          "source_name",
+          "age",
+          "statement"
+        ],
+        "properties": {
+          "age": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "current": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The age the book has now; absent when it is unrated."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "source_name": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string",
+            "description": "The words of the source that the age was read from."
+          },
+          "title": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        }
+      },
+      "RatingSuggestionPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RatingSuggestion"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ReadDay": {
         "type": "object",
         "required": [
@@ -18701,9 +19352,17 @@
         "description": "What became of the actions a plugin asked for.",
         "required": [
           "scanned",
+          "done",
           "refused"
         ],
         "properties": {
+          "done": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other things that were done."
+          },
           "refused": {
             "type": "array",
             "items": {
@@ -19369,6 +20028,15 @@
           }
         }
       },
+      "Source": {
+        "type": "string",
+        "description": "A built-in source of book details.",
+        "enum": [
+          "openlibrary",
+          "dnb",
+          "loc"
+        ]
+      },
       "SourceChange": {
         "type": "object",
         "required": [
@@ -19380,6 +20048,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "SourceSetting": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether searches may be sent to it."
+          },
+          "id": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "Statistics": {
         "type": "object",
@@ -19576,6 +20264,24 @@
             ]
           }
         }
+      },
+      "SuggestionAccept": {
+        "type": "object",
+        "required": [
+          "age"
+        ],
+        "properties": {
+          "age": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The suggested age that was shown."
+          },
+          "allow_lower": {
+            "type": "boolean",
+            "description": "Needed to lower the age a book already has."
+          }
+        },
+        "additionalProperties": false
       },
       "SystemInfo": {
         "type": "object",

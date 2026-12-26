@@ -16,7 +16,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use bytes::Bytes;
 use futures::stream::{self, BoxStream, StreamExt};
 use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_RANGE, CONTENT_TYPE, LOCATION, RANGE};
 use reqwest::{Method, Response, Url};
@@ -25,7 +24,7 @@ use tokio::time::Instant;
 
 use crate::{
     ByteRange, ByteStream, Capabilities, ListEntry, ObjectKey, ObjectMeta, Outbound, OutboundError,
-    StorageError, StorageProvider,
+    StorageError, StorageProvider, exact,
 };
 
 use listing::{Entry, Place};
@@ -421,37 +420,8 @@ impl Inner {
     }
 }
 
-/// Passes on `length` bytes after the first `skip`, and fails if there are not that many.
 fn part(response: Response, skip: u64, length: u64) -> ByteStream {
-    let body = response.bytes_stream().boxed();
-    stream::unfold(Some((body, skip, length)), |state| async move {
-        let (mut body, mut skip, left) = state?;
-        if left == 0 {
-            return None;
-        }
-        loop {
-            let mut piece: Bytes = match body.next().await {
-                Some(Ok(piece)) => piece,
-                Some(Err(_)) => {
-                    return Some((Err(std::io::Error::other("the connection broke off")), None));
-                }
-                None => {
-                    return Some((Err(std::io::Error::other("the file arrived incomplete")), None));
-                }
-            };
-            if skip >= piece.len() as u64 {
-                skip -= piece.len() as u64;
-                continue;
-            }
-            let mut piece = piece.split_off(skip as usize);
-            piece.truncate(usize::try_from(left).unwrap_or(usize::MAX));
-            let left = left - piece.len() as u64;
-            return Some((Ok(piece), Some((body, 0, left))));
-        }
-    })
-    // Response compression asks once more after the end, which `unfold` does not survive.
-    .fuse()
-    .boxed()
+    exact(response.bytes_stream(), skip, length)
 }
 
 /// Whether an answer to a request for a part is that part.

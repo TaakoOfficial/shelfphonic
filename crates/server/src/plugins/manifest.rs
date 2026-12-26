@@ -26,6 +26,11 @@ const MAX_EVERY: u32 = 7 * 24 * 60;
 pub enum Permission {
     #[serde(rename = "metadata.search")]
     MetadataSearch,
+    /// Being asked about many books in one go, which tells it far more than one search does.
+    #[serde(rename = "metadata.match_many")]
+    MetadataMatchMany,
+    #[serde(rename = "storage.read")]
+    StorageRead,
     #[serde(rename = "content.search")]
     ContentSearch,
     #[serde(rename = "events.books.added")]
@@ -42,6 +47,10 @@ pub enum Permission {
     LibrariesRead,
     #[serde(rename = "libraries.scan")]
     LibrariesScan,
+    #[serde(rename = "podcasts.refresh")]
+    PodcastsRefresh,
+    #[serde(rename = "backups.create")]
+    BackupsCreate,
     #[serde(rename = "catalog.read")]
     CatalogRead,
     #[serde(rename = "files.import")]
@@ -59,6 +68,11 @@ impl Permission {
             "backup.failed" => Some(Self::BackupFailed),
             _ => None,
         }
+    }
+
+    /// Something a plugin may ask the server to do.
+    pub fn is_action(self) -> bool {
+        matches!(self, Self::LibrariesScan | Self::PodcastsRefresh | Self::BackupsCreate)
     }
 
     fn is_event(self) -> bool {
@@ -82,6 +96,7 @@ pub enum Kind {
     Automation,
     Export,
     Import,
+    Storage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -251,12 +266,13 @@ impl Manifest {
                 Kind::Metadata => has(Permission::MetadataSearch),
                 Kind::Content => has(Permission::ContentSearch) && self.content.is_some(),
                 Kind::Notifications => events,
-                Kind::Automation => has(Permission::LibrariesScan),
+                Kind::Automation => permissions.iter().any(|p| p.is_action()),
                 Kind::Export => {
                     has(Permission::CatalogRead)
                         && self.export.as_ref().is_some_and(|e| safe_file_name(&e.file_name))
                 }
                 Kind::Import => has(Permission::FilesImport),
+                Kind::Storage => has(Permission::StorageRead),
             };
             if !met {
                 return Err(refuse(format!(
@@ -267,9 +283,13 @@ impl Manifest {
         }
         for permission in &permissions {
             let used = match permission {
-                Permission::MetadataSearch => kinds.contains(&Kind::Metadata),
+                Permission::MetadataSearch | Permission::MetadataMatchMany => kinds.contains(&Kind::Metadata),
+                Permission::StorageRead => kinds.contains(&Kind::Storage),
                 Permission::ContentSearch => kinds.contains(&Kind::Content),
-                Permission::LibrariesRead | Permission::LibrariesScan => kinds.contains(&Kind::Automation),
+                Permission::LibrariesRead
+                | Permission::LibrariesScan
+                | Permission::PodcastsRefresh
+                | Permission::BackupsCreate => kinds.contains(&Kind::Automation),
                 Permission::CatalogRead => kinds.contains(&Kind::Export),
                 Permission::FilesImport => kinds.contains(&Kind::Import),
                 _ => kinds.contains(&Kind::Notifications) || kinds.contains(&Kind::Automation),
@@ -441,7 +461,24 @@ mod tests {
         assert!(with("permissions", json!([])).is_err());
         assert!(with("permissions", json!(["metadata.search", "catalog.read"])).is_err());
         assert!(with("permissions", json!(["metadata.search", "database.read"])).is_err());
+        // Storage needs its own permission, and nothing else comes with it.
         assert!(with("kinds", json!(["storage"])).is_err());
+        let storage = json!({
+            "manifest": 1, "id": "org.example.test", "name": "Test", "version": "1", "protocols": [1],
+            "kinds": ["storage"], "permissions": ["storage.read"]
+        });
+        assert!(Manifest::read(storage.to_string().as_bytes()).is_ok());
+        assert!(with("permissions", json!(["metadata.search", "storage.read"])).is_err());
+        let actions = |permissions: Value| {
+            let automation = json!({
+                "manifest": 1, "id": "org.example.test", "name": "Test", "version": "1", "protocols": [1],
+                "kinds": ["automation"], "permissions": permissions
+            });
+            Manifest::read(automation.to_string().as_bytes()).is_ok()
+        };
+        // Any one action makes an automation; none does not.
+        assert!(actions(json!(["backups.create"])) && actions(json!(["podcasts.refresh"])));
+        assert!(!actions(json!(["libraries.read"])));
         assert!(with("kinds", json!([])).is_err());
         let export = json!({
             "manifest": 1, "id": "org.example.test", "name": "Test", "version": "1", "protocols": [1],

@@ -25,7 +25,7 @@ use crate::App;
 use crate::config::Config;
 use crate::db::{Db, new_id, now_ms};
 use crate::error::{AppError, Result};
-use crate::plugins;
+use crate::plugins::Plugins;
 use crate::secrets::Secrets;
 
 const MAX_WEBHOOKS: i64 = 20;
@@ -36,7 +36,6 @@ const HOUR: Duration = Duration::from_secs(3600);
 const MAX_NAME: usize = 100;
 const MAX_URL: usize = 2048;
 /// Events not yet handed to plugins, and deliveries waiting for one webhook.
-const EVENTS_WAITING: usize = 256;
 const DELIVERIES_WAITING: i64 = 100;
 /// A delivery this old is no longer news, and is dropped. It also bounds what a restored
 /// backup sends again.
@@ -137,12 +136,6 @@ struct Job {
     created_at: i64,
 }
 
-struct Emitted {
-    event: Event,
-    at: i64,
-    data: Value,
-}
-
 struct Attempt {
     status: Option<u16>,
     error: Option<String>,
@@ -156,9 +149,8 @@ pub struct Webhooks {
     wake: Arc<Notify>,
     secrets: Secrets,
     outbound: Outbound,
-    events: mpsc::Sender<Emitted>,
-    /// Taken by the task that hands events to plugins.
-    receiver: Mutex<Option<mpsc::Receiver<Emitted>>>,
+    /// Where events are also written down for plugins.
+    plugins: Arc<Plugins>,
     /// What each person has set off since when.
     set_off: Mutex<HashMap<String, (Instant, u32)>>,
 }
@@ -230,15 +222,13 @@ fn check_events(events: &[Event]) -> Result<Vec<Event>> {
 }
 
 impl Webhooks {
-    pub fn new(config: &Config, db: Db) -> anyhow::Result<Self> {
-        let (events, receiver) = mpsc::channel(EVENTS_WAITING);
+    pub fn new(config: &Config, db: Db, plugins: Arc<Plugins>) -> anyhow::Result<Self> {
         Ok(Self {
             db,
             wake: Arc::default(),
             secrets: Secrets::new(&config.secrets_key_path())?,
             outbound: Outbound::new(config.webhook_networks()?),
-            events,
-            receiver: Mutex::new(Some(receiver)),
+            plugins,
             set_off: Mutex::default(),
         })
     }
@@ -258,8 +248,8 @@ impl Webhooks {
         if let Err(error) = self.keep(event, at, &data).await {
             tracing::error!(event = event.name(), %error, "cannot queue a webhook event");
         }
-        if self.events.try_send(Emitted { event, at, data }).is_err() {
-            tracing::warn!(event = event.name(), "too many events are waiting for plugins; one was dropped");
+        if let Err(error) = self.plugins.keep_event(event.name(), at, &data).await {
+            tracing::error!(event = event.name(), %error, "cannot queue an event for plugins");
         }
     }
 
@@ -605,23 +595,10 @@ async fn deliver(app: Weak<App>, id: String, mut signals: mpsc::Receiver<()>) {
 /// A webhook's id and what it asked for.
 type Subscription = (String, Json<Vec<Event>>);
 
-/// Hands events to the plugins approved to be told of them, each through its own queue.
-async fn hand_to_plugins(app: Weak<App>, mut events: mpsc::Receiver<Emitted>) {
-    while let Some(emitted) = events.recv().await {
-        let Some(app) = app.upgrade() else { return };
-        plugins::deliver_events(&app, emitted.event.name(), emitted.at, &emitted.data).await;
-    }
-}
-
 /// Starts a task for each webhook that has something waiting, beginning with what an earlier
 /// run left.
 pub async fn work(app: Weak<App>) {
-    let Some(strong) = app.upgrade() else { return };
-    let receiver = strong.webhooks.receiver.lock().ok().and_then(|mut receiver| receiver.take());
-    let wake = strong.webhooks.wake.clone();
-    drop(strong);
-    let Some(events) = receiver else { return };
-    tokio::spawn(hand_to_plugins(app.clone(), events));
+    let Some(wake) = app.upgrade().map(|app| app.webhooks.wake.clone()) else { return };
     let mut queues: HashMap<String, mpsc::Sender<()>> = HashMap::new();
     loop {
         let found = {

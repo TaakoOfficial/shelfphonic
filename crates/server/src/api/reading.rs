@@ -28,11 +28,12 @@ use crate::error::{AppError, ErrorBody, Result};
 use crate::reading::{self, ReadingProgress, ReadingReport};
 use crate::reading_time::{self, ReadingTime};
 
-const SEALED: &str = "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+pub(super) const SEALED: &str =
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
 /// How long a request waits for its turn, and how long sending one part may take.
 const WAIT: Duration = Duration::from_secs(30);
-const SEND: Duration = Duration::from_secs(120);
+pub(super) const SEND: Duration = Duration::from_secs(120);
 const PIECE: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -49,6 +50,8 @@ pub struct BookChapter {
     pub path: String,
     /// Weighs chapters against each other, to tell how much of the book is read.
     pub size: u64,
+    /// It has a media overlay, so `/editions/{id}/book/narration` can say when it is read.
+    pub narrated: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -76,7 +79,7 @@ pub struct Book {
 #[derive(Deserialize, IntoParams)]
 pub struct ResourceQuery {
     /// The entry's name inside the book.
-    path: String,
+    pub(super) path: String,
 }
 
 pub(super) fn format_of(kind: EditionKind, file: &FileLocation) -> Result<BookFormat> {
@@ -106,7 +109,12 @@ fn parts_of(format: &str) -> (Outliner, Entry) {
 }
 
 /// The file behind a book of one of the wanted format, if the viewer may see it.
-async fn book(app: &Shared, viewer: &Viewer, id: &str, wanted: BookFormat) -> Result<FileLocation> {
+pub(super) async fn book(
+    app: &Shared,
+    viewer: &Viewer,
+    id: &str,
+    wanted: BookFormat,
+) -> Result<FileLocation> {
     let (kind, file) = catalog::book_file(&app.db.read, viewer, id).await?;
     if format_of(kind, &file)? != wanted {
         return Err(AppError::invalid("wrong_format", "This book has no such part."));
@@ -115,7 +123,7 @@ async fn book(app: &Shared, viewer: &Viewer, id: &str, wanted: BookFormat) -> Re
 }
 
 /// A file on disk to open: the original, or the copy kept of one that is elsewhere.
-async fn local(app: &Shared, file: FileLocation) -> Result<PathBuf> {
+pub(super) async fn local(app: &Shared, file: FileLocation) -> Result<PathBuf> {
     let storage = app
         .storage
         .open(&app.db.read, &file.location_id, &file.provider, &file.root)
@@ -126,7 +134,7 @@ async fn local(app: &Shared, file: FileLocation) -> Result<PathBuf> {
 }
 
 /// Runs a parser away from the request threads. A panic in it costs one request.
-async fn parse<T: Send + 'static>(
+pub(super) async fn parse<T: Send + 'static>(
     path: PathBuf,
     work: impl FnOnce(&FsPath) -> std::result::Result<T, MediaError> + Send + 'static,
 ) -> Result<T> {
@@ -151,7 +159,7 @@ async fn parse<T: Send + 'static>(
 
 /// A turn at unpacking. Waits for one rather than refusing: a reader asks for several pages
 /// at once.
-async fn turn(app: &Shared) -> Result<OwnedSemaphorePermit> {
+pub(super) async fn turn(app: &Shared) -> Result<OwnedSemaphorePermit> {
     match tokio::time::timeout(WAIT, app.reading.clone().acquire_owned()).await {
         Ok(Ok(permit)) => Ok(permit),
         _ => Err(AppError::busy()),
@@ -202,7 +210,7 @@ fn sealed(kind: &'static str, bytes: Vec<u8>, turn: OwnedSemaphorePermit) -> Res
     (headers, axum::body::Body::from_stream(body)).into_response()
 }
 
-fn no_entry() -> AppError {
+pub(super) fn no_entry() -> AppError {
     AppError::not_found("entry_not_found", "The book has no such part.")
 }
 
@@ -224,8 +232,11 @@ pub async fn open(
             let path = local(&app, file).await?;
             let turn = turn(&app).await?;
             let outline = parse(path, move |path| held(turn, outliner(path))).await?.0;
-            book.chapters =
-                outline.chapters.into_iter().map(|c| BookChapter { path: c.path, size: c.size }).collect();
+            book.chapters = outline
+                .chapters
+                .into_iter()
+                .map(|c| BookChapter { path: c.path, size: c.size, narrated: c.narrated })
+                .collect();
             book.contents = outline
                 .contents
                 .into_iter()

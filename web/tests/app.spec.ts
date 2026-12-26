@@ -1869,7 +1869,7 @@ test('looks up details only once an administrator allows it', async ({ page }) =
 
 	await page.getByRole('link', { name: 'Libraries', exact: true }).last().click();
 	await page.getByLabel('Allow searching Open Library').check();
-	await expect(page.getByRole('status')).toContainText('Looking up details is on.');
+	await expect(page.getByRole('status')).toContainText('Searching Open Library is on.');
 	await accessible(page);
 
 	await openDracula();
@@ -1895,6 +1895,27 @@ test('looks up details only once an administrator allows it', async ({ page }) =
 	await expect(page.getByRole('status')).toContainText('Details updated.');
 	await expect(page.getByLabel('Subtitle', { exact: true })).toHaveValue('A Mystery Story');
 	await expect(page.getByText('Scans leave these alone:')).toContainText('cover');
+
+	// A second source gives an age, which only an administrator's say applies.
+	await page.goto('/settings/libraries');
+	await page.getByLabel('Allow searching Deutsche Nationalbibliothek').check();
+	await expect(page.getByRole('status')).toContainText('Deutsche Nationalbibliothek is on.');
+	await openDracula();
+	await page.getByLabel('Look in').selectOption({ label: 'Deutsche Nationalbibliothek' });
+	await page.getByRole('button', { name: 'Search Deutsche Nationalbibliothek' }).click();
+	await expect(page.getByText('Says age 16 and up')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Suggested age ratings' })).toBeVisible();
+	await accessible(page);
+	await page.getByRole('button', { name: /^Accept age 16/ }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Age rating of' })).toBeVisible();
+	await expect(page.getByLabel('Age rating', { exact: true })).toHaveValue('16');
+	// Left unrated, and the source off, for the tests that follow.
+	await page.getByLabel('Age rating', { exact: true }).selectOption('');
+	await page.getByRole('button', { name: 'Save changes' }).click();
+	await expect(page.getByRole('link', { name: 'Edit details' })).toBeVisible();
+	await page.goto('/settings/libraries');
+	await page.getByLabel('Allow searching Deutsche Nationalbibliothek').uncheck();
+	await expect(page.getByRole('status')).toContainText('Deutsche Nationalbibliothek is off.');
 });
 
 /** A podcast host on this machine, with one feed of two episodes. */

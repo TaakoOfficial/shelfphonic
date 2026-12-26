@@ -21,7 +21,10 @@
 		annotations,
 		onchoose,
 		onpick,
-		onpainted
+		onpainted,
+		onshown,
+		onplay,
+		onwander
 	}: ViewProps & {
 		book: Book;
 		annotations: Annotation[];
@@ -33,6 +36,12 @@
 		onpick: (id: string) => void;
 		/** Which of the shown chapters' annotations are in them, and which can't be found. */
 		onpainted: (result: Painted) => void;
+		/** Another chapter is on screen, or the same one drawn again. */
+		onshown: () => void;
+		/** An element with narration was pressed. */
+		onplay: (chapter: number, anchor: string) => void;
+		/** The person moved through the book themselves. */
+		onwander: () => void;
 	} = $props();
 
 	// Text and links must stay readable on every highlight colour.
@@ -44,7 +53,8 @@
 			'--mark-yellow': '#ffe58a',
 			'--mark-green': '#c2ecb8',
 			'--mark-blue': '#c6e0ff',
-			'--mark-pink': '#ffcfe0'
+			'--mark-pink': '#ffcfe0',
+			'--narrated': '#d9d2ff'
 		},
 		sepia: {
 			'--paper': '#f3ead6',
@@ -53,7 +63,8 @@
 			'--mark-yellow': '#f5d873',
 			'--mark-green': '#c3dea6',
 			'--mark-blue': '#bfd6e8',
-			'--mark-pink': '#efc3c4'
+			'--mark-pink': '#efc3c4',
+			'--narrated': '#dccb9e'
 		},
 		dark: {
 			'--paper': '#12151d',
@@ -62,7 +73,8 @@
 			'--mark-yellow': '#4a3c00',
 			'--mark-green': '#17401f',
 			'--mark-blue': '#12365a',
-			'--mark-pink': '#4f1c36'
+			'--mark-pink': '#4f1c36',
+			'--narrated': '#34296b'
 		}
 	};
 
@@ -81,6 +93,8 @@
 	}
 
 	export const chapter = () => view?.chapter;
+	/** The page, for reading along with. */
+	export const stage = () => view;
 	export const sentences = () => view?.sentences() ?? [];
 	export const choose = (span: { start: number; end: number }) => view?.choose(span) ?? null;
 	export const unchoose = () => view?.unchoose();
@@ -101,6 +115,7 @@
 		const inside = element.contentDocument!;
 		if (book.right_to_left) inside.documentElement.dir = 'rtl';
 		const made = new EpubView(element, book, edition, onmove, (result) => onpainted(result));
+		made.wandered = () => onwander();
 		// What counts as reading. The frame's events don't reach the page around it.
 		for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'touchend']) {
 			inside.addEventListener(type, () => onact(), { passive: true });
@@ -117,7 +132,11 @@
 			const link = target.closest<HTMLElement>('a[data-path]');
 			if (link) return follow(link);
 			const mark = target.closest<HTMLElement>('reader-mark');
-			if (mark && !inside.getSelection()?.toString()) onpick(mark.dataset.id!);
+			if (inside.getSelection()?.toString()) return;
+			if (mark) return onpick(mark.dataset.id!);
+			const clip = target.closest<HTMLElement>('[data-clip]');
+			const chapter = clip?.closest<HTMLElement>('reader-page')?.dataset.chapter;
+			if (clip && chapter) onplay(Number(chapter), clip.dataset.clip!);
 		});
 		inside.addEventListener('selectionchange', () => onchoose(made.selection()));
 		// Taps and swipes turn pages; a scroll is moved by dragging it.
@@ -184,6 +203,13 @@
 		void current.shown;
 		const list = annotations;
 		untrack(() => onpainted(current.paint(list)));
+	});
+
+	$effect(() => {
+		if (!view || view.loading) return;
+		void view.shown;
+		void view.chapter;
+		untrack(onshown);
 	});
 
 	$effect(() => {

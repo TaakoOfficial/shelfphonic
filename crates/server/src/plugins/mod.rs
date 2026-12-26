@@ -3,14 +3,15 @@
 //!
 //! No plugin code runs here. A plugin is asked things over HTTP, through [`Outbound`], with
 //! signed requests, and is told only what its approved permissions name. Everything it
-//! answers is hostile. [`Plugins::call`] and [`Plugins::open`] are the only ways to reach
-//! one, and they check approval, permission and settings every time.
+//! answers is hostile. Every request is made by [`Plugins::prepare`], which checks approval,
+//! permission and settings every time.
 
 use crate::db;
 mod content;
 mod events;
 mod manifest;
 mod metadata;
+mod storage;
 mod tools;
 
 use std::collections::{BTreeMap, HashMap};
@@ -22,16 +23,17 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use shelfphonic_storage::{FetchError, Fetched, Outbound, OutboundError};
 use sqlx::FromRow;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use url::Url;
 use utoipa::ToSchema;
 
-pub use events::{RunReport, deliver_events, run, schedule};
+pub use events::{RunReport, run, schedule, work};
 pub use manifest::{Kind, Permission, Setting, SettingType};
 pub use metadata::{
-    MetadataSource, PluginMatch, cover as metadata_cover, providers as metadata_providers,
-    search as metadata_search,
+    MetadataSource, PluginMatch, Unanswered, cover as metadata_cover, providers as metadata_providers,
+    search as metadata_search, search_many as metadata_search_many,
 };
+pub use storage::PluginStorage;
 pub use tools::{ImportPreview, export, import};
 
 use manifest::Manifest;
@@ -146,7 +148,6 @@ fn not_found() -> AppError {
 struct Live {
     places: Arc<Semaphore>,
     health: Mutex<Health>,
-    events: Mutex<Option<mpsc::Sender<events::Job>>>,
 }
 
 #[derive(Default)]
@@ -158,7 +159,7 @@ struct Health {
 
 impl Default for Live {
     fn default() -> Self {
-        Self { places: Arc::new(Semaphore::new(AT_ONCE)), health: Mutex::default(), events: Mutex::default() }
+        Self { places: Arc::new(Semaphore::new(AT_ONCE)), health: Mutex::default() }
     }
 }
 
@@ -176,6 +177,8 @@ pub struct CallError {
     pub said: Option<String>,
     /// Whether trying again might help.
     pub again: bool,
+    /// What it answered with, if it answered with a failure.
+    pub status: Option<u16>,
 }
 
 impl CallError {
@@ -205,8 +208,8 @@ pub struct Plugins {
     secrets: Secrets,
     outbound: Outbound,
     live: Mutex<HashMap<String, Arc<Live>>>,
-    /// When each plugin last had each library scanned.
-    scanned: Mutex<HashMap<(String, String), Instant>>,
+    /// Says that there is a new event to tell.
+    wake: Arc<Notify>,
 }
 
 fn owner(what: &str, id: &str) -> String {
@@ -257,7 +260,7 @@ impl Plugins {
             secrets: Secrets::new(&config.secrets_key_path())?,
             outbound: Outbound::new(config.plugin_networks()?),
             live: Mutex::default(),
-            scanned: Mutex::default(),
+            wake: Arc::default(),
         })
     }
 
@@ -483,12 +486,28 @@ impl Plugins {
     }
 
     pub async fn remove(&self, id: &str) -> Result<()> {
+        let libraries: Vec<String> = db::query_scalar(
+            "SELECT DISTINCT l.name FROM plugin_locations p
+             JOIN storage_locations s ON s.id = p.location_id JOIN libraries l ON l.id = s.library_id
+             WHERE p.plugin_id = ? ORDER BY l.name",
+        )
+        .bind(id)
+        .fetch_all(&self.db.read)
+        .await?;
+        if !libraries.is_empty() {
+            return Err(AppError::conflict(
+                "plugin_in_use",
+                format!(
+                    "Books are read from it. First remove its folder from, or delete, {}.",
+                    libraries.join(", ")
+                ),
+            ));
+        }
         let done = db::query("DELETE FROM plugins WHERE id = ?").bind(id).execute(&self.db.write).await?;
         if done.rows_affected() == 0 {
             return Err(not_found());
         }
         lock(&self.live).remove(id);
-        lock(&self.scanned).retain(|(plugin, _), _| plugin != id);
         Ok(())
     }
 
@@ -578,6 +597,12 @@ impl Plugins {
         self.get(id).await
     }
 
+    /// Whether a plugin is being left alone after failing.
+    fn resting(&self, id: &str) -> bool {
+        let live = lock(&self.live).get(id).cloned();
+        live.is_some_and(|live| lock(&live.health).until.is_some_and(|until| until > Instant::now()))
+    }
+
     /// Forgets earlier failures.
     fn rested(&self, id: &str) {
         if let Some(live) = lock(&self.live).get(id) {
@@ -652,6 +677,7 @@ impl Plugins {
                 ),
                 said: None,
                 again: false,
+                status: None,
             });
         }
         tokio::time::timeout(PLACE_WITHIN, live.places.clone().acquire_owned())
@@ -662,6 +688,7 @@ impl Plugins {
                 message: format!("{name} is busy. Try again shortly."),
                 said: None,
                 again: true,
+                status: None,
             })
     }
 
@@ -675,6 +702,7 @@ impl Plugins {
             message: format!("{name} {}.", unreachable(&error)),
             said: None,
             again: !matches!(error, FetchError::Refused(_)),
+            status: None,
         })?;
         let status = found.status();
         if status == 200 {
@@ -692,7 +720,8 @@ impl Plugins {
         } else {
             format!("{name} answered with status {status}.")
         };
-        Err(CallError { message, said, again: status >= 500 || matches!(status, 408 | 429) })
+        let again = status >= 500 || matches!(status, 408 | 429);
+        Err(CallError { message, said, again, status: Some(status) })
     }
 
     /// Notes how a request went, for the administrator and for whether to go on asking.
@@ -714,13 +743,18 @@ impl Plugins {
                 _ => *health = Health::default(),
             }
         }
+        self.record(id, operation, error.map(CallError::in_full).as_deref()).await;
+    }
+
+    /// Writes down how the latest request went.
+    async fn record(&self, id: &str, operation: &str, error: Option<&str>) {
         let written = db::query(
             "UPDATE plugins SET last_at = ?, last_operation = ?, last_ok = ?, last_error = ? WHERE id = ?",
         )
         .bind(now_ms())
         .bind(operation)
         .bind(error.is_none())
-        .bind(error.map(CallError::in_full))
+        .bind(error)
         .bind(id)
         .execute(&self.db.write)
         .await;
@@ -745,10 +779,12 @@ impl Plugins {
                 message: format!("{name} {why}."),
                 said: None,
                 again: false,
+                status: None,
             })
         };
         let result = tokio::time::timeout(within, exchange).await.unwrap_or_else(|_| {
-            Err(CallError { message: format!("{name} did not answer in time."), said: None, again: true })
+            let message = format!("{name} did not answer in time.");
+            Err(CallError { message, said: None, again: true, status: None })
         });
         if let Err(error) = &result {
             tracing::warn!(plugin = %id, operation, error = %error.message, "a plugin call failed");
@@ -774,6 +810,7 @@ impl Plugins {
                     message: format!("{name} sent an answer that can't be read."),
                     said: None,
                     again: false,
+                    status: None,
                 };
                 self.note(id, &self.live(id), operation, Some(&error)).await;
                 Err(error)
@@ -841,17 +878,29 @@ impl Plugins {
         Ok(result)
     }
 
-    /// Approved, turned on and fully set plugins holding a permission: ids and manifests.
-    async fn holding(&self, permission: Permission) -> Result<Vec<(String, Manifest)>> {
+    /// Approved, turned on and fully set plugins whose granted permissions pass `wanted`:
+    /// ids, manifests and what was granted.
+    async fn holding_where(
+        &self,
+        wanted: impl Fn(&[Permission]) -> bool,
+    ) -> Result<Vec<(String, Manifest, Vec<Permission>)>> {
         let mut found = Vec::new();
         for row in self.rows().await? {
             let Ok(manifest) = row.manifest() else { continue };
-            if self.status(&row, &manifest) == Status::On && row.permissions(&manifest).contains(&permission)
-            {
-                found.push((row.id, manifest));
+            if self.status(&row, &manifest) != Status::On {
+                continue;
+            }
+            let granted = row.permissions(&manifest);
+            if wanted(&granted) {
+                found.push((row.id, manifest, granted));
             }
         }
         Ok(found)
+    }
+
+    async fn holding(&self, permission: Permission) -> Result<Vec<(String, Manifest)>> {
+        let found = self.holding_where(|granted| granted.contains(&permission)).await?;
+        Ok(found.into_iter().map(|(id, manifest, _)| (id, manifest)).collect())
     }
 }
 

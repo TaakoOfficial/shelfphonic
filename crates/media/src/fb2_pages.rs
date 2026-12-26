@@ -376,7 +376,7 @@ fn outline_of(xml: &str) -> Result<Outline, MediaError> {
     let mut contents = Vec::new();
     for (index, part) in parts.iter().enumerate() {
         let size = writer.chapter(part).len() as u64;
-        chapters.push(Chapter { path: chapter_name(index), size });
+        chapters.push(Chapter { path: chapter_name(index), size, narrated: false });
         if let (Some(title), true) = (&part.title, contents.len() < MAX_CONTENTS) {
             contents.push(Heading { title: title.clone(), chapter: index, anchor: None, depth: 0 });
         }

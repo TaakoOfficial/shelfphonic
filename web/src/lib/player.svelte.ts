@@ -33,6 +33,8 @@ export const BACK = 15_000;
 export const FORWARD = 30_000;
 /** How long the next book of a series is announced before it starts, in seconds. */
 export const COUNTDOWN = 10;
+/** The speeds offered for anything that is heard. */
+export const RATES = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
 /** `gone` is for good: it was removed, or this account may no longer have it. */
 type Opened = 'opened' | 'gone' | 'failed' | 'superseded';
@@ -971,6 +973,14 @@ class Player {
 		} catch {
 			// Unheard of for long enough, the place is given away anyway.
 		}
+	}
+
+	/** Takes the headset and lock screen buttons back, after something else had them. */
+	takeMediaKeys() {
+		if (!('mediaSession' in navigator)) return;
+		navigator.mediaSession.metadata = null;
+		this.#mediaKeys();
+		if (this.loaded) this.#describe();
 	}
 
 	#mediaKeys() {

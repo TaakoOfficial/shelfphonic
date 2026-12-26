@@ -25,6 +25,7 @@ enables per location, so a read-only source cannot be written to by mistake.
 | Local filesystem, including mounted shares | Implemented |
 | S3-compatible | Implemented. Tried against Versity Gateway; not yet against Amazon S3 itself |
 | WebDAV | Tested with rclone 1.70.3 on loopback with Basic authentication over HTTP and HTTPS |
+| Storage plugin | Tried with the example plugin and stand-ins on loopback |
 | Authorized HTTP | Phase 3 |
 
 **Outbound rules.** A remote provider connects only through `Outbound`: public addresses, plus
@@ -41,6 +42,10 @@ inside the folder asked about count, addresses in an answer are never connected 
 can't be listed whole is reported as unreadable. The password goes only to the configured server,
 and over plain HTTP only on a listed network. A server that ignores `Range` has parts served from
 the cache. See [ADR 0020](../decisions/0020-webdav-and-resting-storage.md).
+
+**Plugins.** A [storage plugin](../development/plugins.md#storagestat-storagelist-and-storageread)
+answers `storage.stat`, `storage.list` and `storage.read`, reached and signed like any plugin call.
+It is wrapped in `Guarded` and `Cached` like S3 and WebDAV.
 
 **Circuit breaker.** `Guarded` wraps each remote provider. After five failures in a row the
 location is left alone, for 30 seconds at first and up to 10 minutes, and requests fail with

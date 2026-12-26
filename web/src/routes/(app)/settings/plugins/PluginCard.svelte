@@ -67,10 +67,9 @@
 		return acting.run(async () => {
 			const report = await ok(api.POST('/api/v1/plugins/{id}/run', { params }));
 			await invalidateAll();
-			const scanned = report.scanned.length
-				? `Scanning ${report.scanned.join(', ')}.`
-				: 'No scan was asked for.';
-			ran = [scanned, ...report.refused].join(' ');
+			const scanned = report.scanned.length ? [`Scanning ${report.scanned.join(', ')}.`] : [];
+			const said = [...scanned, ...report.done, ...report.refused];
+			ran = said.join(' ') || 'Nothing was asked for.';
 		});
 	};
 

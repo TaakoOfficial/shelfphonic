@@ -315,6 +315,80 @@ function pdf() {
 }
 writeFileSync(join(reading, 'Paper.pdf'), pdf());
 
+// A book that reads itself aloud: media overlays, with a silent gap after each sentence of the
+// first chapter, a chapter without narration, and a last one whose recording runs straight on.
+const aloud = join(root, 'aloud');
+mkdirSync(aloud, { recursive: true });
+/** @param {number} seconds */
+function tone(seconds) {
+	const path = join(root, `tone-${seconds}.mp3`);
+	execFileSync('ffmpeg', [
+		...['-v', 'error', '-nostdin', '-y', '-f', 'lavfi', '-i', `sine=duration=${seconds}`],
+		...['-b:a', '32k', path]
+	]);
+	return readFileSync(path);
+}
+/** @param {string} title @param {string[]} sentences */
+const spoken = (title, sentences) =>
+	`<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head>
+	<title>${title}</title></head><body><h1>${title}</h1>${sentences
+		.map(
+			(text, i) =>
+				`<p><span id="s${i + 1}">${text}</span> <span>${'And so it went. '.repeat(30)}</span></p>`
+		)
+		.join('')}</body></html>`;
+/** @param {string} page @param {string} audio @param {[number, number | null][]} times */
+const overlay = (page, audio, times) =>
+	`<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0"><body><seq>${times
+		.map(
+			([begin, end], i) =>
+				`<par><text src="${page}#s${i + 1}"/><audio src="${audio}" clipBegin="${begin}s"${
+					end === null ? '' : ` clipEnd="${end}s"`
+				}/></par>`
+		)
+		.join('')}</seq></body></smil>`;
+const numbered = (/** @type {string} */ word, /** @type {number} */ count) =>
+	Array.from({ length: count }, (_, i) => `${word} sentence number ${i + 1}.`);
+writeFileSync(
+	join(aloud, 'Aloud.epub'),
+	zip([
+		[
+			'META-INF/container.xml',
+			'<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>'
+		],
+		[
+			'b.opf',
+			`<package><metadata><dc:title>Aloud</dc:title></metadata><manifest>
+			<item id="a" href="one.xhtml" media-type="application/xhtml+xml" media-overlay="ma"/>
+			<item id="b" href="two.xhtml" media-type="application/xhtml+xml"/>
+			<item id="c" href="three.xhtml" media-type="application/xhtml+xml" media-overlay="mc"/>
+			<item id="ma" href="one.smil" media-type="application/smil+xml"/>
+			<item id="mc" href="three.smil" media-type="application/smil+xml"/>
+			</manifest><spine><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>`
+		],
+		['one.xhtml', spoken('Told', numbered('First', 12))],
+		['two.xhtml', spoken('Untold', numbered('Quiet', 2))],
+		['three.xhtml', spoken('Told again', numbered('Last', 2))],
+		[
+			'one.smil',
+			overlay(
+				'one.xhtml',
+				'one.mp3',
+				Array.from({ length: 12 }, (_, i) => [i * 5, i * 5 + 4])
+			)
+		],
+		[
+			'three.smil',
+			overlay('three.xhtml', 'three.mp3', [
+				[0, 3],
+				[3, null]
+			])
+		],
+		['one.mp3', tone(60)],
+		['three.mp3', tone(6)]
+	])
+);
+
 // A stand-in for an OpenID Connect provider with one person at it, who only has to agree.
 const signing = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const jwk = {
@@ -452,6 +526,20 @@ const standIn = createServer((request, response) => {
 	if (path === '/cache/epub/feeds/pg_catalog.csv') return response.end(catalog);
 	if (path === '/cache/epub/1342/pg1342-images-3.epub') return response.end(freeBook);
 	if (path.startsWith('/cache/')) return response.writeHead(404).end();
+	// The German National Library's search, as SRU answers it.
+	if (path === '/dnb') {
+		response.writeHead(200, { 'content-type': 'text/xml' });
+		return response.end(
+			`<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/"><version>1.1</version>
+			<numberOfRecords>1</numberOfRecords><records><record><recordData>
+			<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000nam a2200000 c 4500</leader>
+			<controlfield tag="001">1</controlfield>
+			<datafield tag="100" ind1="1" ind2=" "><subfield code="a">Stoker, Bram</subfield></datafield>
+			<datafield tag="245" ind1="1" ind2="0"><subfield code="a">Dracula</subfield></datafield>
+			<datafield tag="653" ind1=" " ind2=" "><subfield code="a">(Zielgruppe)ab 16 Jahre</subfield></datafield>
+			</record></recordData></record></records></searchRetrieveResponse>`
+		);
+	}
 	if (path.startsWith('/b/id/')) {
 		response.writeHead(200, { 'content-type': 'image/png' });
 		return response.end(found);
@@ -494,6 +582,8 @@ const server = spawn(binary, [], {
 		SHELFPHONIC_OIDC_ALLOW: '127.0.0.1',
 		SHELFPHONIC_OPENLIBRARY_URL: `http://127.0.0.1:${port}`,
 		SHELFPHONIC_OPENLIBRARY_COVERS_URL: `http://127.0.0.1:${port}`,
+		SHELFPHONIC_DNB_URL: `http://127.0.0.1:${port}/dnb`,
+		SHELFPHONIC_LOC_URL: `http://127.0.0.1:${port}/loc`,
 		SHELFPHONIC_OUTBOUND_ALLOW: '127.0.0.1',
 		// The email tests run a mail server on this machine.
 		SHELFPHONIC_SMTP_ALLOW: '127.0.0.1',

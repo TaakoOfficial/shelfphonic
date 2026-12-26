@@ -6,7 +6,7 @@ export async function load({ params, parent }) {
 	const [work, lookup, sources] = await Promise.all([
 		ok(api.GET('/api/v1/works/{id}', { params: { path } })),
 		// Only for people who may edit; the page says so itself when they may not.
-		ok(api.GET('/api/v1/metadata')).catch(() => ({ enabled: false })),
+		ok(api.GET('/api/v1/metadata')).catch(() => ({ sources: [] })),
 		ok(api.GET('/api/v1/metadata/plugins')).catch(() => [])
 	]);
 	return { work, lookup, sources };

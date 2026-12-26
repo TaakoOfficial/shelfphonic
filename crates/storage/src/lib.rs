@@ -4,6 +4,7 @@
 
 mod breaker;
 mod cache;
+mod exact;
 mod fetch;
 mod key;
 mod local;
@@ -13,6 +14,7 @@ mod webdav;
 
 pub use breaker::{Breaker, Guarded, Resting};
 pub use cache::{Cache, CacheStats, Cached};
+pub use exact::exact;
 pub use fetch::{FetchError, Fetched};
 pub use key::{InvalidKey, ObjectKey};
 pub use local::LocalStorage;

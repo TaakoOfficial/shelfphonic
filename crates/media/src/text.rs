@@ -51,6 +51,12 @@ pub fn fold(text: &str) -> String {
     text.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
 }
 
+/// Accented letters as one character each, as they are usually written. Library catalogues
+/// send them as a letter followed by its mark.
+pub fn composed(text: &str) -> String {
+    text.nfc().collect()
+}
+
 /// Sort key for a person: "Mary Shelley" -> "shelley, mary".
 pub fn sort_name(name: &str) -> String {
     let key = match name.rsplit_once(' ') {
