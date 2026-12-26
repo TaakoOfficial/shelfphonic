@@ -115,10 +115,10 @@ async fn found(app: &App, episode_id: &str) -> Result<(Source, Option<FileLocati
 /// episode where the feed says it is.
 pub async fn playable(app: &App, episode_id: &str) -> Result<Playable> {
     let (source, copy) = found(app, episode_id).await?;
-    Ok(copy.map_or_else(
-        || Playable::Feed { address: source.audio_url, kind: source.audio_type },
-        Playable::File,
-    ))
+    Ok(match copy {
+        Some(file) => Playable::File(file),
+        None => Playable::Feed { address: source.audio_url, kind: source.audio_type },
+    })
 }
 
 /// Offers an episode on this machine for FFmpeg to read, fetched part by part.
