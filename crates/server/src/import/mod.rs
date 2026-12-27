@@ -30,8 +30,6 @@ use crate::progress::{self, Brought, Past};
 use matching::{Found, Matches};
 use source::{Backup, Item};
 
-/// Covers make backups large; the database inside is what counts.
-const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// An uploaded backup that nobody imports is thrown away after this long.
 const KEEP: Duration = Duration::from_secs(60 * 60);
 /// How many books a report names. It always counts all of them.
@@ -204,9 +202,6 @@ pub async fn receive(app: &App, body: Body) -> Result<String> {
         .map_err(|_| AppError::invalid("upload_failed", "The upload was interrupted. Try again."))?
     {
         size += chunk.len() as u64;
-        if size > MAX_BYTES {
-            return Err(AppError::invalid("too_large", "That file is over 4 GB."));
-        }
         if room.is_some_and(|room| size > room) {
             return Err(AppError::storage_limit());
         }
@@ -220,7 +215,7 @@ pub async fn receive(app: &App, body: Body) -> Result<String> {
     let kept = target.clone();
     tokio::task::spawn_blocking(move || {
         let mut database = tempfile::NamedTempFile::new_in(&dir)?;
-        source::extract(archive.as_file(), database.as_file_mut(), MAX_BYTES)?;
+        source::extract(archive.as_file(), database.as_file_mut(), room)?;
         database.persist(&target).map_err(|e| e.error)?;
         Ok::<_, AppError>(())
     })

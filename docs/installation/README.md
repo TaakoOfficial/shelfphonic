@@ -149,7 +149,7 @@ server {
         # Send large files straight through instead of storing them first.
         proxy_buffering off;
         # Room for an Audiobookshelf backup to import.
-        client_max_body_size 4g;
+        client_max_body_size 0;
     }
 }
 ```

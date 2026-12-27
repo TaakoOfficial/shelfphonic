@@ -32,16 +32,18 @@ pub fn unreadable(error: sqlx::Error) -> AppError {
     )
 }
 
-/// Copies the database out of a backup, which is a ZIP file.
-pub fn extract(archive: &File, database: &mut File, limit: u64) -> Result<()> {
+/// Copies the database out of a backup, which is a ZIP file. `room` is what the server's
+/// storage limit leaves, if it has one.
+pub fn extract(archive: &File, database: &mut File, room: Option<u64>) -> Result<()> {
     let mut archive = archive;
     archive.rewind()?;
     let mut zip = zip::ZipArchive::new(archive).map_err(|_| not_a_backup())?;
     let entry = zip.by_name(DATABASE).map_err(|_| not_a_backup())?;
     // The size a ZIP file declares proves nothing.
-    let copied = std::io::copy(&mut entry.take(limit + 1), database).map_err(|_| not_a_backup())?;
-    if copied > limit {
-        return Err(AppError::invalid("too_large", "The database in that backup is over 4 GB."));
+    let most = room.map_or(u64::MAX, |room| room.saturating_add(1));
+    let copied = std::io::copy(&mut entry.take(most), database).map_err(|_| not_a_backup())?;
+    if room.is_some_and(|room| copied > room) {
+        return Err(AppError::storage_limit());
     }
     database.flush()?;
     let mut magic = [0u8; 16];
@@ -484,7 +486,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_database_may_not_be_larger_than_allowed() {
+    fn the_database_is_held_to_the_storage_limit() {
         let mut archive = tempfile::tempfile().unwrap();
         let mut zip = zip::ZipWriter::new(&mut archive);
         zip.start_file(DATABASE, zip::write::SimpleFileOptions::default()).unwrap();
@@ -492,10 +494,15 @@ mod tests {
         zip.write_all(&vec![0; 100_000]).unwrap();
         zip.finish().unwrap();
         let mut out = tempfile::tempfile().unwrap();
-        assert_eq!(extract(&archive, &mut out, 50_000).unwrap_err().code(), "too_large");
+        assert_eq!(
+            extract(&archive, &mut out, Some(50_000)).unwrap_err().code(),
+            AppError::storage_limit().code()
+        );
         assert_eq!(out.metadata().unwrap().len(), 50_001);
-        let mut out = tempfile::tempfile().unwrap();
-        extract(&archive, &mut out, 100_016).unwrap();
+        for room in [Some(100_016), None] {
+            let mut out = tempfile::tempfile().unwrap();
+            extract(&archive, &mut out, room).unwrap();
+        }
     }
 
     #[test]

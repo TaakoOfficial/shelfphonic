@@ -23,8 +23,6 @@ use crate::relay::Relay;
 use crate::streams::{Media, Source};
 
 const CHUNK: usize = 64 * 1024;
-/// The most one conversion sends: about ninety hours of it.
-pub const MOST: u64 = 4 * 1024 * 1024 * 1024;
 /// How long FFmpeg may take to produce something.
 const STALLED: Duration = Duration::from_secs(60);
 /// A listener who pauses stops reading. After this long FFmpeg is stopped, so that others
@@ -225,8 +223,7 @@ pub async fn serve(app: &App, what: Playable, start_ms: i64) -> Result<Response>
 
 /// What a running conversion writes, as it writes it. `holding` is kept until it ends.
 pub async fn piped(mut child: ToolChild, holding: impl Send + 'static) -> Result<Response> {
-    // A file made to seem endless stops here.
-    let mut output = child.stdout.take().ok_or_else(cannot)?.take(MOST);
+    let mut output = child.stdout.take().ok_or_else(cannot)?;
     // Waiting for the first piece lets a failure answer with an error instead of silence.
     let first = next_piece(&mut output).await.ok_or_else(cannot)?;
 

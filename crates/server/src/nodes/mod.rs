@@ -634,9 +634,9 @@ async fn open(app: &App, node: usize, ticket: &str) -> Result<wire::Opened> {
         Some(Convert::Segment { length_ms, .. }) => u64::try_from(length_ms / 1000)
             .unwrap_or(0)
             .saturating_add(5)
-            .saturating_mul(CONVERTED_PER_SECOND)
-            .min(crate::transcode::MOST),
-        Some(Convert::Stream { .. }) => crate::transcode::MOST,
+            .saturating_mul(CONVERTED_PER_SECOND),
+        // A whole stream is as long as its recording.
+        Some(Convert::Stream { .. }) => u64::MAX,
     };
     let entry = Transfer { grant, sent: 0, most, seen: Instant::now(), _conversion: conversion };
     let mut state = primary.state();

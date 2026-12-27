@@ -15,7 +15,7 @@ through `shelfphonic_media::launcher`, which limits what the tool can reach and 
 | One decoding and filtering thread | `-threads 1`, `-filter_threads 1` |
 | None of the server's environment | Cleared. Kept: `LD_LIBRARY_PATH`, or `SystemRoot` and `windir` on Windows |
 | An empty working folder, `tool-work` in the data folder | Inputs and programs are named by full path |
-| 60 seconds for a read or a segment; capped output | Enforced by the server; a conversion ends when nothing moves, and at 4 GiB |
+| 60 seconds for a read or a segment; capped output | Enforced by the server; a conversion ends when nothing moves |
 
 **On Windows**, a Job Object owns the whole process tree. Chocolatey starts a forwarding
 program that runs the decoder as a child. Killing the forwarder alone can leave FFmpeg
